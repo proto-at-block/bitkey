@@ -20,6 +20,7 @@ import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.string.shouldContain
+import kotlinx.datetime.Clock
 
 class CancelingClaimUiStateMachineTests : FunSpec({
   val inheritanceService = InheritanceServiceMock(
@@ -49,6 +50,7 @@ class CancelingClaimUiStateMachineTests : FunSpec({
       hasPendingBeneficiaries = false,
       beneficiaries = BeneficiaryListModel(
         beneficiaries = immutableListOf(),
+        clock = Clock.System,
         onManageClick = {}
       ),
       benefactors = BenefactorListModel(

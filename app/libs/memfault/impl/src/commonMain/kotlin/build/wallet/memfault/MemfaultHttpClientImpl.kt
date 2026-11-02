@@ -6,6 +6,7 @@ import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.f8e.client.plugins.networkReachabilityPlugin
 import build.wallet.ktor.result.client.installLogging
+import build.wallet.ktor.tls.createHttpClient
 import io.ktor.client.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -23,7 +24,7 @@ class MemfaultHttpClientImpl(
   private val networkReachabilityProvider: NetworkReachabilityProvider,
 ) : MemfaultHttpClient {
   private val httpClient by lazy {
-    HttpClient {
+    createHttpClient {
       installLogging(
         tag = "Memfault",
         logLevel = LogLevel.BODY

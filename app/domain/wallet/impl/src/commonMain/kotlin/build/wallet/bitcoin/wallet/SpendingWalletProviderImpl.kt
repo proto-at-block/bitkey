@@ -13,6 +13,7 @@ import build.wallet.bitcoin.transactions.FeeBumpAllowShrinkingChecker
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.ensure
+import build.wallet.feature.flags.SpeedUpVerificationFeatureFlag
 import build.wallet.logging.logFailure
 import build.wallet.platform.app.AppSessionManager
 import com.github.michaelbull.result.Result
@@ -31,6 +32,8 @@ class SpendingWalletProviderImpl(
   private val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator,
   private val feeBumpAllowShrinkingCheckerImpl: FeeBumpAllowShrinkingChecker,
   private val accountConfigService: AccountConfigService,
+  private val feeBumpVerifier: FeeBumpVerifier,
+  private val speedUpVerificationFeatureFlag: SpeedUpVerificationFeatureFlag,
 ) : SpendingWalletProvider {
   override suspend fun getWallet(
     walletDescriptor: SpendingWalletDescriptor,
@@ -52,7 +55,10 @@ class SpendingWalletProviderImpl(
         bdkBumpFeeTxBuilderFactory = bdkBumpFeeTxBuilderFactory,
         appSessionManager = appSessionManager,
         bitcoinFeeRateEstimator = bitcoinFeeRateEstimator,
-        feeBumpAllowShrinkingChecker = feeBumpAllowShrinkingCheckerImpl
+        feeBumpAllowShrinkingChecker = feeBumpAllowShrinkingCheckerImpl,
+        walletDescriptor = walletDescriptor,
+        feeBumpVerifier = feeBumpVerifier,
+        speedUpVerificationFeatureFlag = speedUpVerificationFeatureFlag
       )
     }.logFailure { "Error creating spending wallet." }
 }

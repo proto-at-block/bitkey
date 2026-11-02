@@ -44,7 +44,8 @@ sealed interface F8eEnvironment {
         "staging" -> Staging
         "development" -> Development
         "local" -> Local
-        "force_offline" -> ForceOffline
+        // Accept the persisted spelling and the legacy underscore spelling.
+        "forceoffline", "force_offline" -> ForceOffline
         else -> Custom(raw)
       }
   }

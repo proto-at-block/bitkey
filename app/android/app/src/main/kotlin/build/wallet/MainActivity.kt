@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -63,10 +64,11 @@ class MainActivity : FragmentActivity() {
       observeThemeChanges(activityComponent)
 
       setContent {
+        val deviceInfo = remember { appComponent.deviceInfoProvider.getDeviceInfo() }
         CompositionLocalProvider(LocalAppVariant provides appVariant) {
           App(
             model = activityComponent.appUiStateMachine.model(Unit),
-            deviceInfo = appComponent.deviceInfoProvider.getDeviceInfo(),
+            deviceInfo = deviceInfo,
             accelerometer = appComponent.accelerometer,
             themePreferenceService = activityComponent.themePreferenceService,
             haptics = appComponent.haptics

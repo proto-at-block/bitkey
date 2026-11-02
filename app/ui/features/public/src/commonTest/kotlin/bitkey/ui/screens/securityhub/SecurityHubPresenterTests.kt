@@ -418,6 +418,9 @@ class SecurityHubPresenterTests : FunSpec({
 
         exit(nfcProps)
 
+        // Exiting also resets local state, so the hub body is emitted too.
+        awaitBody<SecurityHubBodyModel>()
+
         it.goToCalls.awaitItem()
           .shouldBeTypeOf<SecurityHubScreen>()
           .initialState.shouldBe(SecurityHubUiState.ViewingSecurityHub)
@@ -435,6 +438,9 @@ class SecurityHubPresenterTests : FunSpec({
       awaitBodyMock<FingerprintResetProps>(id = "reset-fingerprints") {
         onCancel()
       }
+
+      // Canceling also resets local state, so the hub body is emitted too.
+      awaitBody<SecurityHubBodyModel>()
 
       it.goToCalls.awaitItem()
         .shouldBeTypeOf<SecurityHubScreen>()

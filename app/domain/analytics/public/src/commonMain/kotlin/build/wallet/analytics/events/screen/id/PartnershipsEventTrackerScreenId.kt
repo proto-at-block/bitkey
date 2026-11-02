@@ -21,4 +21,7 @@ enum class PartnershipsEventTrackerScreenId : EventTrackerScreenId {
 
   /** Error screen shown then the partner cannot be found. */
   PARTNER_TRANSFER_PARTNER_NOT_FOUND_ERROR,
+
+  /** Screen shown when a transfer link is opened without a full account with hardware. */
+  PARTNER_TRANSFER_LINK_REQUIRES_FULL_ACCOUNT,
 }

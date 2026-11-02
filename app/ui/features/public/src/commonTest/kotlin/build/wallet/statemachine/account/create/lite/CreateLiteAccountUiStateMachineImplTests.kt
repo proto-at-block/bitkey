@@ -84,14 +84,34 @@ class CreateLiteAccountUiStateMachineImplTests : FunSpec({
     Router.route = null
   }
 
+  test("short manually entered invite code does not enable Continue") {
+    stateMachine.test(props) {
+      awaitBody<EnteringInviteCodeBodyModel> {
+        primaryButton.isEnabled.shouldBe(false)
+        onValueChange("0")
+      }
+      awaitBody<EnteringInviteCodeBodyModel> {
+        primaryButton.isEnabled.shouldBe(false)
+        onValueChange("FXQ1-1AY1-4")
+      }
+      awaitBody<EnteringInviteCodeBodyModel> {
+        primaryButton.isEnabled.shouldBe(false)
+        onValueChange("FXQ1-1AY1-4W")
+      }
+      awaitBody<EnteringInviteCodeBodyModel> {
+        primaryButton.isEnabled.shouldBe(true)
+      }
+    }
+  }
+
   test("happy path") {
     val account = createLiteAccountService.createAccountResult.get()!!
     stateMachine.test(props) {
       awaitBody<EnteringInviteCodeBodyModel> {
-        onValueChange("code")
+        onValueChange("FXQ1-1AY1-4W")
       }
       awaitBody<EnteringInviteCodeBodyModel> {
-        value.shouldBe("code")
+        value.shouldBe("FXQ1-1AY1-4W")
         clickPrimaryButton()
       }
       awaitLoadingScreen(NEW_LITE_ACCOUNT_CREATION)
@@ -144,7 +164,7 @@ class CreateLiteAccountUiStateMachineImplTests : FunSpec({
   test("TC enrollment on retreat calls props.onBack") {
     stateMachine.test(props) {
       awaitBody<EnteringInviteCodeBodyModel> {
-        onValueChange("code")
+        onValueChange("FXQ1-1AY1-4W")
       }
       awaitBody<EnteringInviteCodeBodyModel> {
         clickPrimaryButton()
@@ -170,7 +190,7 @@ class CreateLiteAccountUiStateMachineImplTests : FunSpec({
     createLiteAccountService.createAccountResult = Err(NonRetryableError)
     stateMachine.test(props) {
       awaitBody<EnteringInviteCodeBodyModel> {
-        onValueChange("code")
+        onValueChange("FXQ1-1AY1-4W")
       }
       awaitBody<EnteringInviteCodeBodyModel> {
         clickPrimaryButton()
@@ -187,7 +207,7 @@ class CreateLiteAccountUiStateMachineImplTests : FunSpec({
         clickPrimaryButton()
       }
       awaitBody<EnteringInviteCodeBodyModel> {
-        onValueChange("code")
+        onValueChange("FXQ1-1AY1-4W")
       }
     }
   }
@@ -196,7 +216,7 @@ class CreateLiteAccountUiStateMachineImplTests : FunSpec({
     createLiteAccountService.createAccountResult = Err(RetryableError)
     stateMachine.test(props) {
       awaitBody<EnteringInviteCodeBodyModel> {
-        onValueChange("code")
+        onValueChange("FXQ1-1AY1-4W")
       }
       awaitBody<EnteringInviteCodeBodyModel> {
         clickPrimaryButton()
@@ -209,7 +229,7 @@ class CreateLiteAccountUiStateMachineImplTests : FunSpec({
         clickSecondaryButton()
       }
       awaitBody<EnteringInviteCodeBodyModel> {
-        value.shouldBe("code")
+        value.shouldBe("FXQ1-1AY1-4W")
       }
     }
   }
@@ -218,7 +238,7 @@ class CreateLiteAccountUiStateMachineImplTests : FunSpec({
     createLiteAccountService.createAccountResult = Err(RetryableError)
     stateMachine.test(props) {
       awaitBody<EnteringInviteCodeBodyModel> {
-        onValueChange("code")
+        onValueChange("FXQ1-1AY1-4W")
       }
       awaitBody<EnteringInviteCodeBodyModel> {
         clickPrimaryButton()

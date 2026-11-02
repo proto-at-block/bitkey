@@ -11,6 +11,7 @@ import build.wallet.bitcoin.BitcoinNetworkType
 import build.wallet.bitcoin.address.someBitcoinAddress
 import build.wallet.bitcoin.balance.BitcoinBalance
 import build.wallet.bitcoin.bdk.*
+import build.wallet.bitcoin.descriptor.BitcoinDescriptor
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimatorMock
 import build.wallet.bitcoin.fees.FeePolicy
 import build.wallet.bitcoin.fees.FeeRate
@@ -19,6 +20,8 @@ import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod.*
 import build.wallet.coroutines.createBackgroundScope
 import build.wallet.coroutines.turbine.awaitNoEvents
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.flags.SpeedUpVerificationFeatureFlag
 import build.wallet.platform.app.AppSessionManagerFake
 import build.wallet.testing.shouldBeErrOfType
 import build.wallet.toUByteList
@@ -59,7 +62,15 @@ class SpendingWalletImplTests : FunSpec({
       appSessionManager = appSessionManager,
       syncContext = syncScope.coroutineContext,
       bitcoinFeeRateEstimator = bitcoinFeeRateEstimator,
-      feeBumpAllowShrinkingChecker = feeBumpAllowShrinkingChecker
+      feeBumpAllowShrinkingChecker = feeBumpAllowShrinkingChecker,
+      walletDescriptor = WatchingWalletDescriptor(
+        identifier = "spending-wallet-test",
+        networkType = BitcoinNetworkType.SIGNET,
+        receivingDescriptor = BitcoinDescriptor.Watching("receive"),
+        changeDescriptor = BitcoinDescriptor.Watching("change")
+      ),
+      feeBumpVerifier = FeeBumpVerifierFake(),
+      speedUpVerificationFeatureFlag = SpeedUpVerificationFeatureFlag(FeatureFlagDaoFake())
     )
 
   beforeEach {

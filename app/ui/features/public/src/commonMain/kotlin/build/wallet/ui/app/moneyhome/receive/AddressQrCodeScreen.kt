@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -129,14 +128,14 @@ fun AddressQrCodeScreen(
         }
 
         // Gradient overlay at top of scroll area — fades in as user scrolls
-        val gradientAlpha = (scrollState.value / 40f).coerceIn(0f, 1f)
-        if (gradientAlpha > 0f) {
+        val isScrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
+        if (isScrolled) {
           Box(
             modifier = Modifier
               .fillMaxWidth()
               .height(20.dp)
               .align(Alignment.TopCenter)
-              .alpha(gradientAlpha)
+              .graphicsLayer { alpha = (scrollState.value / 40f).coerceIn(0f, 1f) }
               .background(
                 brush = Brush.verticalGradient(
                   colors = listOf(

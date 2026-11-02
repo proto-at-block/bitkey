@@ -54,6 +54,11 @@ interface FeatureFlagsComponent {
 
   @Provides
   @SingleIn(AppScope::class)
+  fun speedUpVerificationFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    SpeedUpVerificationFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
   fun transactionNotesFeatureFlag(featureFlagDao: FeatureFlagDao) =
     TransactionNotesFeatureFlag(featureFlagDao)
 
@@ -173,6 +178,11 @@ interface FeatureFlagsComponent {
 
   @Provides
   @SingleIn(AppScope::class)
+  fun speedUpTransactionFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    SpeedUpTransactionFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
   fun appKeyWalletFeatureFlag(featureFlagDao: FeatureFlagDao) =
     AppKeyWalletFeatureFlag(featureFlagDao)
 
@@ -241,6 +251,7 @@ interface FeatureFlagsComponent {
     fingerprintResetMinFirmwareVersionFeatureFlag: FingerprintResetMinFirmwareVersionFeatureFlag,
     w3PairingMinFirmwareVersionFeatureFlag: W3PairingMinFirmwareVersionFeatureFlag,
     txVerificationFeatureFlag: TxVerificationFeatureFlag,
+    speedUpVerificationFeatureFlag: SpeedUpVerificationFeatureFlag,
     transactionNotesFeatureFlag: TransactionNotesFeatureFlag,
     transactionNotesSyncFrequencySecondsFeatureFlag:
       TransactionNotesSyncFrequencySecondsFeatureFlag,
@@ -256,6 +267,7 @@ interface FeatureFlagsComponent {
     updateToPrivateWalletOnRecoveryFeatureFlag: UpdateToPrivateWalletOnRecoveryFeatureFlag,
     sharedCloudBackupsFeatureFlag: SharedCloudBackupsFeatureFlag,
     bdk2FeatureFlag: Bdk2FeatureFlag,
+    speedUpTransactionFeatureFlag: SpeedUpTransactionFeatureFlag,
     cashAppFeePromotionFeatureFlag: CashAppFeePromotionFeatureFlag,
     keysetRepairFeatureFlag: KeysetRepairFeatureFlag,
     sweepKeysetReconciliationFeatureFlag: SweepKeysetReconciliationFeatureFlag,
@@ -270,6 +282,7 @@ interface FeatureFlagsComponent {
   ): List<FeatureFlag<out FeatureFlagValue>> {
     return listOf(
       bdk2FeatureFlag,
+      speedUpTransactionFeatureFlag,
       preBuiltPsbtFlowFeatureFlag,
       softwareWalletIsEnabledFeatureFlag,
       expectedTransactionsPhase2FeatureFlag,
@@ -285,6 +298,7 @@ interface FeatureFlagsComponent {
       onboardingCanUseKeyboxKeysetsFeatureFlag,
       w3MidUpgradeRecoveryGuardFeatureFlag,
       txVerificationFeatureFlag,
+      speedUpVerificationFeatureFlag,
       transactionNotesFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag,
       appUpdateModalFeatureFlag,

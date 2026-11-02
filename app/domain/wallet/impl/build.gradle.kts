@@ -86,6 +86,7 @@ kotlin {
         implementation(projects.domain.bitkeyPrimitivesFake)
         implementation(projects.libs.moneyTesting)
         implementation(projects.domain.walletFake)
+        implementation(projects.domain.walletTesting)
       }
     }
 

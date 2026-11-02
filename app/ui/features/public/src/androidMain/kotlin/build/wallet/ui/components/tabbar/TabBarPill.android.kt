@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import build.wallet.ui.theme.LocalTheme
 import build.wallet.ui.theme.Theme
@@ -105,7 +106,7 @@ actual fun TabBarPill(
 
         Box(
           modifier = Modifier
-            .offset(x = indicatorOffsetX, y = indicatorInset)
+            .offset { IntOffset(indicatorOffsetX.roundToPx(), indicatorInset.roundToPx()) }
             .size(width = indicatorWidth, height = indicatorHeight)
             .background(
               color = indicatorColor,

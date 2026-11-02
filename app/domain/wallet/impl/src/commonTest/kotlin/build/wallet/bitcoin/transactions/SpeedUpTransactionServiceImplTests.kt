@@ -13,6 +13,8 @@ import build.wallet.bitcoin.fees.BitcoinFeeRateEstimatorMock
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.bitcoin.utxo.Utxos
+import build.wallet.bitcoin.wallet.FeeBumpRejection
+import build.wallet.bitcoin.wallet.FeeBumpVerificationError
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.SpendingWalletMock
 import build.wallet.bitcoin.wallet.SpendingWalletV2Error
@@ -24,7 +26,9 @@ import build.wallet.compose.collections.immutableListOf
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.feature.FeatureFlagDaoFake
 import build.wallet.feature.flags.Bdk2FeatureFlag
+import build.wallet.feature.flags.SpeedUpTransactionFeatureFlag
 import build.wallet.feature.flags.setBdk2Enabled
+import build.wallet.feature.setFlagValue
 import build.wallet.money.BitcoinMoney
 import build.wallet.testing.shouldBeErrOfType
 import build.wallet.testing.shouldBeOk
@@ -44,12 +48,14 @@ class SpeedUpTransactionServiceImplTests : FunSpec({
   val feeBumpAllowShrinkingChecker = FeeBumpAllowShrinkingCheckerFake()
   val featureFlagDao = FeatureFlagDaoFake()
   val bdk2FeatureFlag = Bdk2FeatureFlag(featureFlagDao)
+  val speedUpTransactionFeatureFlag = SpeedUpTransactionFeatureFlag(featureFlagDao)
 
   val service = SpeedUpTransactionServiceImpl(
     feeRateEstimator = feeRateEstimator,
     bitcoinWalletService = bitcoinWalletService,
     feeBumpAllowShrinkingChecker = feeBumpAllowShrinkingChecker,
-    bdk2FeatureFlag = bdk2FeatureFlag
+    bdk2FeatureFlag = bdk2FeatureFlag,
+    speedUpTransactionFeatureFlag = speedUpTransactionFeatureFlag
   )
 
   beforeTest {
@@ -61,6 +67,20 @@ class SpeedUpTransactionServiceImplTests : FunSpec({
     feeBumpAllowShrinkingChecker.reset()
     bdk2FeatureFlag.reset()
     bdk2FeatureFlag.initializeFromDao()
+    speedUpTransactionFeatureFlag.setFlagValue(true)
+  }
+
+  test("returns SpeedUpDisabled when speed up is disabled") {
+    speedUpTransactionFeatureFlag.setFlagValue(false)
+    val transaction = BitcoinTransactionMock(
+      txid = "rbf-tx",
+      total = BitcoinMoney.sats(100_000),
+      fee = BitcoinMoney.sats(1000),
+      confirmationTime = null
+    )
+
+    service.prepareTransactionSpeedUp(FullAccountMock, transaction)
+      .shouldBe(Err(SpeedUpTransactionError.SpeedUpDisabled))
   }
 
   test("returns TransactionNotReplaceable when transaction does not signal RBF") {
@@ -237,6 +257,25 @@ class SpeedUpTransactionServiceImplTests : FunSpec({
     val result = service.prepareTransactionSpeedUp(FullAccountMock, transaction)
 
     result.shouldBeErrOfType<SpeedUpTransactionError.InsufficientFunds>()
+  }
+
+  test("returns VerificationFailed when the wallet refuses to sign an unverified fee bump") {
+    spendingWallet.createSignedPsbtResult =
+      Err(FeeBumpVerificationError(FeeBumpRejection.InvalidSignature))
+
+    val transaction = BitcoinTransactionMock(
+      txid = "unverified-tx",
+      total = BitcoinMoney.sats(100_000),
+      fee = BitcoinMoney.sats(1000),
+      confirmationTime = null,
+      inputs = immutableListOf(
+        BdkTxIn(outpoint = BdkOutPoint("abc", 0u), sequence = 0u, witness = emptyList())
+      )
+    )
+
+    val result = service.prepareTransactionSpeedUp(FullAccountMock, transaction)
+
+    result.shouldBeErrOfType<SpeedUpTransactionError.VerificationFailed>()
   }
 
   test("returns FeeRateTooLow when BDK returns FeeRateTooLow error") {
@@ -620,7 +659,8 @@ class SpeedUpTransactionServiceImplTests : FunSpec({
         feeRateEstimator = feeRateEstimator,
         bitcoinWalletService = bitcoinWalletService,
         feeBumpAllowShrinkingChecker = FeeBumpAllowShrinkingCheckerImpl(),
-        bdk2FeatureFlag = bdk2FeatureFlag
+        bdk2FeatureFlag = bdk2FeatureFlag,
+        speedUpTransactionFeatureFlag = speedUpTransactionFeatureFlag
       )
 
       val transaction = BitcoinTransactionMock(
@@ -669,7 +709,8 @@ class SpeedUpTransactionServiceImplTests : FunSpec({
         feeRateEstimator = feeRateEstimator,
         bitcoinWalletService = bitcoinWalletService,
         feeBumpAllowShrinkingChecker = FeeBumpAllowShrinkingCheckerImpl(),
-        bdk2FeatureFlag = bdk2FeatureFlag
+        bdk2FeatureFlag = bdk2FeatureFlag,
+        speedUpTransactionFeatureFlag = speedUpTransactionFeatureFlag
       )
 
       val transaction = BitcoinTransactionMock(
@@ -706,7 +747,8 @@ class SpeedUpTransactionServiceImplTests : FunSpec({
         feeRateEstimator = feeRateEstimator,
         bitcoinWalletService = bitcoinWalletService,
         feeBumpAllowShrinkingChecker = FeeBumpAllowShrinkingCheckerImpl(),
-        bdk2FeatureFlag = bdk2FeatureFlag
+        bdk2FeatureFlag = bdk2FeatureFlag,
+        speedUpTransactionFeatureFlag = speedUpTransactionFeatureFlag
       )
 
       val transaction = BitcoinTransactionMock(

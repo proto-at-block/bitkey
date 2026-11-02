@@ -10,9 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,7 +102,7 @@ fun TransactionDetailScreen(
         Spacer(modifier = Modifier.height(collapsibleToolbarReservedHeight()))
         TransactionDetailHeader(
           headerModel = model.formHeaderModel,
-          collapseProgress = collapseProgress
+          collapseProgress = { collapseProgress }
         )
         Column(
           modifier = Modifier.padding(
@@ -129,8 +129,8 @@ fun TransactionDetailScreen(
       CollapsibleToolbar(
         toolbarModel = model.toolbar,
         title = title,
-        collapseProgress = collapseProgress,
-        inlineTitleAlpha = inlineTitleFadeIn(start = 0.62f, end = 0.8f)
+        collapseProgress = { collapseProgress },
+        inlineTitleAlpha = TransactionDetailInlineTitleAlpha
       )
     }
 
@@ -155,7 +155,7 @@ fun TransactionDetailScreen(
 @Composable
 private fun TransactionDetailHeader(
   headerModel: FormHeaderModel,
-  collapseProgress: Float,
+  collapseProgress: () -> Float,
 ) {
   val theme = LocalTheme.current
   val horizontalAlignment = when (headerModel.alignment) {
@@ -185,7 +185,7 @@ private fun TransactionDetailHeader(
         Label(
           modifier = Modifier
             .padding(top = 16.dp)
-            .alpha(fadeOutAlpha(start = 0.7f, end = 0.86f)(collapseProgress)),
+            .graphicsLayer { alpha = TransactionDetailHeadlineAlpha(collapseProgress()) },
           text = headline,
           type = headerModel.headlineLabelType,
           treatment = when (theme) {
@@ -231,3 +231,5 @@ private fun TransactionDetailHeader(
 }
 
 private val TransactionDetailBottomContentPadding = 24.dp
+private val TransactionDetailInlineTitleAlpha = inlineTitleFadeIn(start = 0.62f, end = 0.8f)
+private val TransactionDetailHeadlineAlpha = fadeOutAlpha(start = 0.7f, end = 0.86f)

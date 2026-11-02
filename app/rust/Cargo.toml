@@ -6,6 +6,7 @@ members = [
   "bdk-ffi",
   "chaincode-delegation",
   "core-ffi",
+  "fee-bump-authorization",
   "firmware-ffi",
   "frost",
   "lightning-support",

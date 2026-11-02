@@ -39,15 +39,13 @@ pyelftools = "0.32"
 mflt-compact-log = "0.2.1"
 cbor2 = "*"
 
-puncover = "0.3.4"
-jinja2 = "3.0.0"
+puncover = "0.8.0"
+jinja2 = "^3.1.6"
 
-# Puncover requires jinja 3.0.0
 # Automation
 pytest = "^7.4.0"
 allure-pytest = "^2.13.2"
 bip32 = "^4.0"
-bip32utils = "^0.3.post4"
 pytest-repeat = "^0.9.1"
 pytest-timeout = "^2.1.0"
 pygdbmi = "^0.11.0.0"

@@ -110,11 +110,44 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
     relationshipsService.acceptInvitationResult = Ok(ProtectedCustomerFake)
   }
 
+  test("short invite codes cannot be submitted, even with formatting") {
+    stateMachine.test(props) {
+      awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
+        primaryButton?.isEnabled.shouldBe(false)
+        mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
+          .onValueChange("FXQ1-1A", 0..0)
+      }
+      awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
+        primaryButton?.isEnabled.shouldBe(false)
+        mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
+          .onValueChange("FXQ1-1AY1-4W", 0..0)
+      }
+      awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
+        primaryButton?.isEnabled.shouldBe(true)
+      }
+    }
+  }
+
+  test("short deep-linked invite code shows a correctable error") {
+    stateMachine.test(props.copy(inviteCode = "FXQ1-1A")) {
+      awaitBody<FormBodyModel>(TC_ENROLLMENT_RETRIEVE_INVITE_FROM_F8E_FAILURE) {
+        errorData?.isUserCorrectable.shouldBe(true)
+        clickPrimaryButton()
+      }
+      awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
+        primaryButton?.isEnabled.shouldBe(false)
+      }
+    }
+    eventTracker.eventCalls.awaitItem().shouldBe(
+      TrackedAction(action = Action.ACTION_APP_SOCREC_ENTERED_INVITE_VIA_DEEPLINK)
+    )
+  }
+
   test("happy path - recovery contact") {
     stateMachine.test(props) {
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-          .onValueChange("code", 0..0)
+          .onValueChange("FXQ1-1AY1-4W", 0..0)
       }
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         clickPrimaryButton()
@@ -147,7 +180,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
     stateMachine.test(props) {
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-          .onValueChange("code", 0..0)
+          .onValueChange("FXQ1-1AY1-4W", 0..0)
       }
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         clickPrimaryButton()
@@ -212,7 +245,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
     stateMachine.test(props) {
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-          .onValueChange("code", 0..0)
+          .onValueChange("FXQ1-1AY1-4W", 0..0)
       }
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         clickPrimaryButton()
@@ -279,7 +312,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
     ) {
       awaitBody<FormBodyModel>(enterScreenId) {
         mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-          .onValueChange("code", 0..0)
+          .onValueChange("FXQ1-1AY1-4W", 0..0)
       }
       awaitBody<FormBodyModel>(enterScreenId) {
         clickPrimaryButton()
@@ -416,7 +449,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
     suspend fun StateMachineTester<TrustedContactEnrollmentUiProps, ScreenModel>.progressToAcceptingInvite() {
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-          .onValueChange("code", 0..0)
+          .onValueChange("FXQ1-1AY1-4W", 0..0)
       }
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         clickPrimaryButton()
@@ -516,7 +549,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
       stateMachine.test(props) {
         awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
           mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-            .onValueChange("code", 0..0)
+            .onValueChange("FXQ1-1AY1-4W", 0..0)
         }
         awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
           clickPrimaryButton()
@@ -653,7 +686,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
     stateMachine.test(props) {
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-          .onValueChange("code", 0..0)
+          .onValueChange("FXQ1-1AY1-4W", 0..0)
       }
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         clickPrimaryButton()
@@ -707,7 +740,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
       stateMachine.test(props) {
         awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
           mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-            .onValueChange("code", 0..0)
+            .onValueChange("FXQ1-1AY1-4W", 0..0)
         }
         awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
           clickPrimaryButton()
@@ -734,7 +767,7 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
       stateMachine.test(props) {
         awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
           mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
-            .onValueChange("code", 0..0)
+            .onValueChange("FXQ1-1AY1-4W", 0..0)
         }
         awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
           clickPrimaryButton()

@@ -1,5 +1,7 @@
+use axum::body::Body;
 use customer_feedback::routes::{CreateEncryptedAttachmentRequest, UploadSealedAttachmentRequest};
-use http::StatusCode;
+use http::{Request, StatusCode};
+use tower::ServiceExt;
 use types::{
     account::{entities::FullAccount, identifiers::AccountId},
     encrypted_attachment::{identifiers::EncryptedAttachmentId, EncryptedAttachment},
@@ -286,4 +288,48 @@ async fn test_create_multiple_encrypted_attachments() {
         &body2.public_key,
     );
     assert!(stored_attachment2.sealed_attachment.is_none());
+}
+
+async fn upload_support_attachment(size: usize) -> StatusCode {
+    let (_, bootstrap) = gen_services().await;
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/support/attachments?filename=photo.heic")
+        .header("Content-Type", "image/heic")
+        .body(Body::from(vec![0; size]))
+        .unwrap();
+
+    bootstrap.router.oneshot(request).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn test_support_attachment_above_default_body_limit() {
+    assert_eq!(upload_support_attachment(3_000_000).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_support_attachment_at_20_mb_limit() {
+    assert_eq!(upload_support_attachment(20_000_000).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn test_support_attachment_over_20_mb_limit() {
+    assert_eq!(
+        upload_support_attachment(20_000_001).await,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+#[tokio::test]
+async fn test_customer_feedback_retains_default_body_limit() {
+    let (_, bootstrap) = gen_services().await;
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/customer_feedback")
+        .header("Content-Type", "application/json")
+        .body(Body::from(vec![b' '; 2_097_153]))
+        .unwrap();
+
+    let response = bootstrap.router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
 }

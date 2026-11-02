@@ -18,6 +18,8 @@ import build.wallet.cloud.backup.csek.SealedCsekFake
 import build.wallet.cloud.backup.csek.SealedSsekFake
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.bitkey.auth.AppGlobalAuthPublicKeyMock
+import build.wallet.nfc.transaction.VerifyFoundHardwareTransactionProviderFake
 import build.wallet.nfc.transaction.PairingTransactionResponse
 import build.wallet.recovery.LostHardwareRecoveryServiceFake
 import build.wallet.statemachine.ScreenStateMachineMock
@@ -28,8 +30,8 @@ import build.wallet.statemachine.core.LoadingSuccessBodyModel
 import build.wallet.statemachine.core.ScreenPresentationStyle.Modal
 import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.test
-import build.wallet.statemachine.nfc.HardwarePresenceProps
-import build.wallet.statemachine.nfc.HardwarePresenceUiStateMachine
+import build.wallet.statemachine.nfc.NfcSessionUIStateMachine
+import build.wallet.statemachine.nfc.NfcSessionUIStateMachineProps
 import build.wallet.statemachine.recovery.RecoverySegment
 import build.wallet.statemachine.recovery.hardware.initiating.HardwareReplacementInstructionsModel
 import build.wallet.statemachine.recovery.hardware.initiating.NewDeviceReadyQuestionBodyModel
@@ -65,11 +67,13 @@ class InitiatingLostHardwareRecoveryUiStateMachineImplTests : FunSpec({
         id = "verifying notification comms"
       ) {}
 
-  val hardwarePresenceUiStateMachine =
-    object : HardwarePresenceUiStateMachine,
-      ScreenStateMachineMock<HardwarePresenceProps>(
-        id = "hardware presence"
+  val nfcSessionUIStateMachine =
+    object : NfcSessionUIStateMachine,
+      ScreenStateMachineMock<NfcSessionUIStateMachineProps<*>>(
+        id = "nfc session"
       ) {}
+
+  val verifyFoundHardwareTransactionProvider = VerifyFoundHardwareTransactionProviderFake()
 
   val onExitCalls = turbines.create<Unit>("on exit calls")
 
@@ -85,7 +89,8 @@ class InitiatingLostHardwareRecoveryUiStateMachineImplTests : FunSpec({
     pairNewHardwareUiStateMachine = pairNewHardwareUiStateMachine,
     eventTracker = eventTracker,
     recoveryNotificationVerificationUiStateMachine = recoveryNotificationVerificationUiStateMachine,
-    hardwarePresenceUiStateMachine = hardwarePresenceUiStateMachine,
+    nfcSessionUIStateMachine = nfcSessionUIStateMachine,
+    verifyFoundHardwareTransactionProvider = verifyFoundHardwareTransactionProvider,
     delayNotifyConfigurationService = delayNotifyConfigurationService,
     lostHardwareRecoveryService = lostHardwareRecoveryService,
     minimumLoadingDuration = MinimumLoadingDuration(0.milliseconds),
@@ -102,6 +107,10 @@ class InitiatingLostHardwareRecoveryUiStateMachineImplTests : FunSpec({
       onExitCalls += Unit
     }
   )
+
+  beforeTest {
+    verifyFoundHardwareTransactionProvider.reset()
+  }
 
   test("initiating lost hardware recovery - success") {
     stateMachine.test(
@@ -482,7 +491,7 @@ class InitiatingLostHardwareRecoveryUiStateMachineImplTests : FunSpec({
     eventTracker.eventCalls.awaitItem().shouldBe(TrackedAction(ACTION_APP_HW_RECOVERY_STARTED))
   }
 
-  test("resumed recovery attempt -- found old hardware triggers hardware presence check") {
+  test("resumed recovery attempt -- found old hardware verifies hardware and provisions app key") {
     stateMachine.test(
       props = props.copy(instructionsStyle = InstructionsStyle.ResumedRecoveryAttempt)
     ) {
@@ -492,9 +501,11 @@ class InitiatingLostHardwareRecoveryUiStateMachineImplTests : FunSpec({
         primaryAction.shouldNotBeNull().onClick()
       }
 
-      // Should delegate to hardware presence state machine
-      awaitBodyMock<HardwarePresenceProps> {
-        onSuccess()
+      // Should run the verify-found-hardware NFC transaction with the account's active app auth key
+      awaitBodyMock<NfcSessionUIStateMachineProps<Unit>> {
+        verifyFoundHardwareTransactionProvider.lastAppGlobalAuthPublicKey
+          .shouldBe(AppGlobalAuthPublicKeyMock)
+        onSuccess(Unit)
       }
 
       onFoundHardwareCalls.awaitItem()
@@ -509,7 +520,7 @@ class InitiatingLostHardwareRecoveryUiStateMachineImplTests : FunSpec({
         primaryAction.shouldNotBeNull().onClick()
       }
 
-      awaitBodyMock<HardwarePresenceProps> {
+      awaitBodyMock<NfcSessionUIStateMachineProps<Unit>> {
         onCancel()
       }
 

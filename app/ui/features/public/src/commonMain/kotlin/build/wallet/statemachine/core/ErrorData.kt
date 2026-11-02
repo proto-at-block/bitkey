@@ -20,6 +20,8 @@ data class ErrorData(
    * An error cause with a stacktrace that can be logged in addition to the message.
    */
   val cause: Throwable,
+  /** Expected, user-correctable errors are recorded without an error-level stack trace. */
+  val isUserCorrectable: Boolean = false,
 )
 
 /**
@@ -27,6 +29,10 @@ data class ErrorData(
  */
 fun ErrorData?.log() {
   if (this == null) return
+  if (isUserCorrectable) {
+    logInfo(tag = segment.id) { "[ErrorData] Action: $actionDescription User-correctable error: ${cause::class.simpleName}" }
+    return
+  }
   logError(
     tag = segment.id,
     throwable = cause

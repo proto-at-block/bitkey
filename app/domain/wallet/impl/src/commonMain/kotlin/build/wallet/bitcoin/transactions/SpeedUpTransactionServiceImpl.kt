@@ -7,6 +7,7 @@ import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority.FASTEST
+import build.wallet.bitcoin.wallet.FeeBumpVerificationError
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod.FeeBump
 import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod.FeeBumpWithDrain
@@ -14,6 +15,7 @@ import build.wallet.bitkey.account.Account
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.feature.flags.Bdk2FeatureFlag
+import build.wallet.feature.flags.SpeedUpTransactionFeatureFlag
 import build.wallet.feature.isEnabled
 import build.wallet.logging.logError
 import build.wallet.logging.logFailure
@@ -30,11 +32,17 @@ class SpeedUpTransactionServiceImpl(
   private val bitcoinWalletService: BitcoinWalletService,
   private val feeBumpAllowShrinkingChecker: FeeBumpAllowShrinkingChecker,
   private val bdk2FeatureFlag: Bdk2FeatureFlag,
+  private val speedUpTransactionFeatureFlag: SpeedUpTransactionFeatureFlag,
 ) : SpeedUpTransactionService {
   override suspend fun prepareTransactionSpeedUp(
     account: Account,
     transaction: BitcoinTransaction,
   ): Result<SpeedUpTransactionResult, SpeedUpTransactionError> {
+    if (!speedUpTransactionFeatureFlag.isEnabled()) {
+      logWarn { "Transaction speed-up failed: speed-up is disabled" }
+      return Err(SpeedUpTransactionError.SpeedUpDisabled)
+    }
+
     val txData = validateTransactionData(
       transaction = transaction,
       wallet = bitcoinWalletService.spendingWallet().value
@@ -98,6 +106,7 @@ class SpeedUpTransactionServiceImpl(
             is BdkError.InsufficientFunds -> SpeedUpTransactionError.InsufficientFunds
             is BdkError.FeeRateTooLow -> SpeedUpTransactionError.FeeRateTooLow
             is BdkError.OutputBelowDustLimit -> SpeedUpTransactionError.OutputBelowDustLimit
+            is FeeBumpVerificationError -> SpeedUpTransactionError.VerificationFailed
             else -> SpeedUpTransactionError.FailedToPrepareData
           }
         )

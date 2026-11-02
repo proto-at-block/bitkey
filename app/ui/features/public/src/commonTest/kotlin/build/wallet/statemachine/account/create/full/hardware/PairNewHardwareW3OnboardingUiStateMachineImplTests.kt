@@ -14,6 +14,7 @@ import build.wallet.bitkey.auth.AppGlobalAuthPublicKeyMock
 import build.wallet.bitkey.keybox.HwKeyBundleMock
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.firmware.HardwareUnlockInfoServiceFake
+import build.wallet.nfc.NfcException
 import build.wallet.nfc.transaction.PairingTransactionProviderFake
 import build.wallet.nfc.transaction.PairingTransactionResponse
 import build.wallet.nfc.transaction.PairingTransactionResponse.*
@@ -824,7 +825,13 @@ class PairNewHardwareW3OnboardingUiStateMachineImplTests : FunSpec({
       // Should show wrong hardware error instead of silently switching
       awaitBody<FormBodyModel> {
         header?.headline.shouldBe("Wrong Bitkey tapped")
+        header?.sublineModel?.string.shouldBe("Please tap your new Bitkey device to continue.")
         primaryButton.shouldNotBeNull().text.shouldBe("Retry")
+        errorData.shouldNotBeNull().isUserCorrectable.shouldBe(true)
+        errorData.shouldNotBeNull().cause.shouldBeInstanceOf<NfcException.WrongHardwareType> {
+          it.expected.shouldBe(HardwareType.W3)
+          it.actual.shouldBe(HardwareType.W1)
+        }
         primaryButton.shouldNotBeNull().onClick()
       }
 
@@ -893,6 +900,10 @@ class PairNewHardwareW3OnboardingUiStateMachineImplTests : FunSpec({
       awaitBody<FormBodyModel> {
         header?.headline.shouldBe("Wrong Bitkey tapped")
         primaryButton.shouldNotBeNull().text.shouldBe("Retry")
+        errorData.shouldNotBeNull().cause.shouldBeInstanceOf<NfcException.WrongHardwareType> {
+          it.expected.shouldBe(HardwareType.W3)
+          it.actual.shouldBe(HardwareType.W1)
+        }
       }
     }
   }

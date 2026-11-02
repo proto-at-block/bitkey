@@ -32,17 +32,12 @@ kotlin {
       }
     }
 
-    val jvmTest by getting {
+    val commonJvmMain by getting {
       dependencies {
         implementation(libs.jvm.ktor.client.okhttp)
       }
     }
-    val androidUnitTest by getting {
-      dependencies {
-        implementation(libs.jvm.ktor.client.okhttp)
-      }
-    }
-    val iosTest by getting {
+    iosMain {
       dependencies {
         implementation(libs.native.ktor.client.darwin)
       }

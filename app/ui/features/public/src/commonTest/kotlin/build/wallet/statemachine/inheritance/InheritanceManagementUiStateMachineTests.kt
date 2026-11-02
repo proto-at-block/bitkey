@@ -3,6 +3,7 @@ package build.wallet.statemachine.inheritance
 import build.wallet.bitkey.inheritance.BenefactorLockedClaimFake
 import build.wallet.bitkey.inheritance.BeneficiaryLockedClaimBothDescriptorsFake
 import build.wallet.bitkey.keybox.FullAccountMock
+import build.wallet.bitkey.relationships.BeneficiaryInvitationFake
 import build.wallet.bitkey.relationships.EndorsedTrustedContactFake1
 import build.wallet.bitkey.relationships.ProtectedCustomerFake
 import build.wallet.coroutines.turbine.turbines
@@ -33,6 +34,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeTypeOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 
 class InheritanceManagementUiStateMachineTests : FunSpec({
@@ -64,6 +66,7 @@ class InheritanceManagementUiStateMachineTests : FunSpec({
       ) {},
     sendUiStateMachine = object : SendUiStateMachine,
       ScreenStateMachineMock<SendUiProps>("send") {},
+    clock = Clock.System,
   )
 
   val props = InheritanceManagementUiProps(
@@ -116,6 +119,36 @@ class InheritanceManagementUiStateMachineTests : FunSpec({
       }
 
       awaitBodyMock<CompleteInheritanceClaimUiStateMachineProps>("complete-claim")
+    }
+  }
+
+  test("expired beneficiary invitations display as expired") {
+    inheritanceService.beneficiaryClaimState.value = inheritanceService.beneficiaryClaimState.value
+      .toMutableList()
+      .apply {
+        add(
+          ContactClaimState.Beneficiary(
+            timestamp = Instant.DISTANT_PAST,
+            relationship = BeneficiaryInvitationFake.copy(expiresAt = Instant.DISTANT_PAST),
+            claims = emptyList(),
+            isInvite = true
+          )
+        )
+      }
+      .toImmutableList()
+
+    stateMachine.test(props.copy(selectedTab = ManagingInheritanceTab.Beneficiaries)) {
+      // Loading claims
+      awaitBody<ManagingInheritanceBodyModel> {
+        beneficiaries.items.size.shouldBe(0)
+      }
+
+      // claims loaded
+      awaitBody<ManagingInheritanceBodyModel> {
+        beneficiaries.items.size.shouldBe(1)
+        beneficiaries.items[0].secondaryText.shouldBe("Expired")
+        hasPendingBeneficiaries.shouldBe(false)
+      }
     }
   }
 

@@ -16,6 +16,9 @@ import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod.*
 import build.wallet.catchingResult
 import build.wallet.coroutines.flow.launchTicker
 import build.wallet.ensure
+import build.wallet.feature.flags.SpeedUpVerificationFeatureFlag
+import build.wallet.feature.isEnabled
+import build.wallet.toByteString
 import build.wallet.logging.logFailure
 import build.wallet.money.BitcoinMoney
 import build.wallet.platform.app.AppSessionManager
@@ -51,6 +54,9 @@ class SpendingWalletImpl(
   private val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator,
   private val syncContext: CoroutineContext = Dispatchers.IO,
   private val feeBumpAllowShrinkingChecker: FeeBumpAllowShrinkingChecker,
+  private val walletDescriptor: WalletDescriptor,
+  private val feeBumpVerifier: FeeBumpVerifier,
+  private val speedUpVerificationFeatureFlag: SpeedUpVerificationFeatureFlag,
 ) : SpendingWallet {
   private val balanceState = MutableStateFlow<BitcoinBalance?>(null)
   private val transactionsState =
@@ -329,9 +335,47 @@ class SpendingWalletImpl(
             .result
             .bind()
 
+        verifyFeeBump(txid, psbtResult).bind()
+
         psbtResult
           .toPsbt(bdkWallet)
           .bind()
+      }
+    }
+
+  /**
+   * Checks a fee bump BDK built before the wallet signs it, so that Speed Up only signs a
+   * replacement for an original this wallet signed. Skipped unless
+   * [SpeedUpVerificationFeatureFlag] is enabled. See [FeeBumpVerifier].
+   */
+  private suspend fun verifyFeeBump(
+    originalTxid: String,
+    replacement: BdkPartiallySignedTransaction,
+  ): Result<Unit, Throwable> =
+    coroutineBinding {
+      if (!speedUpVerificationFeatureFlag.isEnabled()) return@coroutineBinding
+
+      val transactions = bdkWallet.listTransactions(includeRaw = true).result.bind()
+        .mapNotNull { details -> details.transaction?.let { details.txid to it } }
+        .toMap()
+      val original = transactions[originalTxid]
+        ?: Err(FeeBumpVerificationError(FeeBumpRejection.EvidenceUnavailable)).bind()
+      val parents = original.input()
+        .map { it.outpoint.txid }
+        .distinct()
+        .mapNotNull { transactions[it] }
+
+      val request = FeeBumpVerificationRequest(
+        originalTxid = originalTxid,
+        originalTx = original.serialize().toByteString(),
+        parentTxs = parents.map { it.serialize().toByteString() },
+        walletDescriptor = walletDescriptor,
+        replacementPsbt = replacement.serialize()
+      )
+      when (val verification = feeBumpVerifier.verify(request)) {
+        FeeBumpVerification.Approved -> Unit
+        is FeeBumpVerification.Rejected ->
+          Err(FeeBumpVerificationError(verification.reason)).bind()
       }
     }
 

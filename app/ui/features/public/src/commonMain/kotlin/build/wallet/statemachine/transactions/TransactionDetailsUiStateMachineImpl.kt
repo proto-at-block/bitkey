@@ -24,6 +24,7 @@ import build.wallet.compose.collections.immutableListOfNotNull
 import build.wallet.compose.coroutines.rememberStableCoroutineScope
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
+import build.wallet.feature.flags.SpeedUpTransactionFeatureFlag
 import build.wallet.feature.flags.TransactionNotesFeatureFlag
 import build.wallet.feature.isEnabled
 import build.wallet.logging.logFailure
@@ -97,6 +98,7 @@ class TransactionDetailsUiStateMachineImpl(
   private val transactionNoteService: TransactionNoteService,
   private val transactionNoteEditUiStateMachine: TransactionNoteEditUiStateMachine,
   private val transactionNotesFeatureFlag: TransactionNotesFeatureFlag,
+  private val speedUpTransactionFeatureFlag: SpeedUpTransactionFeatureFlag,
 ) : TransactionDetailsUiStateMachine {
   @Composable
   @Suppress("CyclomaticComplexMethod")
@@ -358,8 +360,10 @@ class TransactionDetailsUiStateMachineImpl(
           SpeedUpTransactionError.InsufficientFunds -> onInsufficientFunds(BdkError.InsufficientFunds(null, null))
           SpeedUpTransactionError.FeeRateTooLow -> onFeeRateTooLow(BdkError.FeeRateTooLow(null, null))
           SpeedUpTransactionError.OutputBelowDustLimit -> onSpendBelowDust(BdkError.OutputBelowDustLimit(null, null))
+          SpeedUpTransactionError.SpeedUpDisabled,
           SpeedUpTransactionError.FailedToPrepareData,
           SpeedUpTransactionError.TransactionNotReplaceable,
+          SpeedUpTransactionError.VerificationFailed,
           -> onFailedToPrepareData(GenericSpeedUpError)
         }
       }
@@ -655,8 +659,12 @@ class TransactionDetailsUiStateMachineImpl(
 
     val allUtxos = remember(transactionsData) { transactionsData?.utxos?.all.orEmpty() }
     val walletUnspentOutputs = remember(allUtxos) { allUtxos.toImmutableList() }
+    // Collected so that turning speed-up off hides the button on a screen that's already open.
+    val isSpeedUpEnabled by remember {
+      speedUpTransactionFeatureFlag.flagValue().map { it.isEnabled() }
+    }.collectAsState(initial = speedUpTransactionFeatureFlag.isEnabled())
     val onchainDetails = transaction.onChainDetails()
-    val feeBumpEnabled =
+    val feeBumpEnabled = isSpeedUpEnabled &&
       onchainDetails?.let {
         bitcoinTransactionBumpabilityChecker.isBumpable(
           transaction = it,

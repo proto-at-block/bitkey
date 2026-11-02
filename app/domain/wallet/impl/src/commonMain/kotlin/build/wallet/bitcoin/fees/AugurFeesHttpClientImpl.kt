@@ -12,6 +12,7 @@ import build.wallet.f8e.client.plugins.networkReachabilityPlugin
 import build.wallet.ktor.result.RedactedResponseBody
 import build.wallet.ktor.result.bodyResult
 import build.wallet.ktor.result.client.installLogging
+import build.wallet.ktor.tls.createHttpClient
 import build.wallet.logging.logNetworkFailure
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
@@ -105,7 +106,7 @@ class AugurFeesHttpClientImpl(
     return clientsLock.withLock {
       clients.getOrPut(networkType) {
         if (engine == null) {
-          HttpClient { configureClient(this, networkType) }
+          createHttpClient { configureClient(this, networkType) }
         } else {
           HttpClient(engine) { configureClient(this, networkType) }
         }

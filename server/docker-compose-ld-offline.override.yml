@@ -1,0 +1,10 @@
+# Runs fromagerie with offline LaunchDarkly, as the [test] profile does, so the
+# integration cluster starts without a LAUNCHDARKLY_SDK_KEY.
+#
+#   docker compose -f docker-compose-integration.yml \
+#                  -f docker-compose-ld-offline.override.yml up -d
+services:
+  fromagerie:
+    environment:
+      ROCKET_LAUNCHDARKLY: test
+      ROCKET_FEATURE_FLAG_OVERRIDES: '{file="test"}'

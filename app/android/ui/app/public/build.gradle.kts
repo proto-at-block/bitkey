@@ -47,4 +47,5 @@ dependencies {
   testImplementation(projects.domain.bitkeyPrimitivesFake)
   testImplementation(projects.domain.cloudBackupFake)
   testImplementation(projects.domain.inheritancePublic)
+  testImplementation(projects.libs.timeFake)
 }

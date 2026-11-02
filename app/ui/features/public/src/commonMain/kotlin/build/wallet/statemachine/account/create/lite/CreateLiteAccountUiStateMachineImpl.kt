@@ -12,6 +12,7 @@ import build.wallet.di.BitkeyInject
 import build.wallet.platform.device.DeviceInfoProvider
 import build.wallet.router.Route
 import build.wallet.router.Router
+import build.wallet.relationships.hasMinimumInviteCodeLength
 import build.wallet.statemachine.account.BeTrustedContactIntroductionModel
 import build.wallet.statemachine.cloud.LiteAccountCloudSignInAndBackupProps
 import build.wallet.statemachine.cloud.LiteAccountCloudSignInAndBackupUiStateMachine
@@ -103,7 +104,7 @@ class CreateLiteAccountUiStateMachineImpl(
           primaryButton =
             ButtonModel(
               text = "Continue",
-              isEnabled = value.isNotEmpty(),
+              isEnabled = value.hasMinimumInviteCodeLength(),
               size = ButtonModel.Size.Footer,
               onClick = StandardClick {
                 // If the TC is tapping the continue button, it wasn't from a deep link

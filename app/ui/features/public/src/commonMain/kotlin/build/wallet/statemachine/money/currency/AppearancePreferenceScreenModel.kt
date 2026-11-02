@@ -27,9 +27,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -131,7 +131,7 @@ class AppearancePreferenceBodyModel(
         Label(
           modifier = Modifier
             .padding(top = APPEARANCE_LARGE_TITLE_TOP_SPACING)
-            .alpha(1f - collapseProgress),
+            .graphicsLayer { alpha = 1f - collapseProgress },
           text = title,
           type = LabelType.Display3
         )
@@ -185,7 +185,7 @@ class AppearancePreferenceBodyModel(
 
       AppearancePreferenceCollapsibleToolbar(
         title = title,
-        collapseProgress = collapseProgress
+        collapseProgress = { collapseProgress }
       )
     }
   }
@@ -240,7 +240,7 @@ class AppearancePreferenceBodyModel(
   @Composable
   private fun BoxScope.AppearancePreferenceCollapsibleToolbar(
     title: String,
-    collapseProgress: Float,
+    collapseProgress: () -> Float,
   ) {
     val topPadding = collapsibleToolbarTopPadding()
     Box(
@@ -286,7 +286,7 @@ class AppearancePreferenceBodyModel(
                 end = APPEARANCE_INLINE_TITLE_END_PADDING
               )
               .align(Alignment.CenterStart)
-              .alpha(collapseProgress),
+              .graphicsLayer { alpha = collapseProgress() },
             text = title,
             type = LabelType.Title2
           )

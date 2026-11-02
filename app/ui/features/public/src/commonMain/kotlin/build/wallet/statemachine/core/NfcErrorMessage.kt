@@ -9,6 +9,21 @@ data class NfcErrorMessage(
 ) {
   companion object {
     /**
+     * Error shown when the tapped Bitkey is not the one the current step needs, telling the
+     * user which device to tap instead.
+     */
+    fun wrongHardwareType(expected: HardwareType): NfcErrorMessage =
+      NfcErrorMessage(
+        title = "Wrong Bitkey tapped",
+        description = when (expected) {
+          HardwareType.W3 ->
+            "Please tap your new Bitkey device to continue."
+          HardwareType.W1 ->
+            "Please tap your old Bitkey device to continue."
+        }
+      )
+
+    /**
      * Map [NfcException] to human readable error description.
      */
     fun fromException(exception: NfcException): NfcErrorMessage {
@@ -39,16 +54,7 @@ data class NfcErrorMessage(
             description = "The Bitkey you tapped isn’t paired to this app."
           )
 
-        is NfcException.WrongHardwareType ->
-          NfcErrorMessage(
-            title = "Wrong Bitkey tapped",
-            description = when (exception.expected) {
-              HardwareType.W3 ->
-                "Please tap your new Bitkey device to continue."
-              HardwareType.W1 ->
-                "Please tap your old Bitkey device to continue."
-            }
-          )
+        is NfcException.WrongHardwareType -> wrongHardwareType(expected = exception.expected)
 
         is NfcException.PairingFirmwareTooOld ->
           NfcErrorMessage(

@@ -27,7 +27,8 @@ fun RetrievingInviteWithF8eFailureBodyModel(
         errorData = ErrorData(
           segment = RecoverySegment.SocRec.TrustedContact.Setup,
           actionDescription = "Parsing Invitation Code",
-          cause = error.cause
+          cause = error.cause,
+          isUserCorrectable = true
         )
       )
     is RetrieveInvitationCodeError.ExpiredInvitationCode ->

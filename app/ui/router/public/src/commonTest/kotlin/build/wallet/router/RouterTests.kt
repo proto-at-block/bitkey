@@ -10,6 +10,14 @@ import io.kotest.matchers.shouldBe
 
 class RouterTests : DescribeSpec({
 
+  beforeTest {
+    Router.reset()
+  }
+
+  afterTest {
+    Router.reset()
+  }
+
   describe("Route.from") {
     it(" fails for http routes") {
       Route.from(
@@ -137,6 +145,66 @@ class RouterTests : DescribeSpec({
         Route.from("https://bitkey.world/download/?utm_source=gsg&utm_campaign=launch&utm_medium=qrcode")
           .shouldNotBeNull().shouldBe(Route.HardwareSetup)
       }
+    }
+  }
+
+  describe("Router.removeRouteChangeCallback") {
+    it("queues routes after removing the registered callback and delivers them to the next callback") {
+      val route = Route.TrustedContactInvite("1234")
+      var callbackInvoked = false
+      val callback: (Route) -> Boolean = {
+        callbackInvoked = true
+        true
+      }
+      Router.onRouteChange(callback)
+      Router.removeRouteChangeCallback(callback)
+
+      Router.route = route
+
+      callbackInvoked.shouldBe(false)
+      Router.route.shouldBe(route)
+      var deliveredRoute: Route? = null
+      Router.onRouteChange {
+        deliveredRoute = it
+        true
+      }
+      deliveredRoute.shouldBe(route)
+      Router.route.shouldBeNull()
+    }
+
+    it("preserves an already queued route when removing the registered callback") {
+      val route = Route.TrustedContactInvite("1234")
+      val callback: (Route) -> Boolean = { false }
+      Router.onRouteChange(callback)
+      Router.route = route
+
+      Router.removeRouteChangeCallback(callback)
+
+      Router.route.shouldBe(route)
+      var deliveredRoute: Route? = null
+      Router.onRouteChange {
+        deliveredRoute = it
+        true
+      }
+      deliveredRoute.shouldBe(route)
+      Router.route.shouldBeNull()
+    }
+
+    it("does not remove a different registered callback") {
+      val route = Route.TrustedContactInvite("1234")
+      val previousCallback: (Route) -> Boolean = { false }
+      Router.onRouteChange(previousCallback)
+      var deliveredRoute: Route? = null
+      Router.onRouteChange {
+        deliveredRoute = it
+        true
+      }
+
+      Router.removeRouteChangeCallback(previousCallback)
+      Router.route = route
+
+      deliveredRoute.shouldBe(route)
+      Router.route.shouldBeNull()
     }
   }
 

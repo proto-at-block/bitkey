@@ -143,7 +143,7 @@ echo "--- Copying artifacts into vendor/maven (sources and javadoc jars stripped
 rm -rf "$VENDOR_DIR/maven/xyz"
 mkdir -p "$VENDOR_DIR/maven/xyz/block"
 cp -R "$HOME/.m2/repository/xyz/block/trailblaze" "$VENDOR_DIR/maven/xyz/block/trailblaze"
-find "$VENDOR_DIR/maven" \n  \( -name "*-sources.jar" -o -name "*-javadoc.jar" \) -delete
+find "$VENDOR_DIR/maven" \( -name "*-sources.jar" -o -name "*-javadoc.jar" \) -delete
 find "$VENDOR_DIR/maven" -name "maven-metadata-local.xml" -delete
 
 echo "--- Regenerating SHA256SUMS"

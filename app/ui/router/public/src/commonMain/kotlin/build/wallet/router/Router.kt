@@ -37,6 +37,14 @@ object Router {
     }
   }
 
+  /**
+   * Unregisters [callback] if it is the currently registered one. Lets a screen leaving
+   * composition stop consuming routes without clearing a newer screen's registration.
+   */
+  fun removeRouteChangeCallback(callback: (Route) -> Boolean) {
+    if (this.callback === callback) this.callback = null
+  }
+
   private fun invokeCallback() {
     route?.let {
       val invoked = callback?.invoke(it)

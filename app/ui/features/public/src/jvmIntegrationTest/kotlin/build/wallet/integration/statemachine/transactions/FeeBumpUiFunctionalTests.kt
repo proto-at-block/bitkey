@@ -322,6 +322,7 @@ private suspend fun TestScope.launchAppWithPendingTransaction(
 ): AppTester {
   val app = launchNewApp()
   app.bdk2FeatureFlag.setFlagValue(true)
+  app.speedUpTransactionFeatureFlag.setFlagValue(true)
 
   if (hardwareType == HardwareType.W3) {
     app.accountConfigService.setHardwareType(HardwareType.W3).getOrThrow()
@@ -372,6 +373,7 @@ private suspend fun TestScope.launchAppWithPendingConsolidation(
 ): AppTester {
   val app = launchNewApp()
   app.bdk2FeatureFlag.setFlagValue(true)
+  app.speedUpTransactionFeatureFlag.setFlagValue(true)
 
   if (hardwareType == HardwareType.W3) {
     app.accountConfigService.setHardwareType(HardwareType.W3).getOrThrow()

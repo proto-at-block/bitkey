@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import build.wallet.ui.theme.LocalTheme
 import build.wallet.ui.theme.Theme
@@ -97,7 +98,7 @@ actual fun TabBarPill(
 
         Box(
           modifier = Modifier
-            .offset(x = indicatorOffsetX, y = indicatorInset)
+            .offset { IntOffset(indicatorOffsetX.roundToPx(), indicatorInset.roundToPx()) }
             .size(width = indicatorWidth, height = indicatorHeight)
             // Purely decorative selection indicator; without this it becomes an
             // unlabeled accessibility element layered over the tabs that steals

@@ -59,6 +59,7 @@ class AppContext {
                 deviceTokenProvider: deviceTokenProvider,
                 appVariant: appVariant
             ),
+            feeBumpVerifier: FeeBumpVerifierImpl(),
             fileManagerProvider: { FileManagerImpl(fileDirectoryProvider: $0) },
             firmwareCommsLogBuffer: FirmwareCommsLogBufferImpl(),
             frostWalletDescriptorFactory: FrostWalletDescriptorFactoryImpl(),

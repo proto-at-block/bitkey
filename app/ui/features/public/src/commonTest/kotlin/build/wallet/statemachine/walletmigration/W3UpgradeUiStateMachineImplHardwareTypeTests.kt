@@ -69,6 +69,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import okio.ByteString.Companion.encodeUtf8
 
 /**
@@ -255,9 +256,9 @@ class W3UpgradeUiStateMachineImplHardwareTypeTests : FunSpec({
       val popProps = awaitUntilBodyMock<ProofOfPossessionNfcProps>(
         id = proofOfPossessionNfcStateMachine.id
       ) {}
-      val handled = popProps.onError(
+      val wrongHardwareError =
         NfcException.WrongHardwareType(expected = HardwareType.W1, actual = HardwareType.W3)
-      )
+      val handled = popProps.onError(wrongHardwareError)
       handled.shouldBe(true)
 
       // Should show "Wrong Bitkey tapped" with retry
@@ -265,6 +266,9 @@ class W3UpgradeUiStateMachineImplHardwareTypeTests : FunSpec({
         header?.headline.shouldBe("Wrong Bitkey tapped")
         header?.sublineModel?.string.shouldNotBeNull().shouldContain("Please tap your old Bitkey device to continue.")
         primaryButton.shouldNotBeNull().text.shouldBe("Retry")
+        // Logs the original exception, not a synthesized one with actual == expected
+        errorData.shouldNotBeNull().cause.shouldBeSameInstanceAs(wrongHardwareError)
+        errorData.shouldNotBeNull().isUserCorrectable.shouldBe(true)
         eventTrackerScreenInfo?.eventTrackerScreenId
           .shouldBe(WalletMigrationEventTrackerScreenId.W3_UPGRADE_WRONG_HARDWARE_ERROR)
         // Retry goes back to the NFC tap state
@@ -583,7 +587,8 @@ class W3UpgradeUiStateMachineImplHardwareTypeTests : FunSpec({
         awaitUntilBodyMock<NfcSessionUIStateMachineProps<*>>(id = nfcSessionUIStateMachine.id) {}
 
       // Simulate pairing interceptor throwing UnpairedHardwareError (W1 tapped, serial mismatch)
-      val handled = provisioningProps.onError(NfcException.UnpairedHardwareError())
+      val unpairedError = NfcException.UnpairedHardwareError()
+      val handled = provisioningProps.onError(unpairedError)
       handled.shouldBe(true)
 
       // Should show "Wrong Bitkey tapped" (not "Bitkey not recognized")
@@ -591,6 +596,8 @@ class W3UpgradeUiStateMachineImplHardwareTypeTests : FunSpec({
         header?.headline.shouldBe("Wrong Bitkey tapped")
         header?.sublineModel?.string.shouldNotBeNull().shouldContain("Please tap your new Bitkey device to continue.")
         primaryButton.shouldNotBeNull().text.shouldBe("Retry")
+        // Logs the unpaired error rather than masking it as a WrongHardwareType
+        errorData.shouldNotBeNull().cause.shouldBeSameInstanceAs(unpairedError)
         primaryButton.shouldNotBeNull().onClick()
       }
 

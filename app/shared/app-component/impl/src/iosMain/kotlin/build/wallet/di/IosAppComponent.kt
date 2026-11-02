@@ -7,6 +7,7 @@ import build.wallet.analytics.events.EventTracker
 import build.wallet.bdk.bindings.*
 import build.wallet.bitcoin.descriptor.FrostWalletDescriptorFactory
 import build.wallet.bitcoin.lightning.LightningInvoiceParser
+import build.wallet.bitcoin.wallet.FeeBumpVerifier
 import build.wallet.chaincode.delegation.ChaincodeDelegationServerKeyGenerator
 import build.wallet.chaincode.delegation.ChaincodeExtractor
 import build.wallet.chaincode.delegation.PsbtUtils
@@ -87,6 +88,7 @@ abstract class IosAppComponent internal constructor(
   @get:Provides val datadogRumMonitor: DatadogRumMonitor,
   @get:Provides val datadogTracer: DatadogTracer,
   @get:Provides val deviceTokenConfigProvider: DeviceTokenConfigProvider,
+  @get:Provides val feeBumpVerifier: FeeBumpVerifier,
   @get:Provides val fileManagerProvider: (FileDirectoryProvider) -> FileManager,
   @get:Provides val firmwareCommsLogBuffer: FirmwareCommsLogBuffer,
   @get:Provides val frostWalletDescriptorFactory: FrostWalletDescriptorFactory,
@@ -160,6 +162,7 @@ expect fun create(
   datadogRumMonitor: DatadogRumMonitor,
   datadogTracer: DatadogTracer,
   deviceTokenConfigProvider: DeviceTokenConfigProvider,
+  feeBumpVerifier: FeeBumpVerifier,
   fileManagerProvider: (FileDirectoryProvider) -> FileManager,
   firmwareCommsLogBuffer: FirmwareCommsLogBuffer,
   frostWalletDescriptorFactory: FrostWalletDescriptorFactory,

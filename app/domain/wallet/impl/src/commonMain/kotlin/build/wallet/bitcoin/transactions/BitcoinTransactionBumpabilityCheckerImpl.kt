@@ -5,17 +5,24 @@ import build.wallet.bitcoin.transactions.BitcoinTransaction.ConfirmationStatus.P
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.*
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
+import build.wallet.feature.flags.SpeedUpTransactionFeatureFlag
+import build.wallet.feature.isEnabled
 import kotlinx.collections.immutable.ImmutableList
 
 @BitkeyInject(AppScope::class)
 class BitcoinTransactionBumpabilityCheckerImpl(
   private val sweepChecker: BitcoinTransactionSweepChecker,
   private val feeBumpAllowShrinkingChecker: FeeBumpAllowShrinkingChecker,
+  private val speedUpTransactionFeatureFlag: SpeedUpTransactionFeatureFlag,
 ) : BitcoinTransactionBumpabilityChecker {
   override fun isBumpable(
     transaction: BitcoinTransaction,
     walletUnspentOutputs: ImmutableList<BdkUtxo>,
   ): Boolean {
+    if (!speedUpTransactionFeatureFlag.isEnabled()) {
+      return false
+    }
+
     // A transaction must still be pending to be bumpable.
     if (transaction.confirmationStatus != Pending) {
       return false

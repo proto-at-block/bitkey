@@ -50,6 +50,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeTypeOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.time.Duration.Companion.minutes
 
 class SendUiStateMachineImplTests : FunSpec({
@@ -366,10 +367,21 @@ class SendUiStateMachineImplTests : FunSpec({
       // The fallback LaunchedEffect calls syncRates() when initialRates is null,
       // which populates the StateFlow and passes the freshness check
       rateSyncer.syncRatesResult = Ok(freshRates)
+      // Hold the sync until amount entry is showing so that the synced rates land in exactly one
+      // recomposition, rather than racing the recipient transition.
+      val syncRatesGate = CompletableDeferred<Unit>()
+      rateSyncer.syncRatesGate = syncRatesGate
       stateMachine.test(props) {
         awaitBodyMock<BitcoinAddressRecipientUiProps> {
           onRecipientEntered(someBitcoinAddress)
         }
+
+        awaitBodyMock<SendAmountEntryUiProps> {
+          exchangeRates.shouldBeNull()
+          initialAmount.currency.shouldBe(BTC)
+        }
+
+        syncRatesGate.complete(Unit)
 
         // Rates should appear via the fallback sync
         awaitBodyMock<SendAmountEntryUiProps> {

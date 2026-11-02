@@ -1,5 +1,6 @@
 package build.wallet.relationships
 
+import bitkey.serialization.base32.Base32Encoding
 import build.wallet.bitkey.relationships.PakeCode
 import build.wallet.recovery.socrec.toFixedSizeByteArray
 import com.github.michaelbull.result.Result
@@ -46,6 +47,9 @@ interface RelationshipsCodeBuilder {
   ): Result<RecoveryCodeParts, RelationshipsCodeBuilderError>
 }
 
+fun String.hasMinimumInviteCodeLength(): Boolean =
+  replace("-", "").trim().length >= InviteCodeParts.Schema.MIN_CODE_CHARACTERS
+
 data class InviteCodeParts(
   val serverPart: String,
   val pakePart: PakeCode,
@@ -56,6 +60,8 @@ data class InviteCodeParts(
     const val PAKE_BITS = 23
     const val MIN_SERVER_BITS = 20
     const val CRC_BITS = 6
+    const val MIN_CODE_CHARACTERS =
+      (VERSION_BITS + PAKE_BITS + MIN_SERVER_BITS + CRC_BITS) / Base32Encoding.BITS_PER_CHAR
 
     fun pakeByteArraySize() = ceil(PAKE_BITS.toDouble() / Byte.SIZE_BITS).toInt()
 

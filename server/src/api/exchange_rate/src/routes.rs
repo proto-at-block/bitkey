@@ -16,13 +16,26 @@ use types::currencies::{
     Currency, CurrencyCode, CurrencyData, FiatCurrency, FiatDisplayConfiguration,
 };
 use types::exchange_rate::coingecko::RateProvider as CoingeckoRateProvider;
-use types::exchange_rate::{ExchangeRate, ExchangeRateChartData};
+use types::exchange_rate::{ExchangeRate, ExchangeRateChartData, RateProvider};
 use types::serde::{deserialize_iso_4217, deserialize_ts_vec};
 
 use crate::service::Service as ExchangeRateService;
+use crate::{select_exchange_rate_provider, ExchangeRateConfig};
+
+#[derive(Clone, Deserialize)]
+pub struct Config {
+    pub use_local_currency_exchange: bool,
+}
+
+impl ExchangeRateConfig for Config {
+    fn use_local_currency_exchange(&self) -> bool {
+        self.use_local_currency_exchange
+    }
+}
 
 #[derive(Clone, axum_macros::FromRef)]
 pub struct RouteState(
+    pub Config,
     pub ExchangeRateService,
     pub FeatureFlagsService,
     pub AccountService,
@@ -93,7 +106,8 @@ pub struct SupportedFiatCurrenciesResponse {
     pub supported_currencies: Vec<FiatCurrency>,
 }
 
-#[instrument(err, skip(exchange_rate_service))]
+/// Returns the latest spot rates from the configured provider.
+#[instrument(err, skip(config, exchange_rate_service))]
 #[utoipa::path(
     get,
     path = "/api/exchange-rates",
@@ -102,11 +116,15 @@ pub struct SupportedFiatCurrenciesResponse {
     ),
 )]
 pub async fn get_supported_price_data(
+    State(config): State<Config>,
     State(exchange_rate_service): State<ExchangeRateService>,
 ) -> Result<Json<SupportedPriceDataResponse>, ApiError> {
-    let exchange_rates = exchange_rate_service
-        .get_latest_rates(CoingeckoRateProvider::new())
-        .await?;
+    let exchange_rates = match select_exchange_rate_provider(&config) {
+        RateProvider::Local(provider) => exchange_rate_service.get_latest_rates(provider).await?,
+        RateProvider::Coingecko(provider) => {
+            exchange_rate_service.get_latest_rates(provider).await?
+        }
+    };
     Ok(Json(SupportedPriceDataResponse { exchange_rates }))
 }
 

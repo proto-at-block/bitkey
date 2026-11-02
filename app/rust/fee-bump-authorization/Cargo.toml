@@ -1,0 +1,13 @@
+[package]
+edition.workspace = true
+name = "fee-bump-authorization"
+publish.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bitcoin = { workspace = true }
+miniscript = { workspace = true }
+thiserror = { workspace = true }

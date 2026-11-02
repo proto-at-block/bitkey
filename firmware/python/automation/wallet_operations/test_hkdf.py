@@ -33,60 +33,26 @@ class TestClassHKDF:
         inv_task.build()
         inv_task.flash()
 
-    def different_key_for_different_label(self, wallet: Wallet, curve: str) -> None:
-        """Helper function for performing the key derivation test for HKDF.
-
-        Derives two public keys on device using the same key but different
-        labels. Validates that the derivation succeeds, but the public keys
-        are differing.
-
-        :param wallet: the Wallet instance under test.
-        :param curve: curve to use.
-        :returns: ``None``
-        """
-        logger.debug(f"different_key_for_different_label ({curve})")
-
-        label1: str = 'foobar'
-        label2: str = 'barfoo'
-
-        rsp1 = wallet.derive_public_key(curve=curve, label=label1)
-        assert rsp1.status == wallet_pb.SUCCESS
-        pubkey1 = rsp1.derive_public_key_rsp.pubkey
-
-        rsp2 = wallet.derive_public_key(curve=curve, label=label2)
-        assert rsp2.status == wallet_pb.SUCCESS
-        pubkey2 = rsp2.derive_public_key_rsp.pubkey
-
-        assert rsp1 != rsp2
-        assert pubkey1 != pubkey2
-
-    @pytest.mark.xfail(reason="Public key derivation has been removed.")
-    def test_different_key_for_different_label_p256(
+    @pytest.mark.parametrize("curve", ["CURVE_P256", "CURVE_ED25519"])
+    def test_derive_public_key_is_unknown(
         self,
         wallet: Wallet,
         secure_channel: SecureChannel,
+        curve: str,
     ) -> None:
-        """HKDF key derivation test for NIST P-256 curve.
+        """HKDF public key derivation has been removed from the firmware.
+
+        The device must answer the command as one it does not know, rather
+        than accept it and leave the host waiting for a reply.
 
         :param wallet: Wallet instance under test.
         :param secure_channel: authenticated secure channel.
+        :param curve: curve to request the key on.
         :returns: ``None``
         """
-        self.different_key_for_different_label(wallet, curve='CURVE_P256')
-
-    @pytest.mark.xfail(reason="Public key derivation has been removed.")
-    def test_different_key_for_different_label_ed25519(
-        self,
-        wallet: Wallet,
-        secure_channel: SecureChannel,
-    ) -> None:
-        """HKDF key derivation test for ED25519.
-
-        :param wallet: Wallet instance under test.
-        :param secure_channel: authenticated secure channel.
-        :returns: ``None``
-        """
-        self.different_key_for_different_label(wallet, curve='CURVE_ED25519')
+        rsp = wallet.derive_public_key(curve=curve, label='foobar')
+        logger.info(str(rsp))
+        assert rsp.status == wallet_pb.status.UNKNOWN_MESSAGE
 
 
 if __name__ == "__main__":

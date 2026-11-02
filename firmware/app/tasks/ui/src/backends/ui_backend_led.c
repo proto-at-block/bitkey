@@ -196,6 +196,11 @@ static void led_backend_show_event_with_data(ui_event_type_t event, const uint8_
 
   // LED backend doesn't use data, just forward to regular event handler
   led_backend_show_event(event);
+
+  // Only bio_enroll_finger() sends ENROLLMENT_START with data: keep it as the rest animation.
+  if (event == UI_EVENT_ENROLLMENT_START) {
+    led_state.rest_animation = led_state.animation;
+  }
 }
 
 static void led_backend_set_idle_state(ui_event_type_t idle_state) {

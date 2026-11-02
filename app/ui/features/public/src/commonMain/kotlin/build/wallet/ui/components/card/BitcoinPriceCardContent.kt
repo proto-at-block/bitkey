@@ -7,18 +7,18 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import bitkey.ui.framework_public.generated.resources.*
@@ -103,7 +103,7 @@ private fun BitcoinPriceSparkline(
         color = placeholderSparklineColor,
         modifier = Modifier
           .fillMaxSize()
-          .alpha(placeholderAlpha)
+          .graphicsLayer { alpha = placeholderAlpha }
       )
     }
 
@@ -119,19 +119,23 @@ private fun BitcoinPriceSparkline(
         yAxisIntervals = 10,
         modifier = Modifier
           .fillMaxSize()
-          .alpha(sparklineAlpha)
+          .graphicsLayer { alpha = sparklineAlpha }
       )
     }
   }
 }
 
+/**
+ * Returns a provider for the placeholder wave phase. Reading it only in the draw phase keeps the
+ * infinite animation from recomposing the card on every frame.
+ */
 @Composable
-private fun rememberSparklinePlaceholderPhase(enabled: Boolean): Float {
+private fun rememberSparklinePlaceholderPhase(enabled: Boolean): () -> Float {
   if (!enabled) {
-    return 0f
+    return { 0f }
   }
 
-  return rememberInfiniteTransition(label = "sparkline-placeholder")
+  val phase = rememberInfiniteTransition(label = "sparkline-placeholder")
     .animateFloat(
       initialValue = 0f,
       targetValue = (2 * PI).toFloat(),
@@ -144,63 +148,64 @@ private fun rememberSparklinePlaceholderPhase(enabled: Boolean): Float {
       ),
       label = "sparkline-placeholder-phase"
     )
-    .value
+  return { phase.value }
 }
 
 @Composable
 private fun SparklinePlaceholder(
-  phase: Float,
+  phase: () -> Float,
   color: androidx.compose.ui.graphics.Color,
   modifier: Modifier = Modifier,
 ) {
-  val path = remember { Path() }
-
-  Canvas(modifier = modifier) {
-    if (size.width <= 0f || size.height <= 0f) return@Canvas
-
-    val points = List(SPARKLINE_PLACEHOLDER_POINT_COUNT) { index ->
-      val progress = index.toFloat() / (SPARKLINE_PLACEHOLDER_POINT_COUNT - 1)
-      val angle = (progress * SPARKLINE_PLACEHOLDER_CYCLES * 2 * PI) + phase
-      val x = progress * size.width
-      val y = (size.height / 2f) -
-        (sin(angle).toFloat() * size.height * SPARKLINE_PLACEHOLDER_AMPLITUDE_FRACTION)
-      x to y
-    }
-
-    path.rewind()
-    val firstPoint = points.first()
-    path.moveTo(firstPoint.first, firstPoint.second)
-
-    for (targetIndex in 1 until points.lastIndex) {
-      val startPoint = points[targetIndex - 1]
-      val targetPoint = points[targetIndex]
-      path.quadraticTo(
-        x1 = startPoint.first,
-        y1 = startPoint.second,
-        x2 = (startPoint.first + targetPoint.first) / 2f,
-        y2 = (startPoint.second + targetPoint.second) / 2f
-      )
-    }
-
-    val penultimatePoint = points[points.lastIndex - 1]
-    val finalPoint = points.last()
-    path.quadraticTo(
-      x1 = penultimatePoint.first,
-      y1 = penultimatePoint.second,
-      x2 = finalPoint.first,
-      y2 = finalPoint.second
-    )
-
-    drawPath(
-      path = path,
-      color = color,
-      style = androidx.compose.ui.graphics.drawscope.Stroke(
+  Spacer(
+    modifier = modifier.drawWithCache {
+      val path = Path()
+      val stroke = Stroke(
         width = 3.dp.toPx(),
         cap = StrokeCap.Round,
         join = StrokeJoin.Round
       )
-    )
-  }
+      onDrawBehind {
+        if (size.width <= 0f || size.height <= 0f) return@onDrawBehind
+
+        val currentPhase = phase()
+        val lastIndex = SPARKLINE_PLACEHOLDER_POINT_COUNT - 1
+        fun x(index: Int) = index.toFloat() / lastIndex * size.width
+        fun y(index: Int): Float {
+          val angle = (index.toFloat() / lastIndex * SPARKLINE_PLACEHOLDER_CYCLES * 2 * PI) + currentPhase
+          return (size.height / 2f) -
+            (sin(angle).toFloat() * size.height * SPARKLINE_PLACEHOLDER_AMPLITUDE_FRACTION)
+        }
+
+        path.rewind()
+        path.moveTo(x(0), y(0))
+
+        for (targetIndex in 1 until lastIndex) {
+          val startX = x(targetIndex - 1)
+          val startY = y(targetIndex - 1)
+          path.quadraticTo(
+            x1 = startX,
+            y1 = startY,
+            x2 = (startX + x(targetIndex)) / 2f,
+            y2 = (startY + y(targetIndex)) / 2f
+          )
+        }
+
+        path.quadraticTo(
+          x1 = x(lastIndex - 1),
+          y1 = y(lastIndex - 1),
+          x2 = x(lastIndex),
+          y2 = y(lastIndex)
+        )
+
+        drawPath(
+          path = path,
+          color = color,
+          style = stroke
+        )
+      }
+    }
+  )
 }
 
 @Composable
@@ -276,7 +281,7 @@ private fun PriceAndValueChangeColumn(
         colorFilter = ColorFilter.tint(WalletTheme.colors.foreground60),
         modifier = Modifier
           .size(16.dp)
-          .rotate(animatedPriceDirection)
+          .graphicsLayer { rotationZ = animatedPriceDirection }
       )
 
       Box(

@@ -26,6 +26,7 @@ import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
 import build.wallet.bitcoin.keys.ExtendedKeyGenerator
 import build.wallet.bitcoin.sync.ElectrumServerSettingProvider
 import build.wallet.bitcoin.transactions.BitcoinWalletService
+import build.wallet.bitcoin.transactions.SpeedUpTransactionService
 import build.wallet.bitcoin.utxo.UtxoConsolidationService
 import build.wallet.bitcoin.wallet.SpendingWalletProvider
 import build.wallet.cloud.backup.*
@@ -195,6 +196,7 @@ interface JvmAppComponent {
   val socRecStartedChallengeDao: SocRecStartedChallengeDao
   val softwareWalletIsEnabledFeatureFlag: SoftwareWalletIsEnabledFeatureFlag
   val softwareWalletSigningService: SoftwareWalletSigningService
+  val speedUpTransactionService: SpeedUpTransactionService
   val spendingWalletProvider: SpendingWalletProvider
   val sweepDataStateMachine: SweepDataStateMachine
   val updateDelayNotifyPeriodForTestingApi: UpdateDelayNotifyPeriodForTestingApi
@@ -211,6 +213,7 @@ interface JvmAppComponent {
   val ageRangeVerificationFeatureFlag: AgeRangeVerificationFeatureFlag
   val updateToPrivateWalletOnRecoveryFeatureFlag: UpdateToPrivateWalletOnRecoveryFeatureFlag
   val bdk2FeatureFlag: Bdk2FeatureFlag
+  val speedUpTransactionFeatureFlag: SpeedUpTransactionFeatureFlag
   val onboardingCompletionDao: OnboardingCompletionDao
   val sharedCloudBackupsFeatureFlag: SharedCloudBackupsFeatureFlag
   val jvmInternetConnectionChecker: InternetConnectionCheckerImpl

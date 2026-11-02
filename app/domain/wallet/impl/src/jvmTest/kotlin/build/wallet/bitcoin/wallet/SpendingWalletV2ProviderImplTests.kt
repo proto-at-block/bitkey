@@ -8,6 +8,8 @@ import build.wallet.bitcoin.bdk.BdkWalletSyncerV2Fake
 import build.wallet.bitcoin.descriptor.BitcoinDescriptor.Spending
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimatorMock
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.flags.SpeedUpVerificationFeatureFlag
 import build.wallet.platform.app.AppSessionManagerFake
 import build.wallet.store.KeyValueStoreFactoryFake
 import build.wallet.testing.shouldBeOk
@@ -55,7 +57,9 @@ class SpendingWalletV2ProviderImplTests : FunSpec({
         bdkTransactionMapperV2 = mapper,
         bdkWalletSyncerV2 = walletSyncer,
         bdk2InitialSyncCompletionDao = bdk2InitialSyncCompletionDao,
-        bitcoinFeeRateEstimator = bitcoinFeeRateEstimator
+        bitcoinFeeRateEstimator = bitcoinFeeRateEstimator,
+        feeBumpVerifier = FeeBumpVerifierFake(),
+        speedUpVerificationFeatureFlag = SpeedUpVerificationFeatureFlag(FeatureFlagDaoFake())
       )
   }
 

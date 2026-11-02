@@ -102,6 +102,10 @@ class InheritanceServiceMock(
 
   fun reset() {
     invitation = InvitationFake
+    claims.value = emptyList()
+    claimsSnapshot.value = ClaimsSnapshot(Instant.DISTANT_PAST, InheritanceClaims.EMPTY)
+    beneficiaryClaimState.value = emptyImmutableList()
+    benefactorClaimState.value = emptyImmutableList()
     relationships.value = defaultRelationships
   }
 

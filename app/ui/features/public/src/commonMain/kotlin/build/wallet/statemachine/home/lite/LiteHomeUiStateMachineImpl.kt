@@ -21,6 +21,7 @@ import build.wallet.statemachine.home.lite.HomeScreen.Settings
 import build.wallet.statemachine.home.lite.PresentedScreen.AddTrustedContact
 import build.wallet.statemachine.moneyhome.lite.LiteMoneyHomeUiProps
 import build.wallet.statemachine.moneyhome.lite.LiteMoneyHomeUiStateMachine
+import build.wallet.statemachine.partnerships.transferlink.PartnerTransferLinkRequiresFullAccountScreenModel
 import build.wallet.statemachine.recovery.socrec.LiteTrustedContactManagementProps.AcceptInvite
 import build.wallet.statemachine.settings.lite.LiteSettingsHomeUiProps
 import build.wallet.statemachine.settings.lite.LiteSettingsHomeUiStateMachine
@@ -57,7 +58,7 @@ class LiteHomeUiStateMachineImpl(
     }
 
     DisposableEffect("deep-link-routing") {
-      Router.onRouteChange { route ->
+      val callback: (Route) -> Boolean = { route ->
         when (route) {
           is Route.TrustedContactInvite -> {
             eventTracker.track(Action.ACTION_APP_SOCREC_ENTERED_INVITE_VIA_DEEPLINK)
@@ -69,7 +70,7 @@ class LiteHomeUiStateMachineImpl(
                 )
               )
             )
-            return@onRouteChange true
+            true
           }
           is Route.BeneficiaryInvite -> {
             uiState = State.LiteHomeUiState(
@@ -80,14 +81,25 @@ class LiteHomeUiStateMachineImpl(
                 )
               )
             )
-            return@onRouteChange true
+            true
           }
-          // Lite account has no hardware — consume the route so the app opens normally.
+          is Route.PartnerTransferLinkDeeplink -> {
+            val state = uiState
+            if (state is State.LiteHomeUiState) {
+              uiState = state.copy(
+                presentedScreen = PresentedScreen.PartnerTransferLinkRequiresFullAccount
+              )
+            }
+            true
+          }
           is Route.HardwareSetup -> true
           else -> false
         }
       }
-      onDispose { }
+      Router.onRouteChange(callback)
+      onDispose {
+        Router.removeRouteChangeCallback(callback)
+      }
     }
 
     // Observe the global status banner model
@@ -157,6 +169,10 @@ class LiteHomeUiStateMachineImpl(
             variant = TrustedContactFeatureVariant.Direct(target = TrustedContactFeatureVariant.Feature.Recovery)
           )
         )
+        is PresentedScreen.PartnerTransferLinkRequiresFullAccount ->
+          PartnerTransferLinkRequiresFullAccountScreenModel(
+            onDismiss = { uiState = state.copy(presentedScreen = null) }
+          )
         is PresentedScreen.BecomeBeneficiary -> trustedContactEnrollmentUiStateMachine.model(
           props = TrustedContactEnrollmentUiProps(
             account = props.account,
@@ -224,6 +240,9 @@ private enum class HomeScreen {
  * Represents a screen presented on top of either [HomeScreen]
  */
 private sealed interface PresentedScreen {
+  /** Full-account-required notice shown when a non-full account opens a partner transfer link. */
+  data object PartnerTransferLinkRequiresFullAccount : PresentedScreen
+
   /** Indicates that the add trusted contact flow is currently presented */
   data class AddTrustedContact(
     val acceptInvite: AcceptInvite?,

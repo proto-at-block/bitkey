@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
@@ -69,7 +70,7 @@ fun CircularTabRow(
         modifier = Modifier
           .fillMaxHeight()
           .requiredWidth(tabWidth)
-          .offset(indicatorOffset),
+          .offset { IntOffset(indicatorOffset.roundToPx(), 0) },
         color = WalletTheme.colors.secondary
       )
     }

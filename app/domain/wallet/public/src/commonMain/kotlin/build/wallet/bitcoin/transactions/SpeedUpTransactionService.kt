@@ -32,6 +32,11 @@ interface SpeedUpTransactionService {
  */
 sealed interface SpeedUpTransactionError {
   /**
+   * Returned when speeding up transactions is turned off.
+   */
+  data object SpeedUpDisabled : SpeedUpTransactionError
+
+  /**
    * Returned when required transaction data could not be prepared or validated.
    *
    * This can occur if recipient address or fee rate information is missing or invalid.
@@ -65,6 +70,12 @@ sealed interface SpeedUpTransactionError {
    * insufficient value for a valid output.
    */
   data object OutputBelowDustLimit : SpeedUpTransactionError
+
+  /**
+   * Returned when the wallet could not verify that it signed the original transaction, or that
+   * the replacement replaces it, so it refused to sign the replacement.
+   */
+  data object VerificationFailed : SpeedUpTransactionError
 }
 
 /**

@@ -131,13 +131,9 @@ class RelationshipsCodeBuilderImpl : RelationshipsCodeBuilder {
   ): Result<InviteCodeParts, RelationshipsCodeBuilderError> =
     binding {
       val sanitizedInviteCode = inviteCode.toSanitizedCode()
-      val expectedMinBitLength =
-        (InviteSchema.VERSION_BITS + InviteSchema.PAKE_BITS + InviteSchema.MIN_SERVER_BITS + InviteSchema.CRC_BITS)
-      val expectedMinCharacters = expectedMinBitLength / Base32Encoding.BITS_PER_CHAR
-
-      ensure(sanitizedInviteCode.length >= expectedMinCharacters) {
+      ensure(sanitizedInviteCode.length >= InviteSchema.MIN_CODE_CHARACTERS) {
         RelationshipsCodeEncodingError(
-          "Invalid code length. Got ${sanitizedInviteCode.length}, but expected at least $expectedMinCharacters."
+          "Invalid code length. Got ${sanitizedInviteCode.length}, but expected at least ${InviteSchema.MIN_CODE_CHARACTERS}."
         )
       }
       val serverBits =

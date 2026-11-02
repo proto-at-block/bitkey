@@ -34,14 +34,15 @@ import build.wallet.statemachine.inheritance.ManagingInheritanceTab
 import build.wallet.statemachine.limit.SetSpendingLimitUiStateMachine
 import build.wallet.statemachine.limit.SpendingLimitProps
 import build.wallet.statemachine.moneyhome.full.MoneyHomeUiProps
-import build.wallet.statemachine.nfc.DescriptorRepairUiProps
-import build.wallet.statemachine.nfc.DescriptorRepairUiStateMachine
 import build.wallet.statemachine.moneyhome.full.MoneyHomeUiProps.Origin
 import build.wallet.statemachine.moneyhome.full.MoneyHomeUiProps.Origin.PartnershipTransferLink
 import build.wallet.statemachine.moneyhome.full.MoneyHomeUiProps.Origin.PartnershipsSell
 import build.wallet.statemachine.moneyhome.full.MoneyHomeUiStateMachine
+import build.wallet.statemachine.nfc.DescriptorRepairUiProps
+import build.wallet.statemachine.nfc.DescriptorRepairUiStateMachine
 import build.wallet.statemachine.partnerships.expected.ExpectedTransactionNoticeProps
 import build.wallet.statemachine.partnerships.expected.ExpectedTransactionNoticeUiStateMachine
+import build.wallet.statemachine.partnerships.transferlink.PartnerTransferLinkRequiresFullAccountScreenModel
 import build.wallet.statemachine.settings.full.SettingsHomeUiProps
 import build.wallet.statemachine.settings.full.SettingsHomeUiStateMachine
 import build.wallet.statemachine.settings.full.SettingsHomeUiStateMachineImpl.SettingsListState
@@ -161,9 +162,14 @@ class HomeUiStateMachineImpl(
             return@onRouteChange true
           }
           is Route.PartnerTransferLinkDeeplink -> {
-            // Close any in-app browser if open
-            // this can happen when a deeplink is triggered from an in-app browser
             inAppBrowserNavigator.close()
+
+            if (props.account !is FullAccount) {
+              uiState = uiState.copy(
+                presentedScreen = PartnerTransferLinkRequiresFullAccount
+              )
+              return@onRouteChange true
+            }
 
             val request = PartnerTransferLinkRequest.fromRouteParams(
               partner = route.partner,
@@ -491,6 +497,10 @@ class HomeUiStateMachineImpl(
         )
       )
 
+      is PartnerTransferLinkRequiresFullAccount -> PartnerTransferLinkRequiresFullAccountScreenModel(
+        onDismiss = { uiState = uiState.copy(presentedScreen = null) }
+      )
+
       is InAppBrowser -> InAppBrowserModel(
         open = {
           inAppBrowserNavigator.open(
@@ -612,6 +622,9 @@ private sealed interface HomeScreen {
  * Represents a screen presented on top of a [HomeScreen]
  */
 private sealed interface PresentedScreen {
+  /** Full-account-required notice shown when a non-full account opens a partner transfer link. */
+  data object PartnerTransferLinkRequiresFullAccount : PresentedScreen
+
   /** Indicates that the set spending limit flow is currently presented */
   data object SetSpendingLimit : PresentedScreen
 

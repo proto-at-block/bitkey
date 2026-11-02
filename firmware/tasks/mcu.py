@@ -125,7 +125,9 @@ def flash(c, target=None, image=None, platform=None, erase=False, force=False, n
 
     if image:
         with JLinkGdbServer(chip, GDB_FLASH_CONFIG, jlink_serial=jlink) as gdb:
-            gdb.flash(Path(image))
+            if not gdb.flash(Path(image)):
+                raise click.ClickException(
+                    f"Failed to flash {Path(image).name}")
             return
 
     if not hasattr(c, 'ignore_local_fw_version') or c.ignore_local_fw_version == False:

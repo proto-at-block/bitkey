@@ -1,0 +1,2 @@
+# Bench only: power-cycle-nfc-reader.py drives the bench's Acroname hub.
+brainstem==2.12.5

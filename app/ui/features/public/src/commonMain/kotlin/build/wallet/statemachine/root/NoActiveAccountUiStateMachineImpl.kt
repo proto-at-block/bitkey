@@ -34,6 +34,7 @@ import build.wallet.statemachine.core.AgeRestrictedBodyModel
 import build.wallet.statemachine.core.InAppBrowserModel
 import build.wallet.statemachine.core.LoadingSuccessBodyModel
 import build.wallet.statemachine.core.ScreenModel
+import build.wallet.statemachine.partnerships.transferlink.PartnerTransferLinkRequiresFullAccountScreenModel
 import build.wallet.statemachine.recovery.cloud.AccessCloudBackupUiProps
 import build.wallet.statemachine.recovery.cloud.AccessCloudBackupUiStateMachine
 import build.wallet.statemachine.recovery.emergencyexitkit.EmergencyExitKitRecoveryUiStateMachine
@@ -113,8 +114,8 @@ class NoActiveAccountUiStateMachineImpl(
     }
 
     // Handle deep link routing
-    LaunchedEffect("deep-link-routing") {
-      Router.onRouteChange { route ->
+    DisposableEffect("deep-link-routing") {
+      val callback: (Route) -> Boolean = { route ->
         when (route) {
           is Route.TrustedContactInvite ->
             when (uiState) {
@@ -123,9 +124,9 @@ class NoActiveAccountUiStateMachineImpl(
                   startIntent = StartIntent.BeTrustedContact,
                   inviteCode = route.inviteCode
                 )
-                return@onRouteChange true
+                true
               }
-              else -> false // no-op
+              else -> false
             }
           is Route.BeneficiaryInvite -> when (uiState) {
             is State.GettingStarted -> {
@@ -133,18 +134,31 @@ class NoActiveAccountUiStateMachineImpl(
                 startIntent = StartIntent.BeBeneficiary,
                 inviteCode = route.inviteCode
               )
-              return@onRouteChange true
+              true
             }
-            else -> false // no-op
+            else -> false
           }
-          // User is not onboarded — consume the route so the app opens normally.
+          is Route.PartnerTransferLinkDeeplink -> {
+            if (uiState is State.GettingStarted) {
+              uiState = State.PartnerTransferLinkRequiresFullAccount
+            }
+            true
+          }
           is Route.HardwareSetup -> true
           else -> false
         }
       }
+      Router.onRouteChange(callback)
+      onDispose {
+        Router.removeRouteChangeCallback(callback)
+      }
     }
 
     return when (val state = uiState) {
+      is State.PartnerTransferLinkRequiresFullAccount -> PartnerTransferLinkRequiresFullAccountScreenModel(
+        onDismiss = { uiState = State.GettingStarted }
+      )
+
       is State.GettingStarted -> GettingStartedScreen(
         props = props,
         onStartLiteAccountCreation = {
@@ -307,6 +321,9 @@ class NoActiveAccountUiStateMachineImpl(
    * Internal UI states for the no active account flow.
    */
   private sealed interface State {
+    /** Shows that a partner transfer link cannot proceed without a full account. */
+    data object PartnerTransferLinkRequiresFullAccount : State
+
     /**
      * Application is awaiting user action to create a new account or recover an existing one.
      */

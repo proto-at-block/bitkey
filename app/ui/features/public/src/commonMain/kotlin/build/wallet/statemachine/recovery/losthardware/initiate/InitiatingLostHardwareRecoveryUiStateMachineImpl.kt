@@ -20,6 +20,7 @@ import build.wallet.bitkey.hardware.HwKeyBundle
 import build.wallet.bitkey.hardware.HwSpendingKeyProof
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
+import build.wallet.nfc.transaction.VerifyFoundHardwareTransactionProvider
 import build.wallet.recovery.CancelDelayNotifyRecoveryError
 import build.wallet.recovery.LostHardwareRecoveryService
 import build.wallet.statemachine.account.create.full.hardware.PairNewHardwareProps
@@ -27,8 +28,8 @@ import build.wallet.statemachine.account.create.full.hardware.PairNewHardwarePro
 import build.wallet.statemachine.account.create.full.hardware.PairNewHardwareUiStateMachine
 import build.wallet.statemachine.account.create.full.hardware.PairingContext
 import build.wallet.statemachine.core.*
-import build.wallet.statemachine.nfc.HardwarePresenceProps
-import build.wallet.statemachine.nfc.HardwarePresenceUiStateMachine
+import build.wallet.statemachine.nfc.NfcSessionUIStateMachine
+import build.wallet.statemachine.nfc.NfcSessionUIStateMachineProps
 import build.wallet.statemachine.recovery.RecoverySegment
 import build.wallet.statemachine.recovery.hardware.initiating.HardwareReplacementInstructionsModel
 import build.wallet.statemachine.recovery.hardware.initiating.NewDeviceReadyQuestionModel
@@ -52,7 +53,8 @@ class InitiatingLostHardwareRecoveryUiStateMachineImpl(
   private val eventTracker: EventTracker,
   private val recoveryNotificationVerificationUiStateMachine:
     RecoveryNotificationVerificationUiStateMachine,
-  private val hardwarePresenceUiStateMachine: HardwarePresenceUiStateMachine,
+  private val nfcSessionUIStateMachine: NfcSessionUIStateMachine,
+  private val verifyFoundHardwareTransactionProvider: VerifyFoundHardwareTransactionProvider,
   private val delayNotifyConfigurationService: DelayNotifyConfigurationService,
   private val lostHardwareRecoveryService: LostHardwareRecoveryService,
   private val minimumLoadingDuration: MinimumLoadingDuration,
@@ -267,10 +269,16 @@ class InitiatingLostHardwareRecoveryUiStateMachineImpl(
         onClose = props.onExit,
         delayPeriodDays = delayPeriodDays
       ).asScreen(props.screenPresentationStyle)
-      is VerifyingFoundHardwareState -> hardwarePresenceUiStateMachine.model(
-        HardwarePresenceProps(
-          onSuccess = { currentState.onSuccess() },
-          onCancel = currentState.onBack,
+      is VerifyingFoundHardwareState -> nfcSessionUIStateMachine.model(
+        NfcSessionUIStateMachineProps(
+          // Proves possession of the paired hardware and, on supported W1 firmware, provisions
+          // the current app auth key (rotated during recovery) so Security Hub doesn't keep
+          // recommending it.
+          transaction = verifyFoundHardwareTransactionProvider(
+            appGlobalAuthPublicKey = props.account.keybox.activeAppKeyBundle.authKey,
+            onSuccess = currentState.onSuccess,
+            onCancel = currentState.onBack
+          ),
           screenPresentationStyle = props.screenPresentationStyle,
           segment = RecoverySegment.DelayAndNotify.LostHardware.Cancellation,
           actionDescription = "Verifying found hardware to cancel lost hardware recovery",

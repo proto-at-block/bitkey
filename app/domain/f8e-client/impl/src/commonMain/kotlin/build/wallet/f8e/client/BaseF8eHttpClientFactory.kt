@@ -8,6 +8,7 @@ import build.wallet.f8e.client.plugins.*
 import build.wallet.f8e.debug.NetworkingDebugService
 import build.wallet.f8e.logging.F8eHttpClientLogger
 import build.wallet.firmware.FirmwareDeviceInfoDao
+import build.wallet.ktor.tls.createHttpClient
 import build.wallet.logging.logDebug
 import build.wallet.platform.config.AppVariant
 import build.wallet.platform.connectivity.InternetConnectionChecker
@@ -70,7 +71,7 @@ open class BaseF8eHttpClientFactory(
   suspend fun createClient(): HttpClient {
     return withContext(Dispatchers.IO) {
       if (engine == null) {
-        HttpClient { configureClient(this) }
+        createHttpClient { configureClient(this) }
       } else {
         HttpClient(engine) { configureClient(this) }
       }

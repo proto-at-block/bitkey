@@ -77,6 +77,10 @@ def detect_w3_jlinks() -> dict[str, str]:
                 rf"(?im)^\s*{address:08X}\s*=\s*([0-9a-f]{{8}})\b", output)
             if value and int(value[1], 16) & mask == expected:
                 matches.append(platform)
+        if not matches:
+            # A bench's automation board can bring a J-Link of its own.
+            click.echo(f"J-Link {serial}: neither MCU, skipped")
+            continue
         if len(matches) != 1:
             raise click.ClickException(
                 f"Could not identify the target on J-Link {serial}")

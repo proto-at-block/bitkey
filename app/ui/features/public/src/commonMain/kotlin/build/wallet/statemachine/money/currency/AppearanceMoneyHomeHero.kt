@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import build.wallet.statemachine.core.Icon
 import build.wallet.ui.components.label.Label
@@ -104,7 +105,7 @@ data class MoneyHomeHeroModel(
             color = WalletTheme.colors.subtleBackground,
             shape = RoundedCornerShape(12.dp)
           )
-          .offset(y = offsetY)
+          .offset { IntOffset(0, offsetY.roundToPx()) }
           .fillMaxWidth()
           .height(200.dp)
           .graphicsLayer {
@@ -117,7 +118,7 @@ data class MoneyHomeHeroModel(
         modifier = Modifier
           .padding(vertical = 64.dp)
           .align(Alignment.TopCenter)
-          .offset(y = balanceOffsetY)
+          .offset { IntOffset(0, balanceOffsetY.roundToPx()) }
           .graphicsLayer {
             scaleX = scaleBalance
             scaleY = scaleBalance

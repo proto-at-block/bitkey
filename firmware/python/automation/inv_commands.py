@@ -151,7 +151,8 @@ class Inv:
         return decoded_result
 
     @allure.step("Flash")
-    def flash_mcu(self, target: None | str = None, platform: None | str = None) -> str:
+    def flash_mcu(self, target: None | str = None, platform: None | str = None,
+                  image: None | str = None) -> str:
         """Flashes an image to an MCU.
 
         If ``target`` is specified then the specified target image is
@@ -161,6 +162,7 @@ class Inv:
 
         :param target: target image to flash to the device.
         :param platform: target platform to flash (default: w1).
+        :param image: optional path to an ELF to flash instead of the target's build output.
         :returns: output from the ``invoke`` for the ``flash`` task.
         """
         flash_cmd = ["inv", "flash", "-f", "--no-backup", "--no-bootloader"]
@@ -168,6 +170,8 @@ class Inv:
             flash_cmd += ["-t", target]
         if platform:
             flash_cmd += ["-p", platform]
+        if image:
+            flash_cmd += ["--image", image]
         flash_cmd += self._jlink_args(platform)
 
         decoded_result: str = ""
@@ -180,7 +184,7 @@ class Inv:
         return decoded_result
 
     @allure.step("Bundle")
-    def fwup_bundle(self) -> str:
+    def fwup_bundle(self, version: str | None = None) -> str:
         """Generates a FWUP bundle for the product under test.
 
         For single-MCU products (W1), invokes ``fwup.bundle`` once with the
@@ -188,11 +192,13 @@ class Inv:
         with the base product name so the bundler collects assets for every
         MCU into a single unified bundle directory.
 
+        :param version: version the bundle declares (default: the local firmware version).
         :returns: output from the ``fwup.bundle`` task.
         """
         partitions = [
             c.partition for c in self.platform_config.chips.values() if c.partition
         ]
+        version_args = ["--version", version] if version else []
 
         if len(partitions) > 1:
             # Multi-MCU (W3): single unified bundle call.
@@ -209,6 +215,7 @@ class Inv:
                 self.platform_config.type,
                 "-h",
                 self.platform_config.revision,
+                *version_args,
             )
 
         # Single-MCU (W1): pass partition directly.
@@ -220,6 +227,7 @@ class Inv:
             self.platform_config.type,
             "-h",
             self.platform_config.revision,
+            *version_args,
         )
 
     @allure.step("Fwup MCU: {mcu}")
@@ -351,10 +359,12 @@ class Inv:
         return subprocess.check_output(command, text=True)
 
     @allure.step("Backup, Flash, and Recover")
-    def flash(self, targets: str | None | list[tuple[str, str]] = None) -> str:
+    def flash(self, targets: str | None | list[tuple[str, str]] = None,
+              images: dict[str, str] | None = None) -> str:
         """Flashes a device under test, preserving the filesystem across flashing.
 
         :param targets: optional target image to flash or list of ``(platform, target)``.
+        :param images: optional ELF to flash in place of the build output, by platform.
         :returns: output from invoking all the necessary task commands.
         """
         if self.request and self.request.config.option.skip_flash:
@@ -405,17 +415,23 @@ class Inv:
 
             try:
                 result += self.erase(platform=platform, keep=keep)
-                result += self.flash_mcu(target=target, platform=platform)
+                result += self.flash_mcu(target=target, platform=platform,
+                                         image=(images or {}).get(platform))
             finally:
                 # Restore the filesystem even when flashing fails, so a transient
                 # programming error does not leave the device with an erased filesystem.
                 if fs_backup_file:
-                    # Restore the filesystem without the previous PIN binary (if present).
+                    # Restore the filesystem without the previous PIN or wallet seed
+                    # (if present), either of which leaves the device onboarded. The
+                    # keys cached from the seed go with it, as in wallet_remove_files().
                     chip = self.platform_config.chips.get(platform) if platform else None
                     partition_info = PartitionInfo(chip.partition) if chip and chip.partition else None
                     fs = WalletFS(fs_backup_file, partition_info=partition_info)
                     if getattr(fs, "fs", None) is not None:
                         fs.remove_file("unlock-secret.bin")
+                        fs.remove_file("derived-keys.bin")
+                        fs.remove_file("wallet-keyset.bin")
+                        fs.remove_file("bip32-seed.bin")
                         fs.sync()
                     result += self.restore_filesystem(fs_backup_file, target, platform)
 

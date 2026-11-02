@@ -16,7 +16,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,7 +76,7 @@ fun SettingsScreen(
       Label(
         modifier = Modifier
           .padding(top = SETTINGS_LARGE_TITLE_TOP_SPACING)
-          .alpha(1f - collapseProgress),
+          .graphicsLayer { alpha = 1f - collapseProgress },
         text = title,
         type = LabelType.Display3
       )
@@ -93,7 +93,7 @@ fun SettingsScreen(
     CollapsibleToolbar(
       toolbarModel = model.toolbarModel,
       title = model.toolbarModel.inlineTitle?.title ?: title,
-      collapseProgress = collapseProgress,
+      collapseProgress = { collapseProgress },
       horizontalPadding = SETTINGS_HORIZONTAL_PADDING,
       inlineTitleAlpha = LinearInlineTitleAlpha
     )

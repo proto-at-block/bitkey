@@ -18,9 +18,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -109,17 +109,17 @@ fun Screen(
           animationSpec = screenBackgroundAnimationSpec(statusBannerVisible)
         )
 
+        // Animated values are read in draw-phase lambdas so banner transitions don't recompose
+        // the screen on every frame.
         Column(
-          modifier = modifier.background(
-            color = backgroundColor
-          ),
+          modifier = modifier.drawBehind { drawRect(color = backgroundColor) },
           verticalArrangement = Arrangement.Top
         ) {
           Box(
             modifier = Modifier
               .background(color = style.statusBarColor)
               .thenIf(statusBannerVisible.not()) {
-                Modifier.alpha(statusBannerAlpha)
+                Modifier.graphicsLayer { alpha = statusBannerAlpha }
               }
               // fill width first to prevent horizontal size animation
               .fillMaxWidth()
@@ -151,7 +151,10 @@ fun Screen(
             modifier = Modifier
               .weight(1f)
               .thenIf(!model.body.screenStyle.drawsBehindReservedStatusBar) {
-                Modifier.clip(RoundedCornerShape(topStart = borderRadius, topEnd = borderRadius))
+                Modifier.graphicsLayer {
+                  shape = RoundedCornerShape(topStart = borderRadius, topEnd = borderRadius)
+                  clip = true
+                }
               }
               .background(style.screenBackgroundColor)
               .then(addSystemBarsPadding),

@@ -44,6 +44,7 @@ import build.wallet.statemachine.core.AppSegment
 import build.wallet.statemachine.core.ButtonDataModel
 import build.wallet.statemachine.core.ErrorData
 import build.wallet.statemachine.core.ErrorFormBodyModel
+import build.wallet.statemachine.core.NfcErrorMessage
 import build.wallet.statemachine.core.ScreenModel
 import build.wallet.statemachine.core.ScreenPresentationStyle
 import build.wallet.statemachine.core.form.rememberHardwareInteractionRevealed
@@ -383,7 +384,10 @@ class PairNewHardwareUiStateMachineImpl(
         ShowingWrongHardwareError(
           retryState = state,
           segment = segment,
-          cause = IllegalStateException("Wrong hardware type tapped during W3 upgrade")
+          cause = NfcException.WrongHardwareType(
+            expected = HardwareType.W3,
+            actual = response.hardwareType
+          )
         )
       )
       return
@@ -565,7 +569,10 @@ class PairNewHardwareUiStateMachineImpl(
         ShowingWrongHardwareError(
           retryState = CompleteFingerprintEnrollmentViaNfcUiState(state.request, hardwareType = state.hardwareType),
           segment = segment,
-          cause = IllegalStateException("Wrong hardware type tapped during W3 upgrade")
+          cause = NfcException.WrongHardwareType(
+            expected = HardwareType.W3,
+            actual = response.hardwareType
+          )
         )
       )
       return
@@ -616,10 +623,11 @@ class PairNewHardwareUiStateMachineImpl(
     state: ShowingWrongHardwareError,
     updateState: (State) -> Unit,
   ): ScreenModel {
+    val errorMessage = NfcErrorMessage.fromException(state.cause)
     return ScreenModel(
       body = ErrorFormBodyModel(
-        title = "Wrong Bitkey tapped",
-        subline = "Please tap your new Bitkey device to continue.",
+        title = errorMessage.title,
+        subline = errorMessage.description,
         primaryButton = ButtonDataModel(
           text = "Retry",
           onClick = { updateState(state.retryState) }
@@ -628,7 +636,8 @@ class PairNewHardwareUiStateMachineImpl(
         errorData = ErrorData(
           segment = state.segment ?: OnboardingAppSegment.FullAccount,
           actionDescription = "Pairing new hardware",
-          cause = state.cause
+          cause = state.cause,
+          isUserCorrectable = true
         )
       ),
       presentationStyle = ScreenPresentationStyle.RootFullScreen,
@@ -727,7 +736,7 @@ class PairNewHardwareUiStateMachineImpl(
     data class ShowingWrongHardwareError(
       val retryState: State,
       val segment: AppSegment?,
-      val cause: Throwable,
+      val cause: NfcException.WrongHardwareType,
     ) : State
   }
 

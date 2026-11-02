@@ -70,3 +70,14 @@ done
 # Publish only a completed download.
 gh api "repos/${repository}/actions/artifacts/${artifact_id}/zip" > firmware-build.zip.part
 mv firmware-build.zip.part firmware-build.zip
+
+# The fwup suite updates the device from an older release to the firmware under
+# test, so publish that release's signed application ELFs too. fw-1.2.4 is a W3
+# customer release.
+if [[ "${WALLET_HIL_TEST_SUITE:-}" == fwup ]]; then
+  release="1.2.4"
+  gh release download "fw-${release}" --repo "${repository}" --pattern "firmware-build-${release}.zip"
+  unzip -qj "firmware-build-${release}.zip" \
+    "*/application/${WALLET_HIL_PRODUCT:-w3}a-*-${WALLET_HIL_HARDWARE_REVISION:-pdvt}-app-a-dev.signed.elf" -d fwup-release
+  rm "firmware-build-${release}.zip"
+fi

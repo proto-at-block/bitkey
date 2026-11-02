@@ -2,14 +2,42 @@ import ctypes
 from enum import IntEnum
 from typing import Union
 from dataclasses import dataclass
-import ecdsa
-import hashlib
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 GRANT_PROTOCOL_VERSION = 1
 GRANT_DEVICE_ID_LEN = 8
 GRANT_CHALLENGE_LEN = 16
 GRANT_SIGNATURE_LEN = 64
 SHA256_DIGEST_SIZE = 32
+
+
+def _sign_deterministic(private_key: ec.EllipticCurvePrivateKey, data: bytes) -> bytes:
+    """Signs data with RFC6979 ECDSA-SHA256 and returns a low-s raw r||s signature."""
+    r, s = decode_dss_signature(private_key.sign(data, ec.ECDSA(hashes.SHA256(), deterministic_signing=True)))
+    s = min(s, private_key.curve.group_order - s)
+    return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
+
+
+def _verify(pubkey: bytes, signature: bytes, data: bytes) -> None:
+    """Verifies a raw r||s ECDSA-SHA256 signature.
+
+    pubkey may be SEC1 compressed (33 bytes), uncompressed (65 bytes), or raw x||y (64 bytes).
+    Raises ValueError for an invalid public key and InvalidSignature for an invalid signature.
+    """
+    signature = bytes(signature)
+    if len(signature) != GRANT_SIGNATURE_LEN:
+        raise InvalidSignature(f"signature must be {GRANT_SIGNATURE_LEN} bytes")
+    if len(pubkey) == 64:
+        pubkey = b'\x04' + pubkey
+    public_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), bytes(pubkey))
+    der_signature = encode_dss_signature(int.from_bytes(signature[:32], 'big'), int.from_bytes(signature[32:], 'big'))
+    public_key.verify(der_signature, data, ec.ECDSA(hashes.SHA256()))
+
 
 class GrantAction(IntEnum):
     ACTION_INVALID = 0
@@ -141,19 +169,12 @@ class MockApp:
 
     def __init__(self):
         # Generate a new app auth key pair
-        self.app_auth_private_key = ecdsa.SigningKey.generate(curve=ecdsa.SECP256k1)
-        self.app_auth_public_key = self.app_auth_private_key.get_verifying_key()
+        self.app_auth_private_key = ec.generate_private_key(ec.SECP256K1())
+        self.app_auth_public_key = self.app_auth_private_key.public_key()
 
     def get_compressed_public_key(self) -> bytes:
         """Returns the compressed public key (33 bytes) for provisioning"""
-        # Get the uncompressed public key
-        pubkey_bytes = self.app_auth_public_key.to_string()
-        x = int.from_bytes(pubkey_bytes[:32], 'big')
-        y = int.from_bytes(pubkey_bytes[32:], 'big')
-
-        # Compress it: 0x02 if y is even, 0x03 if y is odd
-        prefix = b'\x02' if y % 2 == 0 else b'\x03'
-        return prefix + x.to_bytes(32, 'big')
+        return self.app_auth_public_key.public_bytes(Encoding.X962, PublicFormat.CompressedPoint)
 
     def sign_grant_request(self, grant_request: GrantRequest) -> bytes:
         """Signs the grant request core with app auth key"""
@@ -165,15 +186,7 @@ class MockApp:
         signing_input = b"BKAppBind" + request_core
 
         # Sign with RFC6979 deterministic signature
-        signature = self.app_auth_private_key.sign_deterministic(
-            signing_input,
-            hashfunc=hashlib.sha256
-        )
-
-        # Normalize to low-s
-        signature = self._normalize_signature(signature)
-
-        return signature
+        return _sign_deterministic(self.app_auth_private_key, signing_input)
 
     def create_rotation_signature(self, new_pubkey: bytes) -> bytes:
         """DEPRECATED: Signature no longer required for app auth key replacement.
@@ -184,23 +197,7 @@ class MockApp:
         # Sign "BKAppRotate" || new_pubkey
         signing_input = b"BKAppRotate" + new_pubkey
 
-        signature = self.app_auth_private_key.sign_deterministic(
-            signing_input,
-            hashfunc=hashlib.sha256
-        )
-
-        return self._normalize_signature(signature)
-
-    def _normalize_signature(self, signature: bytes) -> bytes:
-        """Normalizes the signature to a low-s value"""
-        curve_order = ecdsa.SECP256k1.order
-        r = int.from_bytes(signature[:32], 'big')
-        s = int.from_bytes(signature[32:], 'big')
-
-        if s * 2 > curve_order:
-            s = curve_order - s
-
-        return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
+        return _sign_deterministic(self.app_auth_private_key, signing_input)
 
 
 @dataclass
@@ -208,17 +205,6 @@ class MockServer:
     # This comes from wallet/server/src/wsm/keys/test_integrity_key.b64
     WIK_DEV_PRIVATE_KEY = "ebdfc29b426cea1028c575775d3196e3293bb08e47942cea59930a1562bd86bc"
     WIK_DEV_PUBLIC_KEY = "03078451e0c1e12743d2fdd93ae7d03d5cf7813d2f612de10904e1c6a0b87f7071"
-
-    def _normalize_signature(self, signature: bytes) -> bytes:
-        """Normalizes the signature to a low-s value."""
-        curve_order = ecdsa.SECP256k1.order
-        r = int.from_bytes(signature[:32], 'big')
-        s = int.from_bytes(signature[32:], 'big')
-
-        if s * 2 > curve_order:
-            s = curve_order - s
-
-        return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
 
     def sign_grant_for_request(self, request: GrantRequest, app_signature: bytes,
                               verify_request_signature: bool = True,
@@ -238,12 +224,8 @@ class MockServer:
         """
         if verify_request_signature:
             assert hw_auth_pubkey is not None, "hw_auth_pubkey is required to verify the request signature"
-            verifying_key = ecdsa.VerifyingKey.from_string(
-                hw_auth_pubkey,
-                curve=ecdsa.SECP256k1
-            )
             print("Verifying request signature...")
-            verifying_key.verify(request.signature, request.get_signing_input(), hashfunc=hashlib.sha256)
+            _verify(hw_auth_pubkey, request.signature, request.get_signing_input())
             print("Request signature verified")
 
         if verify_app_signature:
@@ -253,19 +235,8 @@ class MockServer:
             request_core = request.serialize()[:size_excluding_sig]
             signing_input = b"BKAppBind" + request_core
 
-            # Decompress the app public key if needed
-            if len(app_pubkey) == 33:
-                # It's compressed, need to decompress for ecdsa library
-                from ecdsa.ellipticcurve import Point
-                from ecdsa import SECP256k1
-                x = int.from_bytes(app_pubkey[1:33], 'big')
-                # Calculate y from x (this is simplified, proper implementation would solve the curve equation)
-                # For now, we'll skip verification if compressed
-                print("App signature verification skipped (compressed pubkey handling not fully implemented)")
-            else:
-                verifying_key = ecdsa.VerifyingKey.from_string(app_pubkey, curve=ecdsa.SECP256k1)
-                verifying_key.verify(app_signature, signing_input, hashfunc=hashlib.sha256)
-                print("App signature verified")
+            _verify(app_pubkey, app_signature, signing_input)
+            print("App signature verified")
 
         grant = Grant(
             version=GRANT_PROTOCOL_VERSION,
@@ -277,18 +248,11 @@ class MockServer:
         signing_input = grant.get_wik_signing_input()
 
         # RFC6979 + normalize to low-s value.
-        signature = ecdsa.SigningKey.from_string(
-            bytes.fromhex(self.WIK_DEV_PRIVATE_KEY),
-            curve=ecdsa.SECP256k1
-        ).sign_deterministic(signing_input, hashfunc=hashlib.sha256)
-        signature = self._normalize_signature(signature)
+        wik_private_key = ec.derive_private_key(int(self.WIK_DEV_PRIVATE_KEY, 16), ec.SECP256K1())
+        signature = _sign_deterministic(wik_private_key, signing_input)
 
         # Verify the WIK signature too
-        verifying_key = ecdsa.VerifyingKey.from_string(
-            bytes.fromhex(self.WIK_DEV_PUBLIC_KEY),
-            curve=ecdsa.SECP256k1
-        )
-        verifying_key.verify(signature, signing_input, hashfunc=hashlib.sha256)
+        _verify(bytes.fromhex(self.WIK_DEV_PUBLIC_KEY), signature, signing_input)
 
         grant.wsm_signature[:] = signature
 

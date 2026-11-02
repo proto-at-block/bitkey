@@ -20,7 +20,9 @@ import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.feature.FeatureFlagDaoFake
 import build.wallet.feature.FeatureFlagValue
+import build.wallet.feature.flags.SpeedUpTransactionFeatureFlag
 import build.wallet.feature.flags.TransactionNotesFeatureFlag
+import build.wallet.feature.setFlagValue
 import build.wallet.money.BitcoinMoney
 import build.wallet.money.display.FiatCurrencyPreferenceRepositoryMock
 import build.wallet.money.exchange.CurrencyConverterFake
@@ -107,6 +109,7 @@ class TransactionDetailsUiStateMachineImplTests : FunSpec({
   val speedUpTransactionService = SpeedUpTransactionServiceFake()
   val transactionNoteService = TransactionNoteServiceFake()
   val transactionNotesFeatureFlag = TransactionNotesFeatureFlag(FeatureFlagDaoFake())
+  val speedUpTransactionFeatureFlag = SpeedUpTransactionFeatureFlag(FeatureFlagDaoFake())
 
   val stateMachine =
     TransactionDetailsUiStateMachineImpl(
@@ -136,7 +139,8 @@ class TransactionDetailsUiStateMachineImplTests : FunSpec({
       transactionNoteEditUiStateMachine = TransactionNoteEditUiStateMachineImpl(
         transactionNoteService = transactionNoteService
       ),
-      transactionNotesFeatureFlag = transactionNotesFeatureFlag
+      transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      speedUpTransactionFeatureFlag = speedUpTransactionFeatureFlag
     )
 
   val receivedProps =
@@ -227,6 +231,7 @@ class TransactionDetailsUiStateMachineImplTests : FunSpec({
     transactionActivityService.reset()
     transactionNoteService.reset()
     transactionNotesFeatureFlag.reset()
+    speedUpTransactionFeatureFlag.reset()
   }
 
   test("shows existing transaction note when flag is enabled") {
@@ -852,6 +857,22 @@ class TransactionDetailsUiStateMachineImplTests : FunSpec({
   context("Speed up feature flag is on") {
     beforeTest {
       bitcoinTransactionBumpabilityChecker.isBumpable = true
+      speedUpTransactionFeatureFlag.setFlagValue(true)
+    }
+
+    test("speed up button hides when speed up is turned off") {
+      stateMachine.test(pendingSentProps) {
+        awaitUntilBody<TransactionDetailModel>(matching = { it.feeBumpEnabled }) {
+          secondaryButton.shouldNotBeNull()
+            .text.shouldBe("Speed Up")
+        }
+
+        speedUpTransactionFeatureFlag.setFlagValue(false)
+
+        awaitUntilBody<TransactionDetailModel>(matching = { !it.feeBumpEnabled }) {
+          secondaryButton.shouldBeNull()
+        }
+      }
     }
 
     test("pending sent transaction returns correct model") {

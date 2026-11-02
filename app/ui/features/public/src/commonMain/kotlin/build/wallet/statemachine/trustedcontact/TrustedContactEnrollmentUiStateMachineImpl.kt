@@ -58,7 +58,17 @@ class TrustedContactEnrollmentUiStateMachineImpl(
     var uiState: State by remember(props.inviteCode, props.variant) {
       if (props.inviteCode != null) {
         eventTracker.track(Action.ACTION_APP_SOCREC_ENTERED_INVITE_VIA_DEEPLINK)
-        mutableStateOf(State.RetrievingInviteWithF8e)
+        mutableStateOf(
+          if (props.inviteCode.hasMinimumInviteCodeLength()) {
+            State.RetrievingInviteWithF8e
+          } else {
+            State.RetrievingInviteWithF8eFailure(
+              RetrieveInvitationCodeError.InvalidInvitationCode(
+                RelationshipsCodeEncodingError("Invite code is too short")
+              )
+            )
+          }
+        )
       } else {
         mutableStateOf(State.EnteringInviteCode)
       }
@@ -82,7 +92,7 @@ class TrustedContactEnrollmentUiStateMachineImpl(
           primaryButton =
             ButtonModel(
               text = "Continue",
-              isEnabled = inviteCode.isNotEmpty(),
+              isEnabled = inviteCode.hasMinimumInviteCodeLength(),
               size = ButtonModel.Size.Footer,
               onClick = StandardClick {
                 uiState = State.RetrievingInviteWithF8e
@@ -107,7 +117,9 @@ class TrustedContactEnrollmentUiStateMachineImpl(
             }
           )
             .onFailure {
-              logWarn(throwable = it.cause) { "Failed to retrieve invite" }
+              if (it !is RetrieveInvitationCodeError.InvalidInvitationCode) {
+                logWarn(throwable = it.cause) { "Failed to retrieve invite" }
+              }
               uiState = State.RetrievingInviteWithF8eFailure(error = it)
             }
             .onSuccess { invite ->

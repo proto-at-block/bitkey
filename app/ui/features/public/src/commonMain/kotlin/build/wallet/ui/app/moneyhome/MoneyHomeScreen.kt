@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,7 +68,6 @@ fun MoneyHomeScreen(
   val localDensity = LocalDensity.current
   val listState = rememberLazyListState()
   val animatedSection = rememberAnimatedSection(model.gettingStartedSection)
-  val collapseRangePx = with(localDensity) { MONEY_HOME_TITLE_COLLAPSE_RANGE.toPx() }
   var coachmarkOffset by remember {
     mutableStateOf(Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY))
   }
@@ -97,21 +95,6 @@ fun MoneyHomeScreen(
   val balanceCoachmarkIds = setOf(
     CoachmarkIdentifier.Bip177Coachmark
   )
-
-  val collapseProgress by remember(listState, collapseRangePx) {
-    derivedStateOf {
-      if (collapseRangePx <= 0f) {
-        0f
-      } else {
-        val scrollOffsetPx = if (listState.firstVisibleItemIndex > 0) {
-          collapseRangePx
-        } else {
-          listState.firstVisibleItemScrollOffset.toFloat()
-        }
-        (scrollOffsetPx / collapseRangePx).coerceIn(0f, 1f)
-      }
-    }
-  }
 
   PullToRefreshBox(
     refreshing = model.isRefreshing,
@@ -251,8 +234,7 @@ fun MoneyHomeScreen(
     }
 
     MoneyHomeOverlayToolbar(
-      trailingToolbarAccessoryModel = model.trailingToolbarAccessoryModel,
-      collapseProgress = collapseProgress
+      trailingToolbarAccessoryModel = model.trailingToolbarAccessoryModel
     )
 
     val hasCoachmark = remember(model.coachmark, coachmarkHeight) {
@@ -307,12 +289,9 @@ private fun MoneyHomeHeader() {
 @Composable
 private fun BoxScope.MoneyHomeOverlayToolbar(
   trailingToolbarAccessoryModel: ToolbarAccessoryModel,
-  collapseProgress: Float,
 ) {
   MoneyHomeCollapsibleToolbar(
-    trailingAccessory = trailingToolbarAccessoryModel.withCircleBackground(),
-    collapseProgress = collapseProgress,
-    inlineTitle = null
+    trailingAccessory = trailingToolbarAccessoryModel.withCircleBackground()
   )
 }
 
@@ -338,8 +317,6 @@ private fun RowScope.MoneyHomeTabs(tabs: ImmutableList<HomeTab>) {
 @Composable
 private fun BoxScope.MoneyHomeCollapsibleToolbar(
   trailingAccessory: ToolbarAccessoryModel,
-  collapseProgress: Float,
-  inlineTitle: String?,
 ) {
   val topPadding = collapsibleToolbarTopPadding()
   Box(
@@ -378,21 +355,6 @@ private fun BoxScope.MoneyHomeCollapsibleToolbar(
           },
           showDesignSystemChrome = false
         )
-
-        inlineTitle?.let { title ->
-          Label(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(
-                start = MONEY_HOME_INLINE_TITLE_START_WITH_LEADING,
-                end = MONEY_HOME_INLINE_TITLE_END_PADDING
-              )
-              .align(Alignment.CenterStart)
-              .alpha(collapseProgress),
-            text = title,
-            type = LabelType.Title2
-          )
-        }
       }
     }
 
@@ -475,9 +437,6 @@ private fun moneyHomeToolbarReservedHeight() =
   collapsibleToolbarTopPadding() + MONEY_HOME_TOOLBAR_HEIGHT + MONEY_HOME_TOOLBAR_BOTTOM_PADDING
 
 private val MONEY_HOME_CONTENT_TOP_PADDING = 24.dp
-private val MONEY_HOME_INLINE_TITLE_START_WITH_LEADING = 56.dp
-private val MONEY_HOME_INLINE_TITLE_END_PADDING = 56.dp
-private val MONEY_HOME_TITLE_COLLAPSE_RANGE = 120.dp
 
 @Composable
 private fun MoneyHomeLeadingHeader() {

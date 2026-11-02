@@ -12,6 +12,7 @@ import build.wallet.statemachine.inheritance.BeneficiaryListModel
 import build.wallet.statemachine.inheritance.ManagingInheritanceBodyModel
 import build.wallet.statemachine.inheritance.ManagingInheritanceTab
 import build.wallet.statemachine.moneyhome.card.CardModel
+import build.wallet.time.ClockFake
 import build.wallet.ui.model.StandardClick
 import io.kotest.core.spec.style.FunSpec
 import kotlinx.datetime.Instant
@@ -19,6 +20,7 @@ import kotlin.time.Duration.Companion.days
 
 class InheritanceManagementSnapshots : FunSpec({
   val paparazzi = paparazziExtension()
+  val clock = ClockFake()
 
   val benefactors = BenefactorListModel(
     benefactors = immutableListOf(
@@ -39,6 +41,7 @@ class InheritanceManagementSnapshots : FunSpec({
         isInvite = false
       )
     ),
+    clock = clock,
     onManageClick = {}
   )
 
@@ -51,6 +54,20 @@ class InheritanceManagementSnapshots : FunSpec({
         isInvite = true
       )
     ),
+    clock = clock,
+    onManageClick = {}
+  )
+
+  val beneficiariesExpired = BeneficiaryListModel(
+    beneficiaries = immutableListOf(
+      ContactClaimState.Beneficiary(
+        timestamp = Instant.DISTANT_PAST,
+        relationship = InvitationFake.copy(expiresAt = Instant.DISTANT_PAST),
+        claims = immutableListOf(),
+        isInvite = true
+      )
+    ),
+    clock = clock,
     onManageClick = {}
   )
 
@@ -86,6 +103,22 @@ class InheritanceManagementSnapshots : FunSpec({
     }
   }
 
+  test("inheritance management - beneficiaries tab - expired invite") {
+    paparazzi.snapshot {
+      ManagingInheritanceBodyModel(
+        onBack = {},
+        onLearnMore = {},
+        onInviteClick = StandardClick {},
+        onTabRowClick = {},
+        onAcceptInvitation = {},
+        selectedTab = ManagingInheritanceTab.Beneficiaries,
+        hasPendingBeneficiaries = false,
+        benefactors = benefactors,
+        beneficiaries = beneficiariesExpired
+      ).render(modifier = Modifier)
+    }
+  }
+
   test("inheritance management - beneficiaries tab - accepted") {
     paparazzi.snapshot {
       ManagingInheritanceBodyModel(
@@ -114,6 +147,7 @@ class InheritanceManagementSnapshots : FunSpec({
         hasPendingBeneficiaries = false,
         beneficiaries = BeneficiaryListModel(
           beneficiaries = immutableListOf(),
+          clock = clock,
           onManageClick = {}
         ),
         benefactors = BenefactorListModel(
@@ -136,6 +170,7 @@ class InheritanceManagementSnapshots : FunSpec({
         hasPendingBeneficiaries = false,
         beneficiaries = BeneficiaryListModel(
           beneficiaries = immutableListOf(),
+          clock = clock,
           onManageClick = {}
         ),
         benefactors = BenefactorListModel(

@@ -273,27 +273,28 @@ data class SecurityHubBodyModel(
         }
       }
 
-      LaunchedEffect(
-        shouldRenderAllSetPill,
-        allSetScrollTargetPx,
-        scrollState.value
-      ) {
-        if (isAllSetPillHidden(scrollState.value, allSetScrollTargetPx)) {
-          remainingAllSetRevealActivationPullPx = allSetRevealActivationThresholdPx
-          hasSeenHiddenAllSetPill = true
-          return@LaunchedEffect
-        }
+      val currentHaptics by rememberUpdatedState(haptics)
+      // Observe scroll in a single effect instead of keying on scrollState.value, which would
+      // recompose this screen and restart the effect on every scrolled pixel.
+      LaunchedEffect(shouldRenderAllSetPill, allSetScrollTargetPx) {
+        snapshotFlow { scrollState.value }.collect { scrollValue ->
+          if (isAllSetPillHidden(scrollValue, allSetScrollTargetPx)) {
+            remainingAllSetRevealActivationPullPx = allSetRevealActivationThresholdPx
+            hasSeenHiddenAllSetPill = true
+            return@collect
+          }
 
-        if (
-          shouldTriggerAllSetPillRevealHaptic(
-            shouldRenderAllSetPill = shouldRenderAllSetPill,
-            allSetScrollTargetPx = allSetScrollTargetPx,
-            scrollValue = scrollState.value,
-            hasSeenHiddenAllSetPill = hasSeenHiddenAllSetPill
-          )
-        ) {
-          hasSeenHiddenAllSetPill = false
-          haptics?.vibrate(HapticsEffect.Selection)
+          if (
+            shouldTriggerAllSetPillRevealHaptic(
+              shouldRenderAllSetPill = shouldRenderAllSetPill,
+              allSetScrollTargetPx = allSetScrollTargetPx,
+              scrollValue = scrollValue,
+              hasSeenHiddenAllSetPill = hasSeenHiddenAllSetPill
+            )
+          ) {
+            hasSeenHiddenAllSetPill = false
+            currentHaptics?.vibrate(HapticsEffect.Selection)
+          }
         }
       }
 

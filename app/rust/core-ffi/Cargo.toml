@@ -20,6 +20,7 @@ crypto = { workspace = true, features = [
   "p256_box",
   "spake2",
 ] }
+fee-bump-authorization = { path = "../fee-bump-authorization" }
 frost = { path = "../frost" }
 lightning-support = { path = "../lightning-support" }
 miniscript = { workspace = true }

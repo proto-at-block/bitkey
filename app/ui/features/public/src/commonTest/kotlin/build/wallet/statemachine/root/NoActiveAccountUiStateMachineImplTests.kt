@@ -8,6 +8,7 @@ import build.wallet.account.AccountServiceFake
 import build.wallet.account.AccountStatus
 import build.wallet.analytics.events.EventTrackerMock
 import build.wallet.analytics.events.TrackedAction
+import build.wallet.analytics.events.screen.id.PartnershipsEventTrackerScreenId
 import build.wallet.analytics.v1.Action.ACTION_APP_OPEN_KEY_MISSING
 import build.wallet.availability.AgeRangeVerificationResult
 import build.wallet.availability.AgeRangeVerificationServiceFake
@@ -33,6 +34,7 @@ import build.wallet.statemachine.core.AgeRestrictedBodyModel
 import build.wallet.statemachine.core.InAppBrowserModel
 import build.wallet.statemachine.core.LoadingSuccessBodyModel
 import build.wallet.statemachine.core.test
+import build.wallet.statemachine.partnerships.transferlink.PartnerTransferLinkRequiresFullAccountBodyModel
 import build.wallet.statemachine.recovery.cloud.AccessCloudBackupUiProps
 import build.wallet.statemachine.recovery.cloud.AccessCloudBackupUiStateMachine
 import build.wallet.statemachine.recovery.emergencyexitkit.EmergencyExitKitRecoveryUiStateMachine
@@ -130,6 +132,52 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
     eventTracker.eventCalls.awaitItem().shouldBe(
       TrackedAction(ACTION_APP_OPEN_KEY_MISSING)
     )
+  }
+
+  test("PartnerTransferLinkDeeplink shows full account required and dismisses back to getting started") {
+    stateMachine.test(props) {
+      awaitBody<LoadingSuccessBodyModel>()
+      awaitBodyMock<ChooseAccountAccessUiProps>()
+      awaitAnalyticsEvent()
+
+      Router.route = Route.PartnerTransferLinkDeeplink(
+        partner = "MoonPay",
+        event = "transaction_created",
+        eventId = "id"
+      )
+
+      awaitBody<PartnerTransferLinkRequiresFullAccountBodyModel>(
+        PartnershipsEventTrackerScreenId.PARTNER_TRANSFER_LINK_REQUIRES_FULL_ACCOUNT
+      ) {
+        onDismiss()
+      }
+
+      awaitBody<LoadingSuccessBodyModel>()
+      awaitBodyMock<ChooseAccountAccessUiProps>()
+      Router.route.shouldBe(null)
+    }
+  }
+
+  test("PartnerTransferLinkDeeplink is consumed without navigating when not in getting started") {
+    stateMachine.test(props) {
+      awaitBody<LoadingSuccessBodyModel>()
+      awaitBodyMock<ChooseAccountAccessUiProps> {
+        onStartRecovery()
+      }
+      awaitAnalyticsEvent()
+      awaitBodyMock<AccessCloudBackupUiProps> {
+        startIntent.shouldBe(StartIntent.RestoreBitkey)
+      }
+
+      Router.route = Route.PartnerTransferLinkDeeplink(
+        partner = "MoonPay",
+        event = "transaction_created",
+        eventId = "id"
+      )
+
+      Router.route.shouldBe(null)
+      expectNoEvents()
+    }
   }
 
   test("shows loading screen while age verification is pending") {

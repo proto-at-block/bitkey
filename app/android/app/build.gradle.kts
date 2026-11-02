@@ -15,8 +15,8 @@ buildLogic {
   app {
     version(
       yyyy = 2026,
-      version = 16,
-      patch = 1,
+      version = 17,
+      patch = 0,
       build = 3
     )
   }

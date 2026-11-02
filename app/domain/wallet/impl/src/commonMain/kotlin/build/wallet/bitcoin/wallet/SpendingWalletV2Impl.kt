@@ -17,6 +17,8 @@ import build.wallet.bitcoin.transactions.Psbt
 import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod
 import build.wallet.catchingResult
 import build.wallet.coroutines.flow.launchTicker
+import build.wallet.feature.flags.SpeedUpVerificationFeatureFlag
+import build.wallet.feature.isEnabled
 import build.wallet.logging.LogLevel.Warn
 import build.wallet.logging.logFailure
 import build.wallet.logging.logWarn
@@ -28,6 +30,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import okio.ByteString.Companion.toByteString
 import uniffi.bdk.*
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
@@ -47,6 +50,9 @@ class SpendingWalletV2Impl(
   private val bdk2InitialSyncCompletionDao: Bdk2InitialSyncCompletionDao,
   private val syncContext: CoroutineContext = Dispatchers.IO,
   private val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator,
+  private val walletDescriptor: WalletDescriptor,
+  private val feeBumpVerifier: FeeBumpVerifier,
+  private val speedUpVerificationFeatureFlag: SpeedUpVerificationFeatureFlag,
 ) : SpendingWallet {
   private val balanceState = MutableStateFlow<BitcoinBalance?>(null)
   private val transactionsState = MutableStateFlow<List<BitcoinTransaction>?>(null)
@@ -505,6 +511,9 @@ class SpendingWalletV2Impl(
         return@withContext Err(it.toBdkError())
       }
 
+      verifyFeeBump(constructionType.txid, bdkPsbt)
+        .getOrElse { return@withContext Err(it) }
+
       persistSignAndFinalize(bdkPsbt)
     }
 
@@ -548,6 +557,9 @@ class SpendingWalletV2Impl(
         return@withContext Err(it.toBdkError())
       }
 
+      verifyFeeBump(constructionType.txid, bdkPsbt)
+        .getOrElse { return@withContext Err(it) }
+
       persistSignAndFinalize(bdkPsbt)
     }
 
@@ -579,6 +591,43 @@ class SpendingWalletV2Impl(
         persistSignAndFinalize(bdkPsbt).bind()
       }
     }
+
+  /**
+   * Checks a fee bump BDK built before the wallet persists or signs it, so that Speed Up only
+   * signs a replacement for an original this wallet signed. Skipped unless
+   * [SpeedUpVerificationFeatureFlag] is enabled. See [FeeBumpVerifier].
+   */
+  private fun verifyFeeBump(
+    originalTxid: String,
+    replacement: BdkV2Psbt,
+  ): Result<Unit, Throwable> {
+    if (!speedUpVerificationFeatureFlag.isEnabled()) return Ok(Unit)
+
+    val verification = catchingResult {
+      val original = bdkWallet.getTx(Txid.fromString(originalTxid))?.transaction
+        ?: error("original is not in the wallet")
+      val parents = original.input()
+        .map { it.previousOutput.txid }
+        .distinctBy { it.toString() }
+        .mapNotNull { bdkWallet.getTx(it)?.transaction }
+
+      val request = FeeBumpVerificationRequest(
+        originalTxid = originalTxid,
+        originalTx = original.serialize().toByteString(),
+        parentTxs = parents.map { it.serialize().toByteString() },
+        walletDescriptor = walletDescriptor,
+        replacementPsbt = replacement.serialize()
+      )
+      feeBumpVerifier.verify(request)
+    }.getOrElse {
+      return Err(FeeBumpVerificationError(FeeBumpRejection.EvidenceUnavailable))
+    }
+
+    return when (verification) {
+      FeeBumpVerification.Approved -> Ok(Unit)
+      is FeeBumpVerification.Rejected -> Err(FeeBumpVerificationError(verification.reason))
+    }
+  }
 
   /**
    * Persists wallet state, signs the PSBT, and converts to our Psbt type.

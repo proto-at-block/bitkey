@@ -10,9 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -256,7 +256,7 @@ private fun FormScreenLargeTitle(
 
         CollapsibleToolbar(
           toolbarModel = toolbarModel,
-          collapseProgress = 0f,
+          collapseProgress = { 0f },
           horizontalPadding = horizontalPadding,
           background = background
         )
@@ -317,7 +317,7 @@ private fun BoxScope.FormScreenLargeTitleScrollable(
       FormScreenLargeTitleBlock(
         eyebrow = eyebrow,
         title = title,
-        collapseProgress = collapseProgress
+        collapseProgress = { collapseProgress }
       )
       Column(
         modifier = Modifier.padding(
@@ -353,7 +353,7 @@ private fun BoxScope.FormScreenLargeTitleScrollable(
 
   CollapsibleToolbar(
     toolbarModel = toolbarModel,
-    collapseProgress = collapseProgress,
+    collapseProgress = { collapseProgress },
     horizontalPadding = horizontalPadding,
     background = background
   )
@@ -363,14 +363,14 @@ private fun BoxScope.FormScreenLargeTitleScrollable(
 private fun FormScreenLargeTitleBlock(
   eyebrow: String?,
   title: String?,
-  collapseProgress: Float = 0f,
+  collapseProgress: () -> Float = { 0f },
 ) {
   Column {
     eyebrow?.let {
       Label(
         modifier = Modifier
           .padding(top = FormScreenLargeTitleTopSpacing)
-          .alpha(formScreenExpandedTitleAlpha(collapseProgress)),
+          .graphicsLayer { alpha = formScreenExpandedTitleAlpha(collapseProgress()) },
         text = it,
         type = LabelType.Body2Mono
       )
@@ -379,7 +379,7 @@ private fun FormScreenLargeTitleBlock(
       Label(
         modifier = Modifier
           .padding(top = if (eyebrow != null) FormScreenEyebrowToTitleSpacing else FormScreenLargeTitleTopSpacing)
-          .alpha(formScreenExpandedTitleAlpha(collapseProgress)),
+          .graphicsLayer { alpha = formScreenExpandedTitleAlpha(collapseProgress()) },
         text = it,
         type = LabelType.Display3
       )

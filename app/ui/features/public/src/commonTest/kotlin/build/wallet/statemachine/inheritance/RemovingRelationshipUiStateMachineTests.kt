@@ -60,6 +60,7 @@ class RemovingRelationshipUiStateMachineTests : FunSpec({
       hasPendingBeneficiaries = false,
       beneficiaries = BeneficiaryListModel(
         beneficiaries = immutableListOf(),
+        clock = clock,
         onManageClick = {}
       ),
       benefactors = BenefactorListModel(

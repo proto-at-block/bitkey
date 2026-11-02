@@ -10,6 +10,7 @@ import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.balance.BitcoinBalance
 import build.wallet.bitcoin.bdk.BdkTransactionMapperV2
 import build.wallet.bitcoin.bdk.BdkWalletSyncerV2Fake
+import build.wallet.bitcoin.descriptor.BitcoinDescriptor
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimatorMock
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeePolicy
@@ -23,6 +24,8 @@ import build.wallet.bitcoin.wallet.WalletInitialSyncStatus.NotRequired
 import build.wallet.bitcoin.wallet.WalletInitialSyncStatus.Syncing
 import build.wallet.coroutines.turbine.awaitNoEvents
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.flags.SpeedUpVerificationFeatureFlag
 import build.wallet.money.BitcoinMoney
 import build.wallet.platform.app.AppSessionManagerFake
 import build.wallet.store.KeyValueStoreFactoryFake
@@ -83,7 +86,15 @@ class SpendingWalletV2ImplTests : FunSpec({
       bdkTransactionMapperV2 = mapper,
       bdkWalletSyncerV2 = walletSyncer,
       bdk2InitialSyncCompletionDao = initialSyncCompletionDao,
-      bitcoinFeeRateEstimator = bitcoinFeeRateEstimator
+      bitcoinFeeRateEstimator = bitcoinFeeRateEstimator,
+      walletDescriptor = WatchingWalletDescriptor(
+        identifier = "test-wallet",
+        networkType = BitcoinNetworkType.SIGNET,
+        receivingDescriptor = BitcoinDescriptor.Watching("receive"),
+        changeDescriptor = BitcoinDescriptor.Watching("change")
+      ),
+      feeBumpVerifier = FeeBumpVerifierFake(),
+      speedUpVerificationFeatureFlag = SpeedUpVerificationFeatureFlag(FeatureFlagDaoFake())
     )
 
   beforeTest {

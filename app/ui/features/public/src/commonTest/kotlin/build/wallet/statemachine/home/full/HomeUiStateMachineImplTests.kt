@@ -3,7 +3,10 @@ package build.wallet.statemachine.home.full
 import bitkey.ui.framework.NavigatorModelFake
 import bitkey.ui.framework.NavigatorPresenterFake
 import bitkey.ui.screens.securityhub.SecurityHubScreen
+import build.wallet.analytics.events.screen.id.PartnershipsEventTrackerScreenId
 import build.wallet.bitkey.keybox.FullAccountMock
+import build.wallet.bitkey.keybox.SoftwareAccountMock
+import build.wallet.coroutines.createBackgroundScope
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.money.currency.USD
 import build.wallet.navigation.v1.NavigationScreenId
@@ -29,6 +32,7 @@ import build.wallet.statemachine.nfc.DescriptorRepairUiProps
 import build.wallet.statemachine.nfc.DescriptorRepairUiStateMachine
 import build.wallet.statemachine.partnerships.expected.ExpectedTransactionNoticeProps
 import build.wallet.statemachine.partnerships.expected.ExpectedTransactionNoticeUiStateMachine
+import build.wallet.statemachine.partnerships.transferlink.PartnerTransferLinkRequiresFullAccountBodyModel
 import build.wallet.statemachine.settings.full.SettingsHomeUiProps
 import build.wallet.statemachine.settings.full.SettingsHomeUiStateMachine
 import build.wallet.statemachine.status.HomeStatusBannerUiProps
@@ -45,7 +49,6 @@ import build.wallet.ui.model.status.StatusBannerModel
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeTypeOf
-import build.wallet.coroutines.createBackgroundScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.datetime.Instant
 
@@ -133,9 +136,36 @@ class HomeUiStateMachineImplTests : FunSpec({
       account = FullAccountMock
     )
 
+  val softwareAccountProps = HomeUiProps(account = SoftwareAccountMock)
+
   beforeEach {
     Router.reset()
     partnershipsTransactionsService.reset()
+  }
+
+  test("partner transfer link shows full account required for software account") {
+    stateMachine(createBackgroundScope()).test(softwareAccountProps) {
+      awaitBodyMock<MoneyHomeUiProps>()
+
+      Router.route = Route.PartnerTransferLinkDeeplink(
+        partner = "MoonPay",
+        event = "transaction_created",
+        eventId = "id"
+      )
+
+      inAppBrowserNavigator.onCloseCalls.awaitItem()
+
+      awaitBody<PartnerTransferLinkRequiresFullAccountBodyModel>(
+        PartnershipsEventTrackerScreenId.PARTNER_TRANSFER_LINK_REQUIRES_FULL_ACCOUNT
+      ) {
+        onDismiss()
+      }
+
+      awaitBodyMock<MoneyHomeUiProps> {
+        origin.shouldBe(MoneyHomeUiProps.Origin.Launch)
+      }
+      Router.route.shouldBe(null)
+    }
   }
 
   test("initial screen is money home") {

@@ -1,20 +1,16 @@
-import bip32utils
-import ecdsa
 import hashlib
+import random
+import shlex
+from subprocess import check_output
 
+from bip32 import BIP32, HARDENED_INDEX
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+
+from bitkey.btc import BIP32Key
 from bitkey.comms import NFCTransaction, WalletComms
 from bitkey.wallet import Wallet
-from bitkey.btc import BIP32Key
-
-from base64 import b64encode
-from binascii import unhexlify, hexlify
-
-from subprocess import check_output
-from time import sleep
-
-import random
-
-import shlex
 
 # NOTE: This file implements a pretty hacky approach to on-target fuzzing. It works,
 # but ideally we don't shell out like this.
@@ -23,52 +19,42 @@ import shlex
 def root_key():
     seed_hex = "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f"
     seed_bytes = bytes.fromhex(seed_hex)
-    return bip32utils.BIP32Key.fromEntropy(seed_bytes)
+    return BIP32.from_seed(seed_bytes)
+
+
+def xpub_bytes(root: BIP32, path: str) -> bytes:
+    """Returns the raw (non-base58) serialized xpub at path."""
+    return BIP32.from_xpub(root.get_xpub_from_path(path)).get_xpub_bytes()
 
 
 def fuzz_test():
-    # Derive the child key at path m/0'
-    child_key = root_key().ChildKey(0 + bip32utils.BIP32_HARDEN)
-
-    derivation_path = "m/0\'"
+    root = root_key()
+    derivation_path = "m/0'"
     i = 0
     while i < 32:
-        child = random.randint(0, bip32utils.BIP32_HARDEN - 1)
+        child = random.randint(0, HARDENED_INDEX - 1)
         if bool(random.getrandbits(1)):
-            derivation_path += f"/{child}\'"
-            child_key = child_key.ChildKey(child + bip32utils.BIP32_HARDEN)
+            derivation_path += f"/{child}'"
         else:
             derivation_path += f"/{child}"
-            child_key = child_key.ChildKey(child)
 
         print(f"{i}: {derivation_path}")
         result = check_output(
             shlex.split(f"python -m python.bitkey.cli derive --network BITCOIN --path {derivation_path}", posix=False)).strip().decode('ascii')
         i += 1
 
-        compare = hexlify(child_key.ExtendedKey(
-            private=False, encoded=False)).decode('ascii')
+        compare = xpub_bytes(root, derivation_path).hex()
         assert result == compare, f"{result} != {compare}"
 
 
 def test():
     # Check a specific path
-    derivation_path = "0'/756/769/264/512/718'/961'/638'/414/842/436'/796/907'/290/853'/136'/785'/835/119/800'/167/223/646/"
+    derivation_path = "m/0'/756/769/264/512/718'/961'/638'/414/842/436'/796/907'/290/853'/136'/785'/835/119/800'/167/223/646"
 
     result = check_output(
         shlex.split(f"python -m python.bitkey.cli derive --network BITCOIN --path {derivation_path}", posix=False)).strip().decode('ascii')
 
-    path_components = derivation_path.split('/')
-    current_key = root_key()
-
-    for component in path_components:
-        is_hardened = "'" in component
-        index = int(component.rstrip("'"))
-        current_key = current_key.ChildKey(
-            index + bip32utils.BIP32_HARDEN if is_hardened else index)
-
-    compare = hexlify(current_key.ExtendedKey(
-        private=False, encoded=False)).decode('ascii')
+    compare = xpub_bytes(root_key(), derivation_path).hex()
 
     print("mine: " + result)
     print("theirs: " + compare)
@@ -83,7 +69,7 @@ def sign_verify(wallet: Wallet):
         message = b"hello"
         digest = hashlib.sha256(message).digest()
 
-        path.append(random.randint(0, bip32utils.BIP32_HARDEN - 1))
+        path.append(random.randint(0, HARDENED_INDEX - 1))
 
         rsp = wallet.derive(0, path).derive_rsp
         print(rsp)
@@ -92,10 +78,13 @@ def sign_verify(wallet: Wallet):
         signature = wallet.derive_and_sign(
             digest, path).derive_and_sign_rsp.signature
 
-        vk = ecdsa.VerifyingKey.from_string(
-            pubkey.key_data, curve=ecdsa.SECP256k1, hashfunc=hashlib.sha256)
+        public_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), pubkey.key_data)
+        assert len(signature) == 64, f"expected 64-byte signature, got {len(signature)}"
+        der_signature = encode_dss_signature(
+            int.from_bytes(signature[:32], 'big'), int.from_bytes(signature[32:], 'big'))
 
-        assert vk.verify(signature, message)
+        # Raises InvalidSignature on mismatch
+        public_key.verify(der_signature, message, ec.ECDSA(hashes.SHA256()))
         print(f'ok {i}')
 
         i += 1

@@ -964,6 +964,7 @@ dependencies = [
  "bitcoin 0.32.8",
  "chaincode-delegation",
  "crypto",
+ "fee-bump-authorization",
  "frost",
  "lightning-support",
  "miniscript 12.3.5",
@@ -1262,7 +1263,7 @@ dependencies = [
  "byteorder",
  "libc",
  "log",
- "rustls 0.23.45",
+ "rustls 0.23.46",
  "serde",
  "serde_json",
  "webpki-roots 0.25.4",
@@ -1349,6 +1350,15 @@ name = "fastrand"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37909eebbb50d72f9059c3b6d82c0463f2ff062c9e95845c43a6c9c0355411be"
+
+[[package]]
+name = "fee-bump-authorization"
+version = "0.1.1"
+dependencies = [
+ "bitcoin 0.32.8",
+ "miniscript 12.3.5",
+ "thiserror 1.0.57",
+]
 
 [[package]]
 name = "ff"
@@ -2491,9 +2501,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.45"
+version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634"
+checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
  "log",
  "once_cell",

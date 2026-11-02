@@ -38,6 +38,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.datetime.Clock
 
 @BitkeyInject(ActivityScope::class)
 class InheritanceManagementUiStateMachineImpl(
@@ -53,6 +54,7 @@ class InheritanceManagementUiStateMachineImpl(
   private val inAppBrowserNavigator: InAppBrowserNavigator,
   private val inheritanceCardUiStateMachine: InheritanceCardUiStateMachine,
   private val sendUiStateMachine: SendUiStateMachine,
+  private val clock: Clock,
 ) : InheritanceManagementUiStateMachine {
   @Suppress("CyclomaticComplexMethod")
   @Composable
@@ -144,10 +146,11 @@ class InheritanceManagementUiStateMachineImpl(
             selectedTab = tab
           },
           onAcceptInvitation = { uiState = UiState.AcceptingInvitation },
-          hasPendingBeneficiaries = beneficiaryStates.value.any { it.isInvite },
+          hasPendingBeneficiaries = beneficiaryStates.value.any { it.isPendingInvite(clock) },
           claimCallouts = inheritanceCards,
           beneficiaries = BeneficiaryListModel(
             beneficiaries = beneficiaryStates.value,
+            clock = clock,
             onManageClick = { state ->
               uiState = UiState.ManageRelationship(
                 contactState = state
@@ -400,25 +403,28 @@ fun BenefactorListModel(
 @Stable
 fun BeneficiaryListModel(
   beneficiaries: ImmutableList<ContactClaimState.Beneficiary>,
+  clock: Clock,
   onManageClick: (ContactClaimState.Beneficiary) -> Unit,
 ): ListGroupModel {
   return ListGroupModel(
-    items = beneficiaries.tcListItemModel(onManageClick),
+    items = beneficiaries.tcListItemModel(clock, onManageClick),
     style = ListGroupStyle.DIVIDER
   )
 }
 
 private fun List<ContactClaimState.Beneficiary>.tcListItemModel(
+  clock: Clock,
   onManageClick: (ContactClaimState.Beneficiary) -> Unit,
 ) = map { state ->
   ListItemModel(
     title = state.relationship.trustedContactAlias.alias,
     leadingAccessory = ListItemAccessory.ContactAvatarAccessory(
       name = state.relationship.trustedContactAlias.alias,
-      isLoading = state.isInvite || state.hasActiveClaim
+      isLoading = state.isPendingInvite(clock) || state.hasActiveClaim
     ),
     secondaryText = when {
-      state.isInvite -> "Pending"
+      state.isExpiredInvite(clock) -> "Expired"
+      state.isPendingInvite(clock) -> "Pending"
       state.hasApprovedClaim || state.hasCompletedClaim -> "Claim approved"
       state.hasActiveClaim -> "Claim pending"
       else -> "Active"
@@ -431,6 +437,12 @@ private fun List<ContactClaimState.Beneficiary>.tcListItemModel(
     )
   )
 }.toImmutableList()
+
+private fun ContactClaimState.Beneficiary.isPendingInvite(clock: Clock) =
+  isInvite && !isExpiredInvite(clock)
+
+private fun ContactClaimState.Beneficiary.isExpiredInvite(clock: Clock) =
+  (relationship as? Invitation)?.isExpired(clock) == true
 
 private fun ImmutableList<ContactClaimState.Benefactor>.pcListItemModel(
   onManageClick: (ContactClaimState.Benefactor) -> Unit,

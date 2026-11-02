@@ -201,15 +201,17 @@ fun PriceChart(
   }
   // The pre-measured y-axis labels for each interval
   val textMeasurer = rememberTextMeasurer()
-  val labelTextResults by remember {
+  // Plain value so the keyed derivations below capture the current chart data
+  val chartData = chartDataState
+  val labelTextResults by remember(chartData, sparkLineMode, yAxisIntervals, textMeasurer) {
     derivedStateOf {
       val labelCount = if (sparkLineMode) 0 else yAxisIntervals
       val textStyle = TextStyle.Default.copy(fontSize = 12.sp)
       List(labelCount) { i ->
         if (i % 2 == 1) {
-          val labelValue = chartDataState.valueAtInterval(i)
+          val labelValue = chartData.valueAtInterval(i)
           textMeasurer.measure(
-            updatedFormatYLabel(labelValue, chartDataState.precise),
+            updatedFormatYLabel(labelValue, chartData.precise),
             style = textStyle
           )
         } else {
@@ -238,17 +240,11 @@ fun PriceChart(
     val secondaryYHeight = remember(extractSecondaryYValue) {
       if (extractSecondaryYValue == null) 0.dp else 60.dp
     }
-    // The canvas height as pixels for Canvas drawing
-    val canvasWidth by remember {
-      derivedStateOf { with(density) { floor(maxWidth.toPx()) } }
-    }
-    val canvasHeight by remember {
-      derivedStateOf { with(density) { floor((maxHeight - secondaryYHeight).toPx()) } }
-    }
+    // The canvas size as pixels for Canvas drawing
+    val canvasWidth = with(density) { floor(maxWidth.toPx()) }
+    val canvasHeight = with(density) { floor((maxHeight - secondaryYHeight).toPx()) }
     // canvas width trimmed by the label width + some padding
-    val adjustedCanvasWidth by remember {
-      derivedStateOf { floor(labelTextResults.offsetWidth(canvasWidth)) }
-    }
+    val adjustedCanvasWidth = floor(labelTextResults.offsetWidth(canvasWidth))
 
     // retain the previous selection to provide line color animation during state change
     var previousSelectedPoint by remember { mutableStateOf<DataPoint?>(null) }
@@ -258,13 +254,17 @@ fun PriceChart(
         previousSelectedPoint = null
       }
     }
-    val selectedPoint by produceState(initialSelectedPoint, inputHoverOffset) {
+    // if actively hovering, find the closest datapoint; only changes when the point does
+    val hoveredPoint by remember(chartData, adjustedCanvasWidth) {
+      derivedStateOf { chartData.pointFrom(inputHoverOffset, adjustedCanvasWidth) }
+    }
+    var selectedPoint by remember { mutableStateOf(initialSelectedPoint) }
+    LaunchedEffect(hoveredPoint) {
       // store the previous selection
-      value?.let { previousSelectedPoint = it }
-      // if actively hovering, find the closest datapoint
-      value = chartDataState.pointFrom(inputHoverOffset, adjustedCanvasWidth)
+      selectedPoint?.let { previousSelectedPoint = it }
+      selectedPoint = hoveredPoint
       // emit the selection change
-      currentOnPointSelected(value)
+      currentOnPointSelected(hoveredPoint)
     }
     val animatedSelectedStateAlpha by animateFloatAsState(
       targetValue = if (selectedPoint == null) 0f else 1f,
@@ -334,7 +334,7 @@ fun PriceChart(
       }
       mutableStateOf(WrappedPath(initialPath))
     }
-    LaunchedEffect(chartDataState, adjustedCanvasWidth) {
+    LaunchedEffect(chartDataState, adjustedCanvasWidth, canvasHeight) {
       val path = backgroundPath.path.copy()
       withContext(Dispatchers.Default) {
         chartDataState.createLinePath(
@@ -444,7 +444,7 @@ fun PriceChart(
     val thumbScale by animateFloatAsState(
       targetValue = if (selectedPoint == null) 0.5f else 1f
     )
-    val sparkThumbShadowBrush by remember {
+    val sparkThumbShadowBrush by remember(colorPrimary, density) {
       derivedStateOf {
         Brush.radialGradient(
           colors = listOf(
@@ -456,18 +456,16 @@ fun PriceChart(
         )
       }
     }
-    val verticalIndicatorBrush by remember {
-      derivedStateOf {
-        Brush.linearGradient(
-          listOf(
-            Color.Transparent,
-            chartElementColor,
-            chartElementColor
-          ),
-          start = Offset(0f, 0f),
-          end = Offset(0f, canvasHeight)
-        )
-      }
+    val verticalIndicatorBrush = remember(chartElementColor, canvasHeight) {
+      Brush.linearGradient(
+        listOf(
+          Color.Transparent,
+          chartElementColor,
+          chartElementColor
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(0f, canvasHeight)
+      )
     }
 
     val priceLineStroke = remember(pathSize, density, lineCornerRadius) {

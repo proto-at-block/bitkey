@@ -1481,12 +1481,7 @@ class W3UpgradeUiStateMachineImpl(
     state: W3UpgradeUiState.ShowingWrongHardwareError,
     onStateChange: (W3UpgradeUiState) -> Unit,
   ): ScreenModel {
-    val error = NfcException.WrongHardwareType(
-      expected = state.expectedHardwareType,
-      // actual is not used by NfcErrorMessage — only expected determines the message.
-      actual = state.expectedHardwareType
-    )
-    val errorMessage = NfcErrorMessage.fromException(error)
+    val errorMessage = NfcErrorMessage.wrongHardwareType(expected = state.expectedHardwareType)
     return ScreenModel(
       body = ErrorFormBodyModel(
         title = errorMessage.title,
@@ -1498,7 +1493,8 @@ class W3UpgradeUiStateMachineImpl(
         errorData = ErrorData(
           segment = PrivateWalletMigrationAppSegment,
           actionDescription = "Verifying W3 upgrade hardware type",
-          cause = error
+          cause = state.cause,
+          isUserCorrectable = true
         ),
         eventTrackerScreenId = WalletMigrationEventTrackerScreenId.W3_UPGRADE_WRONG_HARDWARE_ERROR
       )
@@ -1526,7 +1522,8 @@ class W3UpgradeUiStateMachineImpl(
         onStateChange(
           W3UpgradeUiState.ShowingWrongHardwareError(
             expectedHardwareType = expectedType,
-            retryState = retryState
+            retryState = retryState,
+            cause = exception
           )
         )
         true
@@ -2172,10 +2169,17 @@ private sealed interface W3UpgradeUiState {
     val migrationProgress: MigrationProgress.HardwareDescriptorProvisioning,
   ) : W3UpgradeUiState
 
-  /** Wrong hardware type tapped — shows retry error screen. */
+  /**
+   * Wrong hardware type tapped — shows retry error screen.
+   *
+   * The copy is driven by [expectedHardwareType]. [cause] is the original [NfcException] from the
+   * NFC session and is what gets logged; it may be [NfcException.UnpairedHardwareError] rather
+   * than a type mismatch.
+   */
   data class ShowingWrongHardwareError(
     val expectedHardwareType: HardwareType,
     val retryState: W3UpgradeUiState,
+    val cause: NfcException,
   ) : W3UpgradeUiState
 
   /** Running cloud backup. */

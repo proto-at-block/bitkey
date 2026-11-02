@@ -11,8 +11,19 @@ rm -rf firmware/build/firmware
 mkdir -p firmware/build/firmware
 unzip -q firmware-build.zip -d firmware/build/firmware
 rm -f firmware-build.zip
+
+# The release the fwup suite updates from (see download-firmware.sh).
+if [[ "${WALLET_HIL_TEST_SUITE:-}" == fwup ]]; then
+  buildkite-agent artifact download "fwup-release/*" firmware/build/ --step firmware-artifact
+fi
+
 mkdir -p artifacts
 
 cd firmware
 . bin/activate-hermit
 python -m pip install --quiet --requirement requirements.txt
+
+# The bench's NFC reader stops answering once it has been powered for long
+# enough, so every run starts it cold through the bench's Acroname hub.
+python -m pip install --quiet --requirement ../.buildkite/scripts/wallet-hardware-test/requirements.txt
+python ../.buildkite/scripts/wallet-hardware-test/power-cycle-nfc-reader.py

@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
@@ -40,7 +40,8 @@ import build.wallet.ui.tokens.LabelType
  *
  * @param toolbarModel Toolbar accessories (and, by default, the inline collapse title sourced
  *   from its [build.wallet.ui.model.toolbar.ToolbarTitleModel.Large]).
- * @param collapseProgress 0f (expanded) to 1f (collapsed).
+ * @param collapseProgress Provides 0f (expanded) to 1f (collapsed). Read only in the draw phase
+ *   so scrolling doesn't recompose the toolbar.
  * @param title Text shown inline when fully collapsed. Defaults to [toolbarModel]'s large
  *   title; override when the collapse title comes from outside the toolbar model (e.g. a
  *   form header headline).
@@ -54,7 +55,7 @@ import build.wallet.ui.tokens.LabelType
 @Composable
 fun CollapsibleToolbar(
   toolbarModel: ToolbarModel?,
-  collapseProgress: Float,
+  collapseProgress: () -> Float,
   title: String? = toolbarModel?.largeTitle?.title,
   horizontalPadding: Dp = CollapsibleToolbarHorizontalPadding,
   background: Color = WalletTheme.colors.background,
@@ -109,7 +110,7 @@ fun CollapsibleToolbar(
                 end = if (trailingAccessory != null) CollapsibleToolbarInlineTitleEndPadding else 0.dp
               )
               .align(Alignment.CenterStart)
-              .alpha(inlineTitleAlpha(collapseProgress)),
+              .graphicsLayer { alpha = inlineTitleAlpha(collapseProgress()) },
             text = AnnotatedString(it),
             style = WalletTheme.labelStyle(type = LabelType.Title2),
             maxLines = 1,

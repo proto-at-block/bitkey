@@ -5,7 +5,7 @@ use account::service::Service as AccountService;
 use authn_authz::authorizer::AccountIdFromAccessToken;
 use axum::{
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header::CONTENT_TYPE, HeaderMap},
     routing::{get, post, put},
     Json, Router,
@@ -34,6 +34,9 @@ use crate::{
     metrics,
     service::Service as CustomerFeedbackService,
 };
+
+// Allow photos and short recordings while staying below Zendesk's 50 MB limit.
+const MAX_SUPPORT_ATTACHMENT_BYTES: usize = 20_000_000;
 
 #[derive(Clone, Deserialize)]
 pub struct Config {
@@ -70,7 +73,10 @@ impl RouterBuilder for RouteState {
         Router::new()
             .route("/api/customer_feedback", post(create_task))
             .route("/api/support/ticket-form", get(load_form))
-            .route("/api/support/attachments", post(upload_attachment))
+            .route(
+                "/api/support/attachments",
+                post(upload_attachment).layer(DefaultBodyLimit::max(MAX_SUPPORT_ATTACHMENT_BYTES)),
+            )
             .route_layer(metrics::FACTORY.route_layer("customer_feedback".to_owned()))
             .with_state(self.to_owned())
     }
@@ -104,6 +110,7 @@ impl From<RouteState> for SwaggerEndpoint {
     paths(
         create_task,
         load_form,
+        upload_attachment,
         create_encrypted_attachment,
         upload_sealed_attachment,
     ),
@@ -111,6 +118,7 @@ impl From<RouteState> for SwaggerEndpoint {
         schemas(
             CreateTaskRequest,
             CreateTaskResponse,
+            TicketAttachmentResponse,
             SupportTicketAttachmentUpload,
             SupportTicketDebugData,
             TicketFieldValue,
@@ -562,7 +570,7 @@ pub async fn load_form(
     }))
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct TicketAttachmentResponse {
     pub token: String,
 }
@@ -572,11 +580,13 @@ struct TicketAttachmentQuery {
     filename: String,
 }
 
+/// Upload a support ticket attachment of up to 20 MB (20,000,000 bytes).
 #[utoipa::path(
-    get,
+    post,
     path = "/api/support/attachments",
     responses(
         (status = 200, description = "Ticket attachment uploaded successfully", body=TicketAttachmentResponse),
+        (status = 413, description = "Attachment exceeds 20 MB (20,000,000 bytes)"),
         (status = 500, description = "Ticket attachment upload failed")
     )
 )]

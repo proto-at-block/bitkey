@@ -29,6 +29,7 @@ namespace core {
   PublicKey extract_public_key(DescriptorPublicKey descriptor_public_key);
   [Throws=XpubChaincodeError]
   sequence<u8> extract_xpub_chaincode([ByRef] string xpub);
+  FeeBumpOutcome verify_fee_bump(FeeBumpRequest request);
 };
 
 [Error]
@@ -444,3 +445,30 @@ typedef string ExtendedPrivKey;
 
 [Custom]
 typedef string Fingerprint;
+
+dictionary FeeBumpRequest {
+  string original_txid;
+  bytes original_tx;
+  sequence<bytes> parent_txs;
+  sequence<string> descriptors;
+  Network network;
+  Psbt replacement;
+};
+
+enum FeeBumpOutcome {
+  "Approved",
+  "MalformedTransaction",
+  "TxidMismatch",
+  "DuplicateInput",
+  "InvalidOutpoint",
+  "NotWalletInput",
+  "NonEmptyScriptSig",
+  "UnexpectedWitnessShape",
+  "NonDefaultSighash",
+  "InvalidSignature",
+  "MissingData",
+  "LimitExceeded",
+  "ReplacementRejected",
+  "InvalidDescriptor",
+  "InvalidRequest",
+};
