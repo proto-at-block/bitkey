@@ -29,7 +29,7 @@ import build.wallet.statemachine.ui.robots.clickSettings
 import build.wallet.testing.AppTester
 import build.wallet.testing.AppTester.Companion.launchNewApp
 import build.wallet.testing.ext.*
-import io.kotest.assertions.failure
+import io.kotest.assertions.AssertionErrorBuilder
 import io.kotest.core.test.TestScope
 import io.kotest.matchers.nulls.shouldNotBeNull
 import kotlinx.coroutines.currentCoroutineContext
@@ -221,9 +221,9 @@ private suspend fun ReceiveTurbine<ScreenModel>.advanceUntilSuccessBodyHandling(
       } catch (e: AutomationUnavailable) {
         throw AssertionError(e.reason, e)
       }
-      else -> throw failure("Unable to auto-advance screen with body type ${body::class.simpleName}")
+      else -> AssertionErrorBuilder.fail("Unable to auto-advance screen with body type ${body::class.simpleName}")
     }
   }
 
-  throw failure("Coroutine completed before advancing could complete")
+  AssertionErrorBuilder.fail("Coroutine completed before advancing could complete")
 }

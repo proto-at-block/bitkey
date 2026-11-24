@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.ui:ui-graphics",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-graphics-metadata-1.10.0.jar": "0cae0912c5d4d2009dd59d4064ae8786b34b5724be433d5d5138d6ec8aa12609"
+                        "ui-graphics-metadata-1.11.2.jar": "b0efa98ef7c3f5bc73c46fb5c5050ed0aab0fa1dee8db61227f18cd454bd35c6"
                     }
                 }
             ],

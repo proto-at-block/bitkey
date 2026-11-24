@@ -65,12 +65,13 @@ fun CollapsibleToolbar(
   val leadingAccessory = toolbarModel?.leadingAccessory
   val trailingAccessory = toolbarModel?.trailingAccessory
   val topPadding = collapsibleToolbarTopPadding()
+  val rowHeight = collapsibleToolbarRowHeight(toolbarModel)
   Box(
     modifier = Modifier
       .fillMaxWidth()
       .height(
         topPadding +
-          CollapsibleToolbarHeight +
+          rowHeight +
           CollapsibleToolbarBottomPadding +
           CollapsibleToolbarBottomGradientHeight
       )
@@ -78,7 +79,7 @@ fun CollapsibleToolbar(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(topPadding + CollapsibleToolbarHeight + CollapsibleToolbarBottomPadding)
+        .height(topPadding + rowHeight + CollapsibleToolbarBottomPadding)
         .thenIf(backgroundAlpha > 0f) {
           Modifier.background(background.copy(alpha = background.alpha * backgroundAlpha))
         }
@@ -91,8 +92,9 @@ fun CollapsibleToolbar(
             end = horizontalPadding
           )
           .fillMaxWidth()
-          .height(CollapsibleToolbarHeight)
+          .height(rowHeight)
       ) {
+        // Composed even without a row, so its buttons still show in the vertical bar.
         Toolbar(
           model = ToolbarModel(
             leadingAccessory = leadingAccessory,
@@ -101,7 +103,7 @@ fun CollapsibleToolbar(
           showDesignSystemChrome = false
         )
 
-        title?.let {
+        title?.takeIf { rowHeight > 0.dp }?.let {
           Label(
             modifier = Modifier
               .fillMaxWidth()
@@ -181,9 +183,10 @@ val CollapsibleToolbarBottomGradientHeight: Dp = 20.dp
 /**
  * Top padding used when no status bar sits above the window and the display's rounded corners
  * are on the sides instead (e.g. unfolded iPhone Duo, where the status bar is beside the app).
- * Matches the legacy [Toolbar]'s top padding so toolbar accessories clear the display corner.
+ * Matches the side and bottom margins there, and lines toolbar accessories up with the system
+ * clock in the side status bar.
  */
-private val CollapsibleToolbarTopPaddingWithoutStatusBar: Dp = 24.dp
+private val CollapsibleToolbarTopPaddingWithoutStatusBar: Dp = 32.dp
 
 /**
  * Top padding for collapsible toolbars. On regular portrait phones the status bar inset already
@@ -208,15 +211,25 @@ fun collapsibleToolbarTopPadding(): Dp {
 }
 
 /**
- * Vertical space the [CollapsibleToolbar] occupies — reserve this at the top of the scroll
+ * Vertical space the [CollapsibleToolbar] for [toolbarModel] occupies — reserve this at the top of the scroll
  * content so the title block can scroll underneath the toolbar. Excludes the bottom gradient,
  * which is intended to overflow into the scroll content.
  */
 @Composable
-fun collapsibleToolbarReservedHeight(): Dp =
+fun collapsibleToolbarReservedHeight(toolbarModel: ToolbarModel?): Dp =
   collapsibleToolbarTopPadding() +
-    CollapsibleToolbarHeight +
+    collapsibleToolbarRowHeight(toolbarModel) +
     CollapsibleToolbarBottomPadding
+
+/**
+ * The row holding the accessories and the collapsed inline title. Left out beside the folded
+ * iPhone Duo's vertical bar once the accessories move there (see [toolbarRowInVerticalBar]),
+ * taking the inline title with it; the title only shows once the content scrolls away.
+ */
+@Composable
+private fun collapsibleToolbarRowHeight(toolbarModel: ToolbarModel?): Dp =
+  // Only the accessories are drawn in the row; its title is the collapsed one, passed separately.
+  if (toolbarRowInVerticalBar(toolbarModel?.copy(title = null))) 0.dp else CollapsibleToolbarHeight
 
 val CollapsibleToolbarHorizontalPadding: Dp = 20.dp
 val CollapsibleToolbarInlineTitleStartPadding: Dp = 56.dp

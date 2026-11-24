@@ -8,11 +8,5 @@ import build.wallet.di.BitkeyInject
 class TelephonyCountryCodeProviderImpl(
   private val telephonyManager: TelephonyManager,
 ) : TelephonyCountryCodeProvider {
-  private val countryCode by lazy {
-    telephonyManager.simCountryIso.uppercase()
-  }
-
-  override fun countryCode(): String {
-    return countryCode
-  }
+  override fun countryCode(): String = telephonyManager.simCountryIso.uppercase()
 }

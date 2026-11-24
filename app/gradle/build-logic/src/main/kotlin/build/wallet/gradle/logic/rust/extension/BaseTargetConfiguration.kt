@@ -8,7 +8,6 @@ import build.wallet.gradle.logic.rust.util.RustTarget
 import build.wallet.gradle.logic.rust.util.rustBinOutputDirectory
 import build.wallet.gradle.logic.rust.util.rustBuildDirectory
 import build.wallet.gradle.logic.rust.util.rustUniffiOutputDirectory
-import com.android.build.gradle.internal.tasks.factory.dependsOn
 import org.gradle.api.Project
 import org.gradle.api.file.Directory
 import org.gradle.api.file.RegularFile
@@ -97,14 +96,18 @@ abstract class BaseTargetConfiguration
         )
         workdir.set(extension.cargoWorkspace)
       }.also {
-        it.dependsOn(getOrCreateSetupRustToolchainTask(target))
+        val setupRustToolchainTask = getOrCreateSetupRustToolchainTask(target)
+        it.configure { dependsOn(setupRustToolchainTask) }
         configureCompileRustTask(profile, it)
       }
 
     private fun registerAndConfigureGenerateKotlinRustBindingsTask(
       target: RustTarget,
-    ): TaskProvider<GenerateKotlinRustBindingsTask> =
-      project.tasks.register(
+    ): TaskProvider<GenerateKotlinRustBindingsTask> {
+      // Registered up front: tasks cannot be registered while another task is being created.
+      val compileRustTask = getOrCreateCompileRustTask(target, RustCompilationProfile.Debug)
+
+      return project.tasks.register(
         "generateKotlinRustBindings" + kmpTargetName.replaceFirstChar { it.uppercase() },
         GenerateKotlinRustBindingsTask::class.java
       ) {
@@ -115,12 +118,12 @@ abstract class BaseTargetConfiguration
           }
         )
 
-        val compileRustTask = getOrCreateCompileRustTask(target, RustCompilationProfile.Debug)
         rustLibraryWithDebugSymbols.set(getOutputLibraryFile(compileRustTask.get(), target))
         workdir.set(extension.cargoWorkspace)
       }.also {
         configureGenerateKotlinRustBindingsTask(it)
       }
+    }
 
     private fun String.withFlavorName(
       target: RustTarget,

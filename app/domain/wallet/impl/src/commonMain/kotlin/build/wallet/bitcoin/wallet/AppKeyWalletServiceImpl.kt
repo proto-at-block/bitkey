@@ -61,8 +61,12 @@ class AppKeyWalletServiceImpl(
       val feeRate = bitcoinFeeRateEstimator.estimatedFeeRateForTransaction(
         keyset.networkType, EstimatedTransactionPriority.sweepPriority()
       )
+      // A sweep moves every coin, including ones the customer froze.
       val psbt = sourceWallet.createPsbt(
-        destination, BitcoinTransactionSendAmount.SendAll, FeePolicy.Rate(feeRate)
+        destination,
+        BitcoinTransactionSendAmount.SendAll,
+        FeePolicy.Rate(feeRate),
+        CoinSelectionStrategy.IncludeFrozen
       ).mapError(AppKeyWalletServiceError::PrepareFailed).bind()
       validatePsbt(psbt, balance, destination).bind()
       val id = AppKeyWalletSweepId(psbt.id)

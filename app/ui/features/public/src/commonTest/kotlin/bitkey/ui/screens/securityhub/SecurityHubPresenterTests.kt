@@ -10,6 +10,9 @@ import build.wallet.LoadableValue
 import build.wallet.LoadableValue.InitialLoading
 import build.wallet.LoadableValue.LoadedValue
 import build.wallet.availability.AppFunctionalityServiceFake
+import build.wallet.availability.AppFunctionalityStatus.LimitedFunctionality
+import build.wallet.availability.BitcoinNetworkUnreachable
+import build.wallet.availability.F8eUnreachable
 import build.wallet.availability.FunctionalityFeatureStates
 import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.bitkey.relationships.TrustedContactAuthenticationState.FAILED
@@ -140,6 +143,8 @@ class SecurityHubPresenterTests : FunSpec({
       id = "viewing-recovery-contact"
     ) {}
 
+  val appFunctionalityService = AppFunctionalityServiceFake()
+
   val presenter = SecurityHubPresenter(
     securityActionsService = securityActionsService,
     securityHubAllSetPillSessionManager = allSetPillSessionManager,
@@ -151,7 +156,7 @@ class SecurityHubPresenterTests : FunSpec({
     hardwareRecoveryStatusCardUiStateMachine = hardwareRecoveryStatusCardUiStateMachine,
     fingerprintResetStatusCardUiStateMachine = fingerprintResetStatusCardUiStateMachine,
     fingerprintResetUiStateMachine = fingerprintResetUiStateMachine,
-    appFunctionalityService = AppFunctionalityServiceFake(),
+    appFunctionalityService = appFunctionalityService,
     haptics = haptics,
     fingerprintResetAvailabilityService = fingerprintResetAvailabilityService,
     provisionAppAuthKeyTransactionProvider = provisionAppAuthKeyTransactionProvider,
@@ -233,6 +238,7 @@ class SecurityHubPresenterTests : FunSpec({
     recoveryContactCardsUiStateMachine.reset()
     hardwareRecoveryStatusCardUiStateMachine.reset()
     fingerprintResetStatusCardUiStateMachine.reset()
+    appFunctionalityService.reset()
   }
 
   test("clicking firmware update navigates to the correct route") {
@@ -250,6 +256,33 @@ class SecurityHubPresenterTests : FunSpec({
         showAllSetState.shouldBeTrue()
         autoHideAllSetPillAfterDelay.shouldBeTrue()
         hideAllSetPillOnEntry.shouldBeFalse()
+      }
+    }
+  }
+
+  test("a Bitcoin-network-only outage keeps Security Hub online") {
+    appFunctionalityService.status.value = LimitedFunctionality(
+      cause = BitcoinNetworkUnreachable(usingCustomServer = true, lastSyncTime = null)
+    )
+
+    presenter.test(createSecurityHubScreen()) {
+      awaitBody<SecurityHubBodyModel> {
+        isOffline.shouldBeFalse()
+        showAllSetState.shouldBeTrue()
+      }
+    }
+  }
+
+  test("an F8e outage still shows Security Hub as offline") {
+    appFunctionalityService.status.value = LimitedFunctionality(
+      cause = F8eUnreachable(lastReachableTime = null),
+      additionalCauses = listOf(BitcoinNetworkUnreachable(usingCustomServer = false, lastSyncTime = null))
+    )
+
+    presenter.test(createSecurityHubScreen()) {
+      awaitBody<SecurityHubBodyModel> {
+        isOffline.shouldBeTrue()
+        showAllSetState.shouldBeFalse()
       }
     }
   }
@@ -369,7 +402,7 @@ class SecurityHubPresenterTests : FunSpec({
       allSetPillSessionManager.foregroundSessionGeneration.value += 1
 
       awaitUntilBody<SecurityHubBodyModel>(
-        matching = { !it.autoHideAllSetPillAfterDelay }
+        matching = { body -> !body.autoHideAllSetPillAfterDelay }
       ) {
         autoHideAllSetPillAfterDelay.shouldBeFalse()
         hideAllSetPillOnEntry.shouldBeFalse()
@@ -378,7 +411,7 @@ class SecurityHubPresenterTests : FunSpec({
       allSetPillSessionManager.isAppForegrounded.value = true
 
       awaitUntilBody<SecurityHubBodyModel>(
-        matching = { it.autoHideAllSetPillAfterDelay }
+        matching = { body -> body.autoHideAllSetPillAfterDelay }
       ) {
         autoHideAllSetPillAfterDelay.shouldBeTrue()
         hideAllSetPillOnEntry.shouldBeFalse()

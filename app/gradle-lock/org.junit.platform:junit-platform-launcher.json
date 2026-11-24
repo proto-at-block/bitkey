@@ -2,11 +2,11 @@
     "module-identifier": "org.junit.platform:junit-platform-launcher",
     "components": [
         {
-            "version": "1.8.2",
+            "version": "1.13.4",
             "variants": [
                 {
                     "artifacts": {
-                        "junit-platform-launcher-1.8.2.jar": "822156409fd83e682e4c5199b3460054299b538a058c2c6d0f5c9b6a5bdb7594"
+                        "junit-platform-launcher-1.13.4.jar": "0b0beaeb6880a31149641d2d848b863712885469670c12099586d7f798522564"
                     }
                 }
             ],

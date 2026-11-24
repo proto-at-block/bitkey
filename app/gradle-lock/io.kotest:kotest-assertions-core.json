@@ -2,11 +2,11 @@
     "module-identifier": "io.kotest:kotest-assertions-core",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-assertions-core-metadata-6.0.0.M1.jar": "b69e83a4476cf75e5c1a4d50e684d9f4162ed10802fad7b0aa8632da8595a157"
+                        "kotest-assertions-core-metadata-6.2.6.jar": "2c57272d6d95f8627607704e543d90a807f6bcb03a4f8a224f0b2b915c6eb452"
                     }
                 }
             ],

@@ -1,0 +1,18 @@
+{
+    "module-identifier": "org.jetbrains.kotlin:kotlin-build-tools-compat",
+    "components": [
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-build-tools-compat-2.4.21.jar": "9e71ba89b6d26e46a087d4f8b64bc2f0a774282ea779fc08b26527d0a80d4fe8"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "kotlin-compiler"
+            ]
+        }
+    ]
+}

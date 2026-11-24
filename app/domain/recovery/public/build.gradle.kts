@@ -26,6 +26,7 @@ kotlin {
     val commonTest by getting {
       dependencies {
         implementation(projects.domain.bitkeyPrimitivesFake)
+        implementation(projects.libs.bdkBindingsFake)
         implementation(projects.domain.walletFake)
       }
     }

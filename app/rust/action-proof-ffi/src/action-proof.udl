@@ -52,7 +52,8 @@ enum Action {
   "SendRecoveryVerificationCode",
   "VerifyRecoveryVerificationCode",
   "RotateAppAuthKeys",
-  "SetDelayNotifyPeriod"
+  "SetDelayNotifyPeriod",
+  "RegisterChangeCommitment"
 };
 
 /// Context binding types for action proofs.

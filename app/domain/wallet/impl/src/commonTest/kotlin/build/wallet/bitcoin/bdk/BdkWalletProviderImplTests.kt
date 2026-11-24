@@ -3,12 +3,14 @@ package build.wallet.bitcoin.bdk
 import build.wallet.bdk.bindings.BdkWalletFactoryMock
 import build.wallet.bitcoin.BitcoinNetworkType.BITCOIN
 import build.wallet.bitcoin.descriptor.BitcoinDescriptor.Spending
+import build.wallet.bitcoin.wallet.Bdk2InitialSyncCompletionDaoImpl
 import build.wallet.bitcoin.wallet.SpendingWalletDescriptor
 import build.wallet.platform.data.FileDirectoryProvider
+import build.wallet.store.KeyValueStoreFactoryFake
 import com.github.michaelbull.result.get
-import io.kotest.core.config.ProjectConfiguration.Companion.MaxConcurrency
 import io.kotest.core.spec.IsolationMode.SingleInstance
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.engine.concurrency.TestExecutionMode
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
@@ -20,7 +22,7 @@ class BdkWalletProviderImplTests : FunSpec({
    * as possibly as we can.
    */
   isolationMode = SingleInstance
-  concurrency = MaxConcurrency
+  testExecutionMode = TestExecutionMode.Concurrent
 
   val walletDescriptor =
     SpendingWalletDescriptor(
@@ -35,7 +37,8 @@ class BdkWalletProviderImplTests : FunSpec({
       BdkWalletProviderImpl(
         bdkWalletFactory = BdkWalletFactoryMock(),
         bdkDatabaseConfigProvider = BdkDatabaseConfigProviderMock(),
-        fileDirectoryProvider = FileDirectoryProviderFake()
+        fileDirectoryProvider = FileDirectoryProviderFake(),
+        bdk2InitialSyncCompletionDao = Bdk2InitialSyncCompletionDaoImpl(KeyValueStoreFactoryFake())
       )
 
     val wallet1Deferred =

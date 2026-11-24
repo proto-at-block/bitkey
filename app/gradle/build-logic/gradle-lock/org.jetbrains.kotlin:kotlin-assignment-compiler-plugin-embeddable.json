@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-assignment-compiler-plugin-embeddable",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-assignment-compiler-plugin-embeddable-2.2.20.jar": "d3b4daa5c6cc23565f8fb936348f38c421a0461163745d36aedf44d3de94250a"
+                        "kotlin-assignment-compiler-plugin-embeddable-2.3.21.jar": "5beac8d042a90f17b732e23fe3a164a2f159e7d61c40b462064c720bb638ac0b"
                     }
                 }
             ],

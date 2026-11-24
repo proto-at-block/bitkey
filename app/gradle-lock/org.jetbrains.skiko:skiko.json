@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.skiko:skiko",
     "components": [
         {
-            "version": "0.9.37.3",
+            "version": "0.144.6",
             "variants": [
                 {
                     "artifacts": {
-                        "skiko-metadata-0.9.37.3.jar": "7273db2b088435a30aa6d3cf465f1c82d091e1c538debd7717a3978ab3f897da"
+                        "skiko-metadata-0.144.6.jar": "27017be50f83950c89826f5333f164318a9c11fc80f825d36f244bddc29346f1"
                     }
                 }
             ],

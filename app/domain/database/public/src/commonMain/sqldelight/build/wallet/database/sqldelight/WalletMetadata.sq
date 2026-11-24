@@ -1,4 +1,6 @@
+import build.wallet.bitcoin.metadata.UtxoLabelId;
 import build.wallet.bitcoin.metadata.WalletMetadataAccountId;
+import kotlin.Boolean;
 import build.wallet.bitcoin.transactions.BitcoinTransactionId;
 import kotlinx.datetime.Instant;
 
@@ -16,6 +18,47 @@ CREATE TABLE walletMetadataTransactionNoteTombstoneEntity(
   transactionId TEXT AS BitcoinTransactionId NOT NULL,
   deletedAt     TEXT AS Instant NOT NULL,
   PRIMARY KEY(accountId, transactionId)
+);
+
+-- Coin control metadata. Outpoints are stored as separate txid/vout columns.
+
+CREATE TABLE walletMetadataUtxoLabelEntity(
+  accountId         TEXT AS WalletMetadataAccountId NOT NULL,
+  labelId           TEXT AS UtxoLabelId NOT NULL,
+  name              TEXT NOT NULL,
+  inheritsToChange  INTEGER AS Boolean NOT NULL,
+  createdAt         TEXT AS Instant NOT NULL,
+  updatedAt         TEXT AS Instant NOT NULL,
+  PRIMARY KEY(accountId, labelId)
+);
+
+CREATE TABLE walletMetadataUtxoLabelTombstoneEntity(
+  accountId TEXT AS WalletMetadataAccountId NOT NULL,
+  labelId   TEXT AS UtxoLabelId NOT NULL,
+  deletedAt TEXT AS Instant NOT NULL,
+  PRIMARY KEY(accountId, labelId)
+);
+
+CREATE TABLE walletMetadataUtxoLabelAssignmentEntity(
+  accountId   TEXT AS WalletMetadataAccountId NOT NULL,
+  txid        TEXT AS BitcoinTransactionId NOT NULL,
+  vout        INTEGER NOT NULL,
+  labelId     TEXT AS UtxoLabelId NOT NULL,
+  isAssigned  INTEGER AS Boolean NOT NULL,
+  updatedAt   TEXT AS Instant NOT NULL,
+  PRIMARY KEY(accountId, txid, vout, labelId)
+);
+
+CREATE INDEX walletMetadataUtxoLabelAssignmentByLabel
+ON walletMetadataUtxoLabelAssignmentEntity(accountId, labelId);
+
+CREATE TABLE walletMetadataUtxoFreezeStateEntity(
+  accountId TEXT AS WalletMetadataAccountId NOT NULL,
+  txid      TEXT AS BitcoinTransactionId NOT NULL,
+  vout      INTEGER NOT NULL,
+  isFrozen  INTEGER AS Boolean NOT NULL,
+  updatedAt TEXT AS Instant NOT NULL,
+  PRIMARY KEY(accountId, txid, vout)
 );
 
 upsertTransactionNote:
@@ -70,7 +113,123 @@ clearTransactionNoteTombstonesForAccount:
 DELETE FROM walletMetadataTransactionNoteTombstoneEntity
 WHERE accountId = ?;
 
+upsertUtxoLabel:
+INSERT OR REPLACE INTO walletMetadataUtxoLabelEntity(
+  accountId,
+  labelId,
+  name,
+  inheritsToChange,
+  createdAt,
+  updatedAt
+)
+VALUES (?, ?, ?, ?, ?, ?);
+
+selectUtxoLabelsForAccount:
+SELECT *
+FROM walletMetadataUtxoLabelEntity
+WHERE accountId = ?;
+
+selectUtxoLabel:
+SELECT *
+FROM walletMetadataUtxoLabelEntity
+WHERE accountId = ?
+  AND labelId = ?;
+
+deleteUtxoLabel:
+DELETE FROM walletMetadataUtxoLabelEntity
+WHERE accountId = ?
+  AND labelId = ?;
+
+upsertDeletedUtxoLabel:
+INSERT OR REPLACE INTO walletMetadataUtxoLabelTombstoneEntity(
+  accountId,
+  labelId,
+  deletedAt
+)
+VALUES (?, ?, ?);
+
+selectDeletedUtxoLabel:
+SELECT *
+FROM walletMetadataUtxoLabelTombstoneEntity
+WHERE accountId = ?
+  AND labelId = ?;
+
+selectDeletedUtxoLabelsForAccount:
+SELECT *
+FROM walletMetadataUtxoLabelTombstoneEntity
+WHERE accountId = ?;
+
+upsertUtxoLabelAssignment:
+INSERT OR REPLACE INTO walletMetadataUtxoLabelAssignmentEntity(
+  accountId,
+  txid,
+  vout,
+  labelId,
+  isAssigned,
+  updatedAt
+)
+VALUES (?, ?, ?, ?, ?, ?);
+
+selectUtxoLabelAssignmentsForAccount:
+SELECT *
+FROM walletMetadataUtxoLabelAssignmentEntity
+WHERE accountId = ?;
+
+selectUtxoLabelAssignmentsForOutPoint:
+SELECT *
+FROM walletMetadataUtxoLabelAssignmentEntity
+WHERE accountId = ?
+  AND txid = ?
+  AND vout = ?;
+
+deleteUtxoLabelAssignmentsForLabel:
+DELETE FROM walletMetadataUtxoLabelAssignmentEntity
+WHERE accountId = ?
+  AND labelId = ?;
+
+upsertUtxoFreezeState:
+INSERT OR REPLACE INTO walletMetadataUtxoFreezeStateEntity(
+  accountId,
+  txid,
+  vout,
+  isFrozen,
+  updatedAt
+)
+VALUES (?, ?, ?, ?, ?);
+
+selectUtxoFreezeStatesForAccount:
+SELECT *
+FROM walletMetadataUtxoFreezeStateEntity
+WHERE accountId = ?;
+
+selectUtxoFreezeState:
+SELECT *
+FROM walletMetadataUtxoFreezeStateEntity
+WHERE accountId = ?
+  AND txid = ?
+  AND vout = ?;
+
+clearUtxoLabelsForAccount:
+DELETE FROM walletMetadataUtxoLabelEntity
+WHERE accountId = ?;
+
+clearUtxoLabelTombstonesForAccount:
+DELETE FROM walletMetadataUtxoLabelTombstoneEntity
+WHERE accountId = ?;
+
+clearUtxoLabelAssignmentsForAccount:
+DELETE FROM walletMetadataUtxoLabelAssignmentEntity
+WHERE accountId = ?;
+
+clearUtxoFreezeStatesForAccount:
+DELETE FROM walletMetadataUtxoFreezeStateEntity
+WHERE accountId = ?;
+
 clear {
   DELETE FROM walletMetadataTransactionNoteEntity;
   DELETE FROM walletMetadataTransactionNoteTombstoneEntity;
+  DELETE FROM walletMetadataUtxoLabelEntity;
+  DELETE FROM walletMetadataUtxoLabelTombstoneEntity;
+  DELETE FROM walletMetadataUtxoLabelAssignmentEntity;
+  DELETE FROM walletMetadataUtxoFreezeStateEntity;
 }

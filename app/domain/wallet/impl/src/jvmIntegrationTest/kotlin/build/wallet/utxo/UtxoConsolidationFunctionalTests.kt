@@ -150,6 +150,8 @@ class UtxoConsolidationFunctionalTests : FunSpec({
         spendingWallet
           .isMine(consolidationTransaction.recipientAddress.shouldNotBeNull())
           .shouldBeOk(true)
+
+        cancelAndIgnoreRemainingEvents()
       }
 
       // Can spend funds
@@ -271,6 +273,8 @@ class UtxoConsolidationFunctionalTests : FunSpec({
           // UTXO from the unconfirmed transaction
           utxos.unconfirmed.single { it.bitcoinAmount == unconfirmedAmount }
         }
+
+        cancelAndIgnoreRemainingEvents()
       }
 
       // Can spend funds

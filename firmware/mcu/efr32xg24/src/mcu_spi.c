@@ -178,16 +178,9 @@ static mcu_err_t mcu_spi_init_eusart(mcu_spi_state_t* state, mcu_spi_config_t* c
     eusartAdvancedSpiInit.autoCsEnable = true;
   }
 
-  EUSART_SpiInit(config->port, &eusartSpiInit);
-
-  // SPI 4 wire mode
-  if (config->auto_cs) {
-    GPIO->EUSARTROUTE[spiPortNum].ROUTEEN = GPIO_EUSART_ROUTEEN_TXPEN | GPIO_EUSART_ROUTEEN_RXPEN |
-                                            GPIO_EUSART_ROUTEEN_SCLKPEN | GPIO_EUSART_ROUTEEN_CSPEN;
-  } else {
-    GPIO->EUSARTROUTE[spiPortNum].ROUTEEN =
-      GPIO_EUSART_ROUTEEN_TXPEN | GPIO_EUSART_ROUTEEN_RXPEN | GPIO_EUSART_ROUTEEN_SCLKPEN;
-  }
+  // Set up the pins and routes before enabling the EUSART, and connect it last.
+  // Enabling first can bring the link up shifted by one bit.
+  mcu_spi_gpio_init(state, true);
 
   GPIO->EUSARTROUTE[spiPortNum].TXROUTE =
     ((uint32_t)config->mosi.port << _GPIO_EUSART_TXROUTE_PORT_SHIFT) |
@@ -206,7 +199,16 @@ static mcu_err_t mcu_spi_init_eusart(mcu_spi_state_t* state, mcu_spi_config_t* c
       ((uint32_t)config->cs.pin << _GPIO_EUSART_CSROUTE_PIN_SHIFT);
   }
 
-  mcu_spi_gpio_init(state, true);
+  EUSART_SpiInit(config->port, &eusartSpiInit);
+
+  // SPI 4 wire mode
+  if (config->auto_cs) {
+    GPIO->EUSARTROUTE[spiPortNum].ROUTEEN = GPIO_EUSART_ROUTEEN_TXPEN | GPIO_EUSART_ROUTEEN_RXPEN |
+                                            GPIO_EUSART_ROUTEEN_SCLKPEN | GPIO_EUSART_ROUTEEN_CSPEN;
+  } else {
+    GPIO->EUSARTROUTE[spiPortNum].ROUTEEN =
+      GPIO_EUSART_ROUTEEN_TXPEN | GPIO_EUSART_ROUTEEN_RXPEN | GPIO_EUSART_ROUTEEN_SCLKPEN;
+  }
 
   mcu_err_t err = mcu_dma_init(MCU_DMA_IRQ_PRIORITY);
   if ((err != MCU_ERROR_OK) && (err != MCU_ERROR_ALREADY_INITIALISED)) {

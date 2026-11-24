@@ -2,16 +2,16 @@
     "module-identifier": "androidx.compose.runtime:runtime-saveable-iossimulatorarm64",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-saveable-iosSimulatorArm64Main-1.10.0.klib": "d66f1950ff76b050815ab76744a155287ded5cc7adf8732fbf9deebf4d6a93a6"
+                        "runtime-saveable-iosSimulatorArm64Main-1.11.2.klib": "bbbd4272fd2386ee3ce3be40da80eda9048e428a2c30d39c23ad75f58d1254de"
                     }
                 },
                 {
                     "artifacts": {
-                        "runtime-saveable-iossimulatorarm64-1.10.0-metadata.jar": "8d317e469b229e65d91a4b0177dde57a674c4468b2641f30b899fffd9456da2d"
+                        "runtime-saveable-iossimulatorarm64-1.11.2-metadata.jar": "8d317e469b229e65d91a4b0177dde57a674c4468b2641f30b899fffd9456da2d"
                     }
                 }
             ],

@@ -200,7 +200,6 @@ class AppTester(
      * If there is existing data in the directory, it will be used by the new app.
      * @param executeWorkers if true, all [AppWorker]s will be executed.
      */
-    @Suppress("NAME_SHADOWING")
     private suspend fun TestScope.launchApp(
       existingAppDir: String? = null,
       bdkBlockchainFactory: BdkBlockchainFactory? = null,
@@ -223,11 +222,11 @@ class AppTester(
        * Should only be used when first setting up the keybox. Once the keybox is set up,
        * callers should use the environment from the keybox's config.
        */
-      val f8eEnvironment =
+      val resolvedF8eEnvironment =
         f8eEnvironment ?: System.getenv(F8E_ENV_ENV_VAR_NAME)?.let {
           F8eEnvironment.parseString(it)
         } ?: Local
-      val bitcoinNetworkType =
+      val resolvedBitcoinNetworkType =
         bitcoinNetworkType ?: System.getenv(BITCOIN_NETWORK_ENV_VAR_NAME)?.let {
           BitcoinNetworkType.valueOf(it.uppercase())
         } ?: REGTEST
@@ -253,13 +252,13 @@ class AppTester(
       if (w3HardwareSeed != null) {
         appComponent.w3FakeHardwareKeyStore.setSeed(w3HardwareSeed)
       }
-      val blockchainControl = createBlockchainControl(bitcoinNetworkType)
+      val blockchainControl = createBlockchainControl(resolvedBitcoinNetworkType)
       val activityComponent = appComponent.activityComponent()
 
       appComponent.defaultAccountConfigService.apply {
-        setBitcoinNetworkType(bitcoinNetworkType)
+        setBitcoinNetworkType(resolvedBitcoinNetworkType)
         setIsHardwareFake(true)
-        setF8eEnvironment(f8eEnvironment)
+        setF8eEnvironment(resolvedF8eEnvironment)
         setIsTestAccount(true)
         setUsingSocRecFakes(isUsingSocRecFakes)
         setDelayNotifyDuration(ZERO)
@@ -284,8 +283,8 @@ class AppTester(
         appComponent = appComponent,
         activityComponent = activityComponent,
         blockchainControl = blockchainControl,
-        initialF8eEnvironment = f8eEnvironment,
-        initialBitcoinNetworkType = bitcoinNetworkType,
+        initialF8eEnvironment = resolvedF8eEnvironment,
+        initialBitcoinNetworkType = resolvedBitcoinNetworkType,
         isUsingSocRecFakes = isUsingSocRecFakes,
         appMode = appMode
       )

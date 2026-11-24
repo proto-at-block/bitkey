@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.material:material-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "material-desktop-1.10.0-rc02.jar": "ee4afa33a2411e06cf1bec689667767ffb991ff02269e040a4ef64e76e392119"
+                        "material-desktop-1.11.1.jar": "fcd881213628bf50b1e278925db892f552c23bd63bc7edb99b968790c9e097f8"
                     }
                 }
             ],

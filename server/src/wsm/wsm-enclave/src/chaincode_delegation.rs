@@ -879,6 +879,27 @@ mod tests {
         }
 
         #[test]
+        fn test_signing_equal_inputs_twice_gives_identical_signatures() {
+            let setup = TestSetup::new();
+            let (psbt, _, _, _, _) = setup.create_valid_psbt();
+
+            let mut first = psbt.clone();
+            let mut second = psbt.clone();
+            setup.signer.sign_psbt(&mut first, &setup.secp).unwrap();
+            setup.signer.sign_psbt(&mut second, &setup.secp).unwrap();
+
+            let first_witness = first.inputs[0].final_script_witness.clone().unwrap();
+            let second_witness = second.inputs[0].final_script_witness.clone().unwrap();
+            // The finalized witness is [empty, signature, signature, witness script], and
+            // the app signature is the same in both runs, so equal witnesses mean the
+            // custodian signature bytes are equal.
+            assert_eq!(first_witness.len(), 4);
+            assert_ne!(first_witness.nth(1).unwrap(), first_witness.nth(2).unwrap());
+            assert_eq!(first_witness.to_vec(), second_witness.to_vec());
+            assert_eq!(first.serialize(), second.serialize());
+        }
+
+        #[test]
         fn test_explicit_all_sighash_signing() {
             let setup = TestSetup::new();
             let (mut psbt, _, _, _, _) = setup.create_valid_psbt();

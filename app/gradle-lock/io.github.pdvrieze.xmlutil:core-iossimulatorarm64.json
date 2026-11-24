@@ -1,0 +1,23 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:core-iossimulatorarm64",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "core-iosSimulatorArm64Main-0.91.3.klib": "10a6d5b0d159de5121bd785f52bc85e524a97b438754596b722eb391ff22f703"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "core-iossimulatorarm64-0.91.3-metadata.jar": "0426a62ae443b81b658c8094fbd37030a5476c04a573f6c46d2979bab17fbf84"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

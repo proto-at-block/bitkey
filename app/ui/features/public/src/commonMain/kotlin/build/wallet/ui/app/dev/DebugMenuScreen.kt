@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -25,14 +27,20 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import build.wallet.statemachine.core.Icon.CaretDown
 import build.wallet.statemachine.dev.DebugMenuBodyModel
+import build.wallet.ui.app.core.form.FormScreenLargeTitleBlock
 import build.wallet.ui.components.alertdialog.AlertDialog
 import build.wallet.ui.components.forms.TextField
 import build.wallet.ui.components.icon.Icon
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
+import build.wallet.ui.components.layout.AdaptiveLayout
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.layoutWidthClassFor
 import build.wallet.ui.components.list.ListGroup
 import build.wallet.ui.components.sheet.Sheet
 import build.wallet.ui.components.toolbar.Toolbar
+import build.wallet.ui.compose.getScreenSize
 import build.wallet.ui.model.icon.IconSize
 import build.wallet.ui.model.input.TextFieldModel
 import build.wallet.ui.model.list.ListGroupModel
@@ -52,64 +60,125 @@ fun DebugMenuScreen(
   model.alertModel?.let { alertModel ->
     AlertDialog(model = alertModel)
   }
-  Column(
-    modifier = modifier
-      .background(WalletTheme.colors.background)
-      .padding(horizontal = 20.dp)
-      .fillMaxSize()
-      .verticalScroll(state = rememberScrollState()),
-    horizontalAlignment = Alignment.CenterHorizontally
-  ) {
-    Toolbar(
-      model =
-        ToolbarModel(
-          leadingAccessory = BackAccessory(onClick = model.onBack),
-          title = ToolbarTitleModel.Inline(model.title)
-        )
-    )
-
-    Spacer(Modifier.height(16.dp))
-
-    // Search field
-    TextField(
-      modifier = Modifier.fillMaxWidth(),
-      model = TextFieldModel(
-        value = model.filterText,
-        placeholderText = "Search debug options...",
-        onValueChange = { newValue, _ -> model.onFilterChange(newValue) },
-        keyboardType = TextFieldModel.KeyboardType.Default,
-        focusByDefault = false,
-        testTag = "debug-menu-search-field-input"
-      )
-    )
-
-    Spacer(Modifier.height(16.dp))
-
-    Column {
-      model.groups.forEach { group ->
-        val header = group.header
-        val isFiltering = model.filterText.isNotBlank()
-
-        if (header != null && !isFiltering) {
-          // Collapsible group with header
-          val isCollapsed = model.collapsedGroupHeaders.contains(header)
-          CollapsibleListGroup(
-            group = group,
-            isCollapsed = isCollapsed,
-            onToggleCollapse = { model.onToggleGroupCollapse(header) }
+  if (layoutWidthClassFor(getScreenSize().width) == LayoutWidthClass.Expanded) {
+    DebugMenuTwoPane(modifier = modifier, model = model)
+  } else {
+    Column(
+      modifier = modifier
+        .background(WalletTheme.colors.background)
+        .padding(horizontal = 20.dp)
+        .fillMaxSize()
+        .verticalScroll(state = rememberScrollState()),
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+      Toolbar(
+        model =
+          ToolbarModel(
+            leadingAccessory = BackAccessory(onClick = model.onBack),
+            title = ToolbarTitleModel.Inline(model.title)
           )
-        } else {
-          // Non-collapsible group (no header or filtering active)
-          ListGroup(model = group)
-        }
-        Spacer(Modifier.height(24.dp))
-      }
+      )
+
+      Spacer(Modifier.height(16.dp))
+
+      DebugMenuSearchField(model)
+
+      Spacer(Modifier.height(16.dp))
+
+      DebugMenuGroups(model)
     }
   }
   if (model.bottomSheetModel != null) {
     Sheet(
       model = model.bottomSheetModel
     )
+  }
+}
+
+/**
+ * Expanded-window debug menu, like Settings: the title and search field at the top of the left
+ * pane, and the options scrolling in the right pane.
+ */
+@Composable
+private fun DebugMenuTwoPane(
+  model: DebugMenuBodyModel,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier
+      .background(WalletTheme.colors.background)
+      .fillMaxSize()
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = AdaptiveLayout.TwoPaneMaxWidth)
+        .padding(horizontal = AdaptiveLayout.OuterPadding)
+    ) {
+      Toolbar(model = ToolbarModel(leadingAccessory = BackAccessory(onClick = model.onBack)))
+    }
+    TwoPaneRow(
+      modifier = Modifier.weight(1f),
+      start = {
+        Column {
+          FormScreenLargeTitleBlock(eyebrow = null, title = model.title)
+          Spacer(Modifier.height(24.dp))
+          DebugMenuSearchField(model)
+        }
+      }
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          // Lines the first group header up with the top of the title.
+          .padding(top = 16.dp)
+          // Inside the scroll, so the list runs to the bottom edge and rests this far above it.
+          .padding(bottom = AdaptiveLayout.FooterBottomPadding)
+      ) {
+        DebugMenuGroups(model)
+      }
+    }
+  }
+}
+
+@Composable
+private fun DebugMenuSearchField(model: DebugMenuBodyModel) {
+  TextField(
+    modifier = Modifier.fillMaxWidth(),
+    model = TextFieldModel(
+      value = model.filterText,
+      placeholderText = "Search debug options...",
+      onValueChange = { newValue, _ -> model.onFilterChange(newValue) },
+      keyboardType = TextFieldModel.KeyboardType.Default,
+      focusByDefault = false,
+      testTag = "debug-menu-search-field-input"
+    )
+  )
+}
+
+@Composable
+private fun DebugMenuGroups(model: DebugMenuBodyModel) {
+  Column {
+    model.groups.forEach { group ->
+      val header = group.header
+      val isFiltering = model.filterText.isNotBlank()
+
+      if (header != null && !isFiltering) {
+        // Collapsible group with header
+        val isCollapsed = model.collapsedGroupHeaders.contains(header)
+        CollapsibleListGroup(
+          group = group,
+          isCollapsed = isCollapsed,
+          onToggleCollapse = { model.onToggleGroupCollapse(header) }
+        )
+      } else {
+        // Non-collapsible group (no header or filtering active)
+        ListGroup(model = group)
+      }
+      Spacer(Modifier.height(24.dp))
+    }
   }
 }
 

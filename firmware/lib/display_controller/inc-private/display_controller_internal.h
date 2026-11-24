@@ -83,6 +83,8 @@ typedef struct display_controller_t {
       fwpb_display_params_privileged_action params;  // Privileged action parameters
       uint32_t handoff_delay_timer;  // Delay before showing confirm scan (0 = inactive)
       uint32_t handoff_timer;        // Confirm scan countdown in ticks (0 = inactive)
+      bool progress_needs_send;
+      uint32_t progress_updated_at;  // Milliseconds; commitment progress throttle only
     } privileged_action;
 
     struct {
@@ -234,7 +236,7 @@ static inline flow_action_result_t flow_result_navigate(flow_id_t target,
   })
 
 // Internal helper functions
-void display_controller_show_screen(display_controller_t* ctrl, pb_size_t params_tag,
+bool display_controller_show_screen(display_controller_t* ctrl, pb_size_t params_tag,
                                     fwpb_display_transition transition, uint32_t duration_ms);
 bool display_controller_menu_show_lock_device(void);
 bool display_controller_menu_show_fingerprints(void);
@@ -265,7 +267,7 @@ static inline bool display_controller_tick_handoff_to_scan(display_controller_t*
 }
 
 // Wrapper for flows to update their own screen (enforces ownership)
-void flow_update_current_screen(display_controller_t* controller,
+bool flow_update_current_screen(display_controller_t* controller,
                                 fwpb_display_transition transition, uint32_t duration_ms);
 
 // Flow handler interface
@@ -389,6 +391,8 @@ flow_action_result_t display_controller_locked_on_action(
 void display_controller_privileged_action_on_enter(display_controller_t* controller,
                                                    const void* entry_data);
 void display_controller_privileged_action_on_exit(display_controller_t* controller);
+flow_action_result_t display_controller_privileged_action_on_bound_approval(
+  display_controller_t* controller, const uint8_t* token, size_t token_size);
 flow_action_result_t display_controller_privileged_action_on_tick(display_controller_t* controller);
 flow_action_result_t display_controller_privileged_action_on_event(display_controller_t* controller,
                                                                    ui_event_type_t event,

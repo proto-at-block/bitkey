@@ -1,5 +1,9 @@
 package build.wallet.statemachine.data.sweep
 
+import bitkey.privilegedactions.AuthorizationStrategy
+import bitkey.privilegedactions.AuthorizationStrategyType
+import bitkey.privilegedactions.PrivilegedActionInstance
+import bitkey.privilegedactions.PrivilegedActionType
 import build.wallet.bdk.bindings.BdkError
 import build.wallet.bdk.bindings.BdkError.Generic
 import build.wallet.bitcoin.transactions.BitcoinWalletServiceFake
@@ -8,6 +12,7 @@ import build.wallet.bitcoin.transactions.PsbtMock
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.SpendingWalletMock
 import build.wallet.bitcoin.wallet.isAppSignedWithKeyset
+import build.wallet.bitkey.factor.PhysicalFactor
 import build.wallet.bitkey.keybox.KeyboxMock
 import build.wallet.bitkey.keybox.SoftwareKeybox
 import build.wallet.bitkey.spending.PrivateSpendingKeysetMock
@@ -15,29 +20,44 @@ import build.wallet.bitkey.spending.SpendingKeyset
 import build.wallet.bitkey.spending.SpendingKeysetMock
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.device.wipe.DeviceWipeEligibilityServiceFake
+import build.wallet.f8e.mobilepay.HardwareVerificationRequiredError
 import build.wallet.f8e.mobilepay.MobilePaySigningF8eClientMock
 import build.wallet.f8e.mobilepay.isServerSignedWithKeyset
+import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.FeatureFlagServiceFake
+import build.wallet.feature.FeatureFlagValue.BooleanFlag
+import build.wallet.feature.flags.SweepPerCoinFeatureFlag
 import build.wallet.keybox.wallet.AppSpendingWalletProvider
 import build.wallet.ktor.result.HttpError.NetworkError
 import build.wallet.ktor.result.NetworkingError
 import build.wallet.recovery.sweep.*
+import build.wallet.recovery.sweep.round.SweepCoinNotMoved
+import build.wallet.recovery.sweep.round.SweepRoundRunnerFake
+import build.wallet.recovery.sweep.round.SweepRunOutcome
 import build.wallet.statemachine.core.test
 import build.wallet.statemachine.core.testWithVirtualTime
 import build.wallet.statemachine.data.recovery.sweep.SweepData.*
 import build.wallet.statemachine.data.recovery.sweep.SweepDataProps
 import build.wallet.statemachine.data.recovery.sweep.SweepDataStateMachineImpl
+import build.wallet.statemachine.data.recovery.sweep.SweepCoinsNotMovedError
+import build.wallet.statemachine.data.recovery.sweep.SweepDestinationChangedError
 import build.wallet.time.MinimumLoadingDuration
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldContainOnly
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeTypeOf
+import build.wallet.bitcoin.metadata.WalletUtxoOutPoint
+import build.wallet.bitcoin.transactions.BitcoinTransactionId
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.time.Duration
 
@@ -67,6 +87,9 @@ class SweepDataStateMachineImplTests : FunSpec({
   }
   val bitcoinWalletService = BitcoinWalletServiceFake()
   val deviceWipeEligibilityService = DeviceWipeEligibilityServiceFake()
+  val sweepRoundRunner = SweepRoundRunnerFake()
+  val sweepPerCoinFlag = SweepPerCoinFeatureFlag(FeatureFlagDaoFake())
+  val featureFlagService = FeatureFlagServiceFake()
   val stateMachine =
     SweepDataStateMachineImpl(
       sweepService,
@@ -74,23 +97,34 @@ class SweepDataStateMachineImplTests : FunSpec({
       appSpendingWalletProvider,
       bitcoinWalletService,
       deviceWipeEligibilityService,
-      MinimumLoadingDuration(Duration.ZERO)
+      MinimumLoadingDuration(Duration.ZERO),
+      sweepRoundRunner,
+      sweepPerCoinFlag,
+      featureFlagService
     )
+
+  beforeTest {
+    // Remove the previous test's spending wallet turbines.
+    // We reuse the same keyset mocks for each test. The id of those keysets are used as
+    // turbine names. We need to clear the turbines to avoid turbine name collisions between
+    // tests - turbine names must be unique. This runs in beforeTest because a spec's afterTest
+    // runs before the turbine extension's, which would drop the turbines before their unconsumed
+    // events are checked.
+    spendingWallets.values.forEach { wallet ->
+      turbines.removeTurbine { name -> name.startsWith(wallet.identifier) }
+    }
+    spendingWallets.clear()
+    featureFlagService.flagsInitialized.value = true
+  }
 
   afterTest {
     sweepService.reset()
     serverSigner.reset()
     bitcoinWalletService.reset()
     deviceWipeEligibilityService.reset()
-
-    // Remove spending wallet turbines.
-    // We reuse the same keyset mocks for each test. The id of those keysets are used as
-    // turbine names. We need to clear the turbines to avoid turbine name collisions between
-    // tests - turbine names must be unique.
-    spendingWallets.values.forEach { wallet ->
-      turbines.removeTurbine { name -> name.startsWith(wallet.identifier) }
-    }
-    spendingWallets.clear()
+    sweepRoundRunner.reset()
+    sweepPerCoinFlag.reset()
+    featureFlagService.reset()
   }
 
   fun props(onAttemptSweep: () -> Unit = {}) =
@@ -101,6 +135,272 @@ class SweepDataStateMachineImplTests : FunSpec({
       sweepContext = SweepContext.InactiveWallet,
       onSuccess = {}
     )
+
+  context("recovery that keeps coins separate") {
+    val recovery = SweepContext.Recovery(PhysicalFactor.Hardware)
+    val appAndServerPsbts = setOf(
+      SweepPsbt(PsbtMock.copyId("coin-1"), SweepSignaturePlan.AppAndServer, SpendingKeysetMock, "bc1qone"),
+      SweepPsbt(PsbtMock.copyId("coin-2"), SweepSignaturePlan.AppAndServer, SpendingKeysetMock, "bc1qtwo")
+    )
+
+    val hardwareVerificationRequired = HardwareVerificationRequiredError(
+      PrivilegedActionInstance(
+        id = "verify-hardware-serial",
+        privilegedActionType = PrivilegedActionType.VERIFY_HARDWARE_SERIAL,
+        authorizationStrategy = AuthorizationStrategy.OutOfBand(
+          authorizationStrategyType = AuthorizationStrategyType.OUT_OF_BAND
+        )
+      )
+    )
+    val completeRun = Ok(SweepRunOutcome.Complete(broadcastTxids = setOf("tx-1"), coinsNotMoved = emptyList()))
+
+    fun recoveryProps(sweepContext: SweepContext = recovery) = props().copy(sweepContext = sweepContext)
+
+    suspend fun expectTodaysSigning(
+      props: SweepDataProps,
+      psbts: Set<SweepPsbt>,
+    ) {
+      stateMachine.test(props) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepCompleteData>()
+      }
+      val wallet = spendingWallets[SpendingKeysetMock.localId].shouldNotBeNull()
+      repeat(psbts.size) {
+        wallet.signPsbtCalls.awaitItem()
+        serverSigner.signWithSpecificKeysetCalls.awaitItem()
+      }
+      bitcoinWalletService.broadcastedPsbts.value.map { it.id }
+        .shouldContainExactlyInAnyOrder(psbts.map { it.psbt.id })
+      sweepRoundRunner.runs.shouldBeEmpty()
+      sweepService.estimateSweepToActiveKeysetCalls.shouldBeEmpty()
+      sweepService.prepareSweepCalls.shouldContainExactly(props.sweepContext)
+    }
+
+    beforeTest {
+      sweepPerCoinFlag.setFlagValue(BooleanFlag(true))
+      sweepService.estimateSweepToActiveKeysetResult = Ok(Sweep(unsignedPsbts = appAndServerPsbts))
+      sweepService.prepareSweepResult = Ok(Sweep(unsignedPsbts = appAndServerPsbts))
+    }
+
+    test("runs in saved rounds instead of signing the reviewed PSBTs, and completes") {
+      var attempted = false
+      sweepService.sweepRequired.value = true
+      sweepRoundRunner.runResult = Ok(
+        SweepRunOutcome.Complete(broadcastTxids = setOf("tx-1", "tx-2"), coinsNotMoved = emptyList())
+      )
+
+      stateMachine.test(props(onAttemptSweep = { attempted = true }).copy(sweepContext = recovery)) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepCompleteData>()
+      }
+
+      attempted.shouldBeTrue()
+      // Review uses an estimate, so preparing the sweep doesn't reveal an address per coin.
+      sweepService.estimateSweepToActiveKeysetCalls.shouldContainExactly(recovery)
+      sweepService.prepareSweepCalls.shouldBeEmpty()
+      sweepRoundRunner.runs.shouldContainExactly(recovery)
+      bitcoinWalletService.broadcastedPsbts.value.shouldBeEmpty()
+      sweepService.sweepRequired.value.shouldBe(false)
+    }
+
+    test("a run that leaves coins not moved doesn't show success, and retry prepares the sweep again") {
+      val notMoved = SweepCoinNotMoved(WalletUtxoOutPoint(BitcoinTransactionId("coin-2"), 0u), "SANCTIONED_ADDRESS")
+      sweepService.sweepRequired.value = true
+      sweepRoundRunner.runResult = Ok(
+        SweepRunOutcome.Complete(
+          broadcastTxids = setOf("tx-1"),
+          coinsNotMoved = listOf(notMoved)
+        )
+      )
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        val failed = awaitItem().shouldBeTypeOf<SweepFailedData>()
+        failed.cause.shouldBeTypeOf<SweepCoinsNotMovedError>().coinsNotMoved.shouldContainExactly(notMoved)
+        failed.retry()
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>()
+      }
+
+      sweepService.sweepRequired.value.shouldBe(true)
+      sweepService.estimateSweepToActiveKeysetCalls.shouldContainExactly(recovery, recovery)
+      sweepService.prepareSweepCalls.shouldBeEmpty()
+    }
+
+    test("an estimate with nothing to move shows no funds found") {
+      sweepService.estimateSweepToActiveKeysetResult = Err(SweepService.SweepError.NoFundsToSweep)
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<NoFundsFoundData>()
+      }
+      sweepService.prepareSweepCalls.shouldBeEmpty()
+    }
+
+    test("with nothing new to move, saved rounds with transactions to finish are run before the sweep is done") {
+      sweepService.sweepRequired.value = true
+      sweepService.estimateSweepToActiveKeysetResult = Err(SweepService.SweepError.NoFundsToSweep)
+      sweepRoundRunner.hasUnfinishedRoundsResult = Ok(true)
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepCompleteNoData>()
+      }
+      sweepRoundRunner.runs.shouldContainExactly(recovery)
+      sweepService.prepareSweepCalls.shouldBeEmpty()
+      sweepService.sweepRequired.value.shouldBe(false)
+    }
+
+    test("saved rounds that still can't finish show the failure, and retry checks them again") {
+      sweepService.sweepRequired.value = true
+      sweepService.estimateSweepToActiveKeysetResult = Err(SweepService.SweepError.NoFundsToSweep)
+      sweepRoundRunner.hasUnfinishedRoundsResult = Ok(true)
+      sweepRoundRunner.runResult = Err(Error("The server didn't sign 1 sweep transactions"))
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepFailedData>().retry()
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepFailedData>()
+      }
+      sweepRoundRunner.runs.shouldContainExactly(recovery, recovery)
+      sweepService.sweepRequired.value.shouldBe(true)
+    }
+
+    test("at launch, the flag is read once flags are initialized, so saved rounds aren't signed today's way") {
+      featureFlagService.flagsInitialized.value = false
+      sweepPerCoinFlag.setFlagValue(BooleanFlag(false))
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        // Initialization finishes while preparation waits, and turns the flag on.
+        sweepPerCoinFlag.setFlagValue(BooleanFlag(true))
+        featureFlagService.flagsInitialized.value = true
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepCompleteData>()
+      }
+      sweepService.prepareSweepCalls.shouldBeEmpty()
+      sweepRoundRunner.runs.shouldContainExactly(recovery)
+      bitcoinWalletService.broadcastedPsbts.value.shouldBeEmpty()
+    }
+
+    test("an estimate that fails shows the generation failure") {
+      sweepService.estimateSweepToActiveKeysetResult =
+        Err(SweepService.SweepError.SweepGenerationFailed(Error("couldn't plan")))
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<GeneratePsbtsFailedData>()
+      }
+      sweepService.prepareSweepCalls.shouldBeEmpty()
+    }
+
+    test("another device's recovery changing the active keyset fails the sweep") {
+      sweepRoundRunner.runResult = Ok(SweepRunOutcome.DestinationChanged)
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepFailedData>().cause.shouldBeTypeOf<SweepDestinationChangedError>()
+      }
+    }
+
+    test("a failed run shows the failure, and retry prepares the sweep again") {
+      sweepRoundRunner.runResult = Err(Error("server didn't process every transaction"))
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepFailedData>().retry()
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>()
+      }
+    }
+
+    test("after hardware verification during a run, the sweep is prepared again, so the estimate is never signed") {
+      sweepRoundRunner.runResult = Err(hardwareVerificationRequired)
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        val verification = awaitItem().shouldBeTypeOf<HardwareVerificationRequiredData>()
+        verification.privilegedActionInstance.shouldBe(hardwareVerificationRequired.privilegedActionInstance)
+        sweepRoundRunner.runResult = completeRun
+        verification.dismiss()
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepCompleteData>()
+      }
+      sweepRoundRunner.runs.shouldContainExactly(recovery, recovery)
+      sweepService.estimateSweepToActiveKeysetCalls.shouldContainExactly(recovery, recovery)
+      sweepService.prepareSweepCalls.shouldBeEmpty()
+      bitcoinWalletService.broadcastedPsbts.value.shouldBeEmpty()
+    }
+
+    test("finishing saved rounds shows hardware verification, and after it the rounds are checked again") {
+      sweepService.sweepRequired.value = true
+      sweepService.estimateSweepToActiveKeysetResult = Err(SweepService.SweepError.NoFundsToSweep)
+      sweepRoundRunner.hasUnfinishedRoundsResult = Ok(true)
+      sweepRoundRunner.runResult = Err(hardwareVerificationRequired)
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        val verification = awaitItem().shouldBeTypeOf<HardwareVerificationRequiredData>()
+        verification.privilegedActionInstance.shouldBe(hardwareVerificationRequired.privilegedActionInstance)
+        sweepRoundRunner.runResult = completeRun
+        verification.dismiss()
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
+        awaitItem().shouldBeTypeOf<SweepCompleteNoData>()
+      }
+      sweepRoundRunner.runs.shouldContainExactly(recovery, recovery)
+      sweepService.sweepRequired.value.shouldBe(false)
+    }
+
+    test("with the flag off, a recovery signs each reviewed PSBT as it does today") {
+      sweepPerCoinFlag.setFlagValue(BooleanFlag(false))
+
+      expectTodaysSigning(recoveryProps(), appAndServerPsbts)
+    }
+
+    test("a sweep that isn't a recovery signs each reviewed PSBT as it does today") {
+      expectTodaysSigning(recoveryProps(SweepContext.InactiveWallet), appAndServerPsbts)
+    }
+
+    test("a recovery with a PSBT the hardware signs is prepared and signed as it is today") {
+      val hardwarePsbt = PsbtMock.copyId("needs-hw")
+      val withHardware = Sweep(
+        unsignedPsbts = appAndServerPsbts +
+          SweepPsbt(hardwarePsbt, SweepSignaturePlan.HardwareAndServer, PrivateSpendingKeysetMock, "bc1qhw")
+      )
+      sweepService.estimateSweepToActiveKeysetResult = Ok(withHardware)
+      sweepService.prepareSweepResult = Ok(withHardware)
+
+      stateMachine.test(recoveryProps()) {
+        awaitItem().shouldBeTypeOf<GeneratingPsbtsData>()
+        awaitItem().shouldBeTypeOf<PsbtsGeneratedData>().startSweep()
+        awaitItem().shouldBeTypeOf<AwaitingHardwareSignedSweepsData>()
+      }
+      // The estimate is only used to decide; what's signed comes from a real preparation.
+      sweepService.prepareSweepCalls.shouldContainExactly(recovery)
+      sweepRoundRunner.runs.shouldBeEmpty()
+    }
+  }
 
   test("failed to generate sweep") {
     sweepService.prepareSweepResult = Err(Error())
@@ -465,6 +765,11 @@ class SweepDataStateMachineImplTests : FunSpec({
       awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
 
       awaitItem().shouldBeTypeOf<SweepCompleteData>()
+
+      spendingWallets[SpendingKeysetMock.localId].shouldNotBeNull()
+        .signPsbtCalls.awaitItem().shouldBeTypeOf<Psbt>().id.shouldBe("w3-sweep-1")
+      spendingWallets[PrivateSpendingKeysetMock.localId].shouldNotBeNull()
+        .signPsbtCalls.awaitItem().shouldBeTypeOf<Psbt>().id.shouldBe("w3-sweep-2")
     }
 
     bitcoinWalletService.broadcastedPsbts.value
@@ -507,6 +812,9 @@ class SweepDataStateMachineImplTests : FunSpec({
 
       awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
       awaitItem().shouldBeTypeOf<SweepCompleteData>()
+
+      spendingWallets[SpendingKeysetMock.localId].shouldNotBeNull()
+        .signPsbtCalls.awaitItem().shouldBeTypeOf<Psbt>().id.shouldBe("prepared-txid")
     }
 
     bitcoinWalletService.broadcastedPsbts.value.single().id.shouldBe("prepared-txid")
@@ -581,14 +889,11 @@ class SweepDataStateMachineImplTests : FunSpec({
       psbtsGenerated.startSweep()
 
       awaitItem().shouldBeTypeOf<SigningAndBroadcastingSweepsData>()
-
-      // Consume remaining calls to avoid test failures
-      // The wallet should be created by now since we're in SigningAndBroadcastingSweepsData state
-      val walletForKeyset = spendingWallets[SpendingKeysetMock.localId]
-      walletForKeyset?.signPsbtCalls?.awaitItem()?.shouldBe(PsbtMock)
-      serverSigner.signWithSpecificKeysetCalls.awaitItem()
-
       awaitItem().shouldBeTypeOf<SweepCompleteData>()
+
+      spendingWallets[SpendingKeysetMock.localId].shouldNotBeNull()
+        .signPsbtCalls.awaitItem().shouldBe(PsbtMock)
+      serverSigner.signWithSpecificKeysetCalls.awaitItem()
       sweepAttemptCounter.shouldBe(1)
     }
   }
@@ -754,7 +1059,10 @@ class SweepDataStateMachineImplTests : FunSpec({
       brokenWalletProvider,
       bitcoinWalletService,
       deviceWipeEligibilityService,
-      MinimumLoadingDuration(Duration.ZERO)
+      MinimumLoadingDuration(Duration.ZERO),
+      sweepRoundRunner,
+      sweepPerCoinFlag,
+      featureFlagService
     )
 
     val migrationProps = SweepDataProps(

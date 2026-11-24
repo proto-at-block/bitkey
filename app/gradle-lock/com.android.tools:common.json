@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools:common",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "common-31.10.1.jar": "32fc109f0fdd6069f6e3e386188a6077422e7433369bc30ed51953881d9f8eb1"
+                        "common-32.5.1.jar": "cf9c29eaa1c390be3f235a08963df479d0f7cb027d4fe9334762c1bd54c19a16"
                     }
                 }
             ],

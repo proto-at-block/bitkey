@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:async-extensions",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "sqldelight-async-extensions-metadata-2.0.2.jar": "8e64b00135c8732ab11157deee9bea102aa55d2873659a3438174f96c0e07e73"
+                        "sqldelight-async-extensions-metadata-2.3.2.jar": "cb2724401eb6332fa4ebbf65c8819efca6ef7a286d16eb32da0bcc9ebabe842d"
                     }
                 }
             ],

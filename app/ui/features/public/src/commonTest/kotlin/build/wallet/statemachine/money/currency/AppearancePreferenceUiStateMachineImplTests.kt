@@ -8,6 +8,9 @@ import build.wallet.analytics.v1.Action.ACTION_APP_BITCOIN_DISPLAY_PREFERENCE_CH
 import build.wallet.analytics.v1.Action.ACTION_APP_FIAT_CURRENCY_PREFERENCE_CHANGE
 import build.wallet.bitcoin.transactions.BitcoinWalletServiceFake
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.flags.HideHomeActionsFeatureFlag
+import build.wallet.feature.setFlagValue
 import build.wallet.inappsecurity.HideBalancePreferenceFake
 import build.wallet.money.currency.FiatCurrenciesServiceFake
 import build.wallet.money.currency.GBP
@@ -17,10 +20,17 @@ import build.wallet.money.display.BitcoinDisplayUnit
 import build.wallet.money.display.FiatCurrencyPreferenceRepositoryFake
 import build.wallet.money.exchange.CurrencyConverterFake
 import build.wallet.money.formatter.MoneyDisplayFormatterFake
+import build.wallet.platform.device.DeviceInfoProviderMock
+import build.wallet.platform.device.DevicePlatform
 import build.wallet.pricechart.BitcoinPriceCardPreferenceFake
 import build.wallet.pricechart.ChartRange
 import build.wallet.pricechart.ChartRangePreferenceFake
+import build.wallet.pricechart.HomeActionVisibilityPreferenceFake
 import build.wallet.statemachine.core.test
+import build.wallet.statemachine.money.currency.MoneyHomeHeroAction.Buy
+import build.wallet.statemachine.money.currency.MoneyHomeHeroAction.Receive
+import build.wallet.statemachine.money.currency.MoneyHomeHeroAction.Sell
+import build.wallet.statemachine.money.currency.MoneyHomeHeroAction.Send
 import build.wallet.statemachine.pricechart.TimeScaleListFormModel
 import build.wallet.statemachine.ui.awaitBody
 import build.wallet.statemachine.ui.awaitUntilBody
@@ -29,7 +39,10 @@ import build.wallet.statemachine.ui.awaitUntilSheet
 import build.wallet.ui.theme.ThemePreferenceServiceFake
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.jetbrains.compose.resources.StringResource
@@ -43,9 +56,13 @@ class AppearancePreferenceUiStateMachineImplTests : FunSpec({
   val moneyDisplayFormatter = MoneyDisplayFormatterFake
   val hideBalancePreference = HideBalancePreferenceFake()
   val bitcoinPriceCardPreference = BitcoinPriceCardPreferenceFake()
+  val homeActionVisibilityPreference = HomeActionVisibilityPreferenceFake()
+  val featureFlagDao = FeatureFlagDaoFake()
+  val hideHomeActionsFeatureFlag = HideHomeActionsFeatureFlag(featureFlagDao)
   val bitcoinWalletService = BitcoinWalletServiceFake()
   val themePreferenceService = ThemePreferenceServiceFake()
   val chartTimeScalePreference = ChartRangePreferenceFake()
+  val deviceInfoProvider = DeviceInfoProviderMock()
   val stringResourceProvider = object : StringResourceProvider {
     @Composable
     override fun getString(resourceId: StringResource): String {
@@ -61,10 +78,13 @@ class AppearancePreferenceUiStateMachineImplTests : FunSpec({
     moneyDisplayFormatter = moneyDisplayFormatter,
     hideBalancePreference = hideBalancePreference,
     bitcoinPriceCardPreference = bitcoinPriceCardPreference,
+    homeActionVisibilityPreference = homeActionVisibilityPreference,
+    hideHomeActionsFeatureFlag = hideHomeActionsFeatureFlag,
     bitcoinWalletService = bitcoinWalletService,
     themePreferenceService = themePreferenceService,
     chartRangePreference = chartTimeScalePreference,
-    stringResourceProvider = stringResourceProvider
+    stringResourceProvider = stringResourceProvider,
+    deviceInfoProvider = deviceInfoProvider
   )
 
   val onBackCalls = turbines.create<Unit>("onBack calls")
@@ -77,7 +97,11 @@ class AppearancePreferenceUiStateMachineImplTests : FunSpec({
     fiatCurrenciesService.reset()
     hideBalancePreference.reset()
     bitcoinPriceCardPreference.clear()
+    homeActionVisibilityPreference.clear()
     bitcoinWalletService.reset()
+    deviceInfoProvider.reset()
+    featureFlagDao.reset()
+    hideHomeActionsFeatureFlag.setFlagValue(true)
   }
 
   test("update fiat currency preference") {
@@ -122,6 +146,79 @@ class AppearancePreferenceUiStateMachineImplTests : FunSpec({
         moneyHomeHero.secondaryAmount.shouldBe("₿0")
         fiatCurrencyPreferenceString.shouldBe("GBP")
         selectedSection.shouldBe(AppearanceSection.CURRENCY)
+      }
+    }
+  }
+
+  test("update home action visibility preferences") {
+    stateMachine.test(props) {
+      // loading theme
+      awaitBody<AppearancePreferenceBodyModel>()
+
+      awaitBody<AppearancePreferenceBodyModel> {
+        isBuyVisible.shouldBe(true)
+        isSellVisible.shouldBe(true)
+        moneyHomeHero.actions.shouldContainExactly(Buy, Sell, Send, Receive)
+        onBuyVisibilityChanged(false)
+        onSellVisibilityChanged(false)
+      }
+
+      awaitUntilBody<AppearancePreferenceBodyModel>(
+        matching = { !it.isBuyVisible && !it.isSellVisible }
+      ) {
+        isBuyVisible.shouldBe(false)
+        isSellVisible.shouldBe(false)
+        moneyHomeHero.actions.shouldContainExactly(Send, Receive)
+      }
+    }
+  }
+
+  test("home preview shows three actions when only Sell is hidden") {
+    homeActionVisibilityPreference.setSellVisible(false)
+
+    stateMachine.test(props) {
+      // loading theme
+      awaitBody<AppearancePreferenceBodyModel>()
+
+      awaitUntilBody<AppearancePreferenceBodyModel>(
+        matching = { !it.isSellVisible }
+      ) {
+        isBuyVisible.shouldBe(true)
+        moneyHomeHero.actions.shouldContainExactly(Buy, Send, Receive)
+      }
+    }
+  }
+
+  test("hides home action toggles and preview actions without money movement actions") {
+    val liteProps = AppearancePreferenceProps(
+      onBack = { onBackCalls += Unit },
+      hasMoneyMovementActions = false
+    )
+    stateMachine.test(liteProps) {
+      // loading theme
+      awaitBody<AppearancePreferenceBodyModel>()
+
+      awaitBody<AppearancePreferenceBodyModel> {
+        showHomeActionToggles.shouldBe(false)
+        moneyHomeHero.actions.shouldBeEmpty()
+      }
+    }
+  }
+
+  test("hides home action toggles and shows Buy and Sell when the flag is off") {
+    hideHomeActionsFeatureFlag.setFlagValue(false)
+    homeActionVisibilityPreference.setBuyVisible(false)
+    homeActionVisibilityPreference.setSellVisible(false)
+
+    stateMachine.test(props) {
+      // loading theme
+      awaitBody<AppearancePreferenceBodyModel>()
+
+      awaitBody<AppearancePreferenceBodyModel> {
+        showHomeActionToggles.shouldBe(false)
+        isBuyVisible.shouldBe(true)
+        isSellVisible.shouldBe(true)
+        moneyHomeHero.actions.shouldContainExactly(Buy, Sell, Send, Receive)
       }
     }
   }
@@ -248,6 +345,42 @@ class AppearancePreferenceUiStateMachineImplTests : FunSpec({
       ) {
         bitcoinDisplayPreferenceString.shouldBe("₿")
         selectedSection.shouldBe(AppearanceSection.CURRENCY)
+      }
+    }
+  }
+
+  test("hero draws a standard iPhone on other devices") {
+    deviceInfoProvider.devicePlatformValue = DevicePlatform.IOS
+    deviceInfoProvider.deviceModelValue = "iPhone18,1"
+
+    stateMachine.test(props) {
+      // loading theme
+      awaitBody<AppearancePreferenceBodyModel>()
+
+      awaitBody<AppearancePreferenceBodyModel> {
+        moneyHomeHero.iPhoneDuo.shouldBeNull()
+      }
+    }
+  }
+
+  test("hero draws an iPhone Duo on the Duo, folded until toggled") {
+    deviceInfoProvider.devicePlatformValue = DevicePlatform.IOS
+    deviceInfoProvider.deviceModelValue = "iPhone19,4"
+
+    stateMachine.test(props) {
+      // loading theme
+      awaitBody<AppearancePreferenceBodyModel>()
+
+      awaitBody<AppearancePreferenceBodyModel> {
+        val duo = moneyHomeHero.iPhoneDuo.shouldNotBeNull()
+        duo.isUnfolded.shouldBeFalse()
+        duo.onToggleFold()
+      }
+
+      awaitUntilBody<AppearancePreferenceBodyModel>(
+        matching = { it.moneyHomeHero.iPhoneDuo?.isUnfolded == true }
+      ) {
+        moneyHomeHero.iPhoneDuo.shouldNotBeNull().isUnfolded.shouldBeTrue()
       }
     }
   }

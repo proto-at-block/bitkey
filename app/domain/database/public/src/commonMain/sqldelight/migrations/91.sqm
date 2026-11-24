@@ -1,0 +1,13 @@
+-- One row per transaction a recovery broadcast, kept after the sweep's rounds are deleted so
+-- Activity can show the recovery as one entry. Never deleted.
+CREATE TABLE recoveryTransactionEntity(
+  txid                TEXT NOT NULL PRIMARY KEY,
+  sourceKeysetId      TEXT NOT NULL,
+  destinationKeysetId TEXT NOT NULL,
+  amountSats          INTEGER NOT NULL,
+  feeSats             INTEGER NOT NULL,
+  broadcastAt         TEXT NOT NULL,
+  reason              TEXT
+);
+
+PRAGMA foreign_key_check;

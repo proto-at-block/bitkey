@@ -3,6 +3,7 @@ package build.wallet.database
 import app.cash.sqldelight.ColumnAdapter
 import app.cash.sqldelight.EnumColumnAdapter
 import app.cash.sqldelight.db.SqlDriver
+import build.wallet.bitcoin.metadata.UtxoLabelId
 import build.wallet.bitcoin.metadata.WalletMetadataAccountId
 import build.wallet.bitcoin.transactions.BitcoinTransactionId
 import build.wallet.analytics.v1.Event
@@ -16,6 +17,7 @@ import build.wallet.di.BitkeyInject
 import build.wallet.money.currency.code.IsoCurrencyTextCode
 import build.wallet.partnerships.PartnerId
 import build.wallet.partnerships.PartnershipTransactionId
+import build.wallet.recovery.sweep.round.SweepId
 import build.wallet.sqldelight.SqlDriverFactory
 import build.wallet.sqldelight.adapter.ByteStringColumnAdapter
 import build.wallet.sqldelight.adapter.InstantAsIso8601ColumnAdapter
@@ -35,6 +37,10 @@ private val walletMetadataAccountIdColumnAdapter =
 
 private val bitcoinTransactionIdColumnAdapter =
   DelegatedColumnAdapter(::BitcoinTransactionId, BitcoinTransactionId::value)
+
+private val utxoLabelIdColumnAdapter = DelegatedColumnAdapter(::UtxoLabelId, UtxoLabelId::value)
+
+private val sweepIdColumnAdapter = DelegatedColumnAdapter(::SweepId, SweepId::value)
 
 @BitkeyInject(AppScope::class)
 class BitkeyDatabaseProviderImpl(
@@ -130,6 +136,48 @@ class BitkeyDatabaseProviderImpl(
           transactionIdAdapter = bitcoinTransactionIdColumnAdapter,
           deletedAtAdapter = InstantAsIso8601ColumnAdapter
         ),
+      walletMetadataUtxoLabelEntityAdapter = WalletMetadataUtxoLabelEntity.Adapter(
+        accountIdAdapter = walletMetadataAccountIdColumnAdapter,
+        labelIdAdapter = utxoLabelIdColumnAdapter,
+        createdAtAdapter = InstantAsIso8601ColumnAdapter,
+        updatedAtAdapter = InstantAsIso8601ColumnAdapter
+      ),
+      walletMetadataUtxoLabelTombstoneEntityAdapter =
+        WalletMetadataUtxoLabelTombstoneEntity.Adapter(
+          accountIdAdapter = walletMetadataAccountIdColumnAdapter,
+          labelIdAdapter = utxoLabelIdColumnAdapter,
+          deletedAtAdapter = InstantAsIso8601ColumnAdapter
+        ),
+      walletMetadataUtxoLabelAssignmentEntityAdapter =
+        WalletMetadataUtxoLabelAssignmentEntity.Adapter(
+          accountIdAdapter = walletMetadataAccountIdColumnAdapter,
+          txidAdapter = bitcoinTransactionIdColumnAdapter,
+          labelIdAdapter = utxoLabelIdColumnAdapter,
+          updatedAtAdapter = InstantAsIso8601ColumnAdapter
+        ),
+      walletMetadataUtxoFreezeStateEntityAdapter = WalletMetadataUtxoFreezeStateEntity.Adapter(
+        accountIdAdapter = walletMetadataAccountIdColumnAdapter,
+        txidAdapter = bitcoinTransactionIdColumnAdapter,
+        updatedAtAdapter = InstantAsIso8601ColumnAdapter
+      ),
+      sweepRoundEntityAdapter = SweepRoundEntity.Adapter(
+        sweepIdAdapter = sweepIdColumnAdapter,
+        w3PayloadAdapter = ByteStringColumnAdapter,
+        createdAtAdapter = InstantAsIso8601ColumnAdapter
+      ),
+      sweepRoundTransactionEntityAdapter = SweepRoundTransactionEntity.Adapter(
+        sweepIdAdapter = sweepIdColumnAdapter,
+        inputTxidAdapter = bitcoinTransactionIdColumnAdapter,
+        txidAdapter = bitcoinTransactionIdColumnAdapter,
+        hardwarePubkeyAdapter = ByteStringColumnAdapter,
+        hardwareSignatureAdapter = ByteStringColumnAdapter,
+        broadcastAtAdapter = InstantAsIso8601ColumnAdapter,
+        supersededAtAdapter = InstantAsIso8601ColumnAdapter
+      ),
+      recoveryTransactionEntityAdapter = RecoveryTransactionEntity.Adapter(
+        txidAdapter = bitcoinTransactionIdColumnAdapter,
+        broadcastAtAdapter = InstantAsIso8601ColumnAdapter
+      ),
       eventEntityAdapter =
         EventEntity.Adapter(
           eventAdapter = WireColumnAdapter(Event.ADAPTER),

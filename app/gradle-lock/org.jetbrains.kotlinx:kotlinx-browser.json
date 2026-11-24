@@ -1,0 +1,18 @@
+{
+    "module-identifier": "org.jetbrains.kotlinx:kotlinx-browser",
+    "components": [
+        {
+            "version": "0.5.0",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlinx-browser-metadata-0.5.0.jar": "a59afe6bcb25b30914b0a2d0ae9ed9ba7adcfaf9911b7324a5a5bd98150af102"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

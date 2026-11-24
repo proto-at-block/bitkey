@@ -447,7 +447,7 @@ void * uniffi_bdk_fn_clone_electrumclient(void * ptr, UniffiRustCallStatus *_Non
 );
 void uniffi_bdk_fn_free_electrumclient(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
-void * uniffi_bdk_fn_constructor_electrumclient_new(RustBuffer url, RustBuffer socks5, UniffiRustCallStatus *_Nonnull out_status
+void * uniffi_bdk_fn_constructor_electrumclient_new(RustBuffer url, RustBuffer socks5, RustBuffer timeoutSecs, RustBuffer retry, int8_t validateDomain, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_bdk_fn_method_electrumclient_block_hash(void * ptr, int64_t height, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -468,30 +468,6 @@ void * uniffi_bdk_fn_method_electrumclient_sync(void * ptr, void * request, int6
 void * uniffi_bdk_fn_method_electrumclient_transaction_broadcast(void * ptr, void * tx, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_bdk_fn_method_electrumclient_transaction_get(void * ptr, void * txid, UniffiRustCallStatus *_Nonnull out_status
-);
-void * uniffi_bdk_fn_clone_esploraclient(void * ptr, UniffiRustCallStatus *_Nonnull out_status
-);
-void uniffi_bdk_fn_free_esploraclient(void * ptr, UniffiRustCallStatus *_Nonnull out_status
-);
-void * uniffi_bdk_fn_constructor_esploraclient_new(RustBuffer url, RustBuffer proxy, UniffiRustCallStatus *_Nonnull out_status
-);
-void uniffi_bdk_fn_method_esploraclient_broadcast(void * ptr, void * transaction, UniffiRustCallStatus *_Nonnull out_status
-);
-void * uniffi_bdk_fn_method_esploraclient_full_scan(void * ptr, void * request, int64_t stopGap, int64_t parallelRequests, UniffiRustCallStatus *_Nonnull out_status
-);
-void * uniffi_bdk_fn_method_esploraclient_get_block_hash(void * ptr, int32_t blockHeight, UniffiRustCallStatus *_Nonnull out_status
-);
-RustBuffer uniffi_bdk_fn_method_esploraclient_get_fee_estimates(void * ptr, UniffiRustCallStatus *_Nonnull out_status
-);
-int32_t uniffi_bdk_fn_method_esploraclient_get_height(void * ptr, UniffiRustCallStatus *_Nonnull out_status
-);
-RustBuffer uniffi_bdk_fn_method_esploraclient_get_tx(void * ptr, void * txid, UniffiRustCallStatus *_Nonnull out_status
-);
-RustBuffer uniffi_bdk_fn_method_esploraclient_get_tx_info(void * ptr, void * txid, UniffiRustCallStatus *_Nonnull out_status
-);
-RustBuffer uniffi_bdk_fn_method_esploraclient_get_tx_status(void * ptr, void * txid, UniffiRustCallStatus *_Nonnull out_status
-);
-void * uniffi_bdk_fn_method_esploraclient_sync(void * ptr, void * request, int64_t parallelRequests, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_bdk_fn_clone_feerate(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -583,6 +559,8 @@ void * uniffi_bdk_fn_constructor_persister_new_in_memory(UniffiRustCallStatus *_
     
 );
 void * uniffi_bdk_fn_constructor_persister_new_sqlite(RustBuffer path, UniffiRustCallStatus *_Nonnull out_status
+);
+void uniffi_bdk_fn_method_persister_reset_bdk_tables(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_bdk_fn_clone_policy(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -876,6 +854,8 @@ RustBuffer uniffi_bdk_fn_method_wallet_staged(void * ptr, UniffiRustCallStatus *
 void * uniffi_bdk_fn_method_wallet_start_full_scan(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
 void * uniffi_bdk_fn_method_wallet_start_sync_with_revealed_spks(void * ptr, UniffiRustCallStatus *_Nonnull out_status
+);
+void * uniffi_bdk_fn_method_wallet_start_sync_with_revealed_spks_and_lookahead(void * ptr, int32_t lookahead, UniffiRustCallStatus *_Nonnull out_status
 );
 RustBuffer uniffi_bdk_fn_method_wallet_take_staged(void * ptr, UniffiRustCallStatus *_Nonnull out_status
 );
@@ -1213,33 +1193,6 @@ int16_t uniffi_bdk_checksum_method_electrumclient_transaction_broadcast(void
 int16_t uniffi_bdk_checksum_method_electrumclient_transaction_get(void
     
 );
-int16_t uniffi_bdk_checksum_method_esploraclient_broadcast(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_full_scan(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_get_block_hash(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_get_fee_estimates(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_get_height(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_get_tx(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_get_tx_info(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_get_tx_status(void
-    
-);
-int16_t uniffi_bdk_checksum_method_esploraclient_sync(void
-    
-);
 int16_t uniffi_bdk_checksum_method_feerate_to_sat_per_kwu(void
     
 );
@@ -1265,6 +1218,9 @@ int16_t uniffi_bdk_checksum_method_persistence_initialize(void
     
 );
 int16_t uniffi_bdk_checksum_method_persistence_persist(void
+    
+);
+int16_t uniffi_bdk_checksum_method_persister_reset_bdk_tables(void
     
 );
 int16_t uniffi_bdk_checksum_method_policy_as_string(void
@@ -1549,6 +1505,9 @@ int16_t uniffi_bdk_checksum_method_wallet_start_full_scan(void
 int16_t uniffi_bdk_checksum_method_wallet_start_sync_with_revealed_spks(void
     
 );
+int16_t uniffi_bdk_checksum_method_wallet_start_sync_with_revealed_spks_and_lookahead(void
+    
+);
 int16_t uniffi_bdk_checksum_method_wallet_take_staged(void
     
 );
@@ -1658,9 +1617,6 @@ int16_t uniffi_bdk_checksum_constructor_descriptorsecretkey_new(void
     
 );
 int16_t uniffi_bdk_checksum_constructor_electrumclient_new(void
-    
-);
-int16_t uniffi_bdk_checksum_constructor_esploraclient_new(void
     
 );
 int16_t uniffi_bdk_checksum_constructor_feerate_from_sat_per_kwu(void

@@ -101,6 +101,13 @@ pub enum ErrorCode {
     MaxProtectedCustomersReached,
     // Money Movement,
     NoSpendingLimitExists,
+    ChangeCommitmentRequired,
+    ChangeProofInvalid,
+    ChangeIndexLimitExceeded,
+    // Broadcasting: an input of the transaction is already spent (or missing) on-chain.
+    TransactionInputAlreadySpent,
+    // Broadcasting: another transaction spending the same input is in the mempool.
+    TransactionConflict,
     // Hardware verification
     HardwareAttestationRequired,
     HardwareAttestationInvalid,
@@ -142,7 +149,12 @@ impl From<ErrorCode> for ErrorCategory {
             | ErrorCode::RecoveryAlreadyExists
             | ErrorCode::NoRecoveryExists
             | ErrorCode::Conflict
+            | ErrorCode::ChangeCommitmentRequired
+            | ErrorCode::ChangeProofInvalid
+            | ErrorCode::ChangeIndexLimitExceeded
             | ErrorCode::NoSpendingLimitExists
+            | ErrorCode::TransactionInputAlreadySpent
+            | ErrorCode::TransactionConflict
             | ErrorCode::AppAuthPubkeyInUse
             | ErrorCode::HwAuthPubkeyInUse
             | ErrorCode::RecoveryAuthPubkeyInUse
@@ -188,6 +200,9 @@ impl From<ErrorCode> for StatusCode {
             | ErrorCode::AppUpgradeRequired
             | ErrorCode::HardwareAttestationRequired
             | ErrorCode::HardwareAttestationInvalid
+            | ErrorCode::ChangeCommitmentRequired
+            | ErrorCode::ChangeProofInvalid
+            | ErrorCode::ChangeIndexLimitExceeded
             | ErrorCode::InvitationRoleMismatch => StatusCode::BAD_REQUEST,
             ErrorCode::HardwareSerialMismatch => StatusCode::UNPROCESSABLE_ENTITY,
             ErrorCode::OutOfBandVerificationSessionEnded => StatusCode::GONE,
@@ -200,7 +215,9 @@ impl From<ErrorCode> for StatusCode {
             | ErrorCode::MaxTrustedContactsReached
             | ErrorCode::MaxProtectedCustomersReached
             | ErrorCode::AccountEnrolledRequiresV2
-            | ErrorCode::OutOfBandResendLimitExceeded => StatusCode::CONFLICT,
+            | ErrorCode::OutOfBandResendLimitExceeded
+            | ErrorCode::TransactionInputAlreadySpent
+            | ErrorCode::TransactionConflict => StatusCode::CONFLICT,
             ErrorCode::OutOfBandResendThrottled => StatusCode::TOO_MANY_REQUESTS,
             ErrorCode::NoSpendingLimitExists => StatusCode::METHOD_NOT_ALLOWED,
             ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
@@ -325,5 +342,29 @@ impl From<RouteError> for ApiError {
                 ApiError::GenericConflict(msg.to_string())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broadcast_conflict_codes_are_409_and_distinct_from_generic_conflict() {
+        for code in [
+            ErrorCode::TransactionInputAlreadySpent,
+            ErrorCode::TransactionConflict,
+        ] {
+            assert_eq!(StatusCode::from(code.clone()), StatusCode::CONFLICT);
+            assert!(matches!(
+                ErrorCategory::from(code.clone()),
+                ErrorCategory::InvalidRequestError
+            ));
+            assert_ne!(code, ErrorCode::Conflict);
+        }
+        assert_ne!(
+            ErrorCode::TransactionInputAlreadySpent,
+            ErrorCode::TransactionConflict
+        );
     }
 }

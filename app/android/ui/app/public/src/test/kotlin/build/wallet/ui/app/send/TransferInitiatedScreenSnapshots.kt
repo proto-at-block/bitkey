@@ -1,7 +1,9 @@
 package build.wallet.ui.app.send
 
 import androidx.compose.runtime.Composable
+import app.cash.paparazzi.DeviceConfig
 import build.wallet.bitcoin.address.BitcoinAddress
+import build.wallet.kotest.paparazzi.IPHONE_DUO_UNFOLDED
 import build.wallet.kotest.paparazzi.paparazziExtension
 import build.wallet.statemachine.send.TransactionDetailModelType
 import build.wallet.statemachine.send.TransactionDetailsModel
@@ -21,6 +23,12 @@ class TransferInitiatedScreenSnapshots : FunSpec({
   test("transfer initiated screen - speed up") {
     paparazzi.snapshot {
       TransferInitiatedScreen(speedUp = true)
+    }
+  }
+
+  test("transfer initiated screen - unfolded") {
+    paparazzi.snapshot(deviceConfig = DeviceConfig.IPHONE_DUO_UNFOLDED) {
+      TransferInitiatedScreen(speedUp = false)
     }
   }
 })

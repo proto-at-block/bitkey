@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-sam-with-receiver",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-sam-with-receiver-2.2.20-gradle813.jar": "619e9be0d08af7e5b44d1224250d235e22ef8a688acc848f3b8902fa6640430b"
+                        "kotlin-sam-with-receiver-2.3.21-gradle813.jar": "0b7520258813a0c155c25b05eeb9a324431988ca269fd3853da90d48c24cac59"
                     }
                 }
             ],

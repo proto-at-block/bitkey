@@ -2,16 +2,16 @@
     "module-identifier": "androidx.compose.runtime:runtime-retain-iosarm64",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-retain-iosArm64Main-1.10.0.klib": "ddad30a4778d0b24ced3a2b024ba69bdfd65118dbf7a153df1afb4662dfa68f0"
+                        "runtime-retain-iosArm64Main-1.11.2.klib": "def6601b5b5f7e1a0c44d7b05ce35e747b1431e6b1ff3ba9147c6b6ee83461f6"
                     }
                 },
                 {
                     "artifacts": {
-                        "runtime-retain-iosarm64-1.10.0-metadata.jar": "729a46194fb6deda4c1d430581d04008df55e5be25e715129523cb5e19e93cd0"
+                        "runtime-retain-iosarm64-1.11.2-metadata.jar": "729a46194fb6deda4c1d430581d04008df55e5be25e715129523cb5e19e93cd0"
                     }
                 }
             ],

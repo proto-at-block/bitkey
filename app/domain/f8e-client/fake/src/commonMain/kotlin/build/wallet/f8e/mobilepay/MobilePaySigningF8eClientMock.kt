@@ -17,6 +17,9 @@ class MobilePaySigningF8eClientMock(
 
   var signWithSpecificKeysetResult: Result<Psbt, Error>? = null
 
+  /** Runs during each signing, after it's recorded in [signWithSpecificKeysetCalls]. */
+  var onSignWithSpecificKeyset: suspend () -> Unit = {}
+
   override suspend fun signWithSpecificKeyset(
     f8eEnvironment: F8eEnvironment,
     fullAccountId: FullAccountId,
@@ -25,11 +28,37 @@ class MobilePaySigningF8eClientMock(
     grant: TxVerificationApproval?,
   ): Result<Psbt, Error> {
     signWithSpecificKeysetCalls += psbt to grant
+    onSignWithSpecificKeyset()
     return signWithSpecificKeysetResult ?: Ok(psbt.copy(base64 = "${psbt.base64} ${signature(keysetId)}"))
+  }
+
+  val signTransactionsCalls = turbine("sign a page of sweep transactions with f8e calls")
+
+  /** Answers each page. By default each PSBT is signed. */
+  var onSignTransactions: (suspend (List<Psbt>) -> Result<List<SignTransactionsResult>, Error>)? = null
+
+  override suspend fun signTransactions(
+    f8eEnvironment: F8eEnvironment,
+    fullAccountId: FullAccountId,
+    keysetId: String,
+    psbts: List<Psbt>,
+  ): Result<List<SignTransactionsResult>, Error> {
+    signTransactionsCalls += psbts
+    onSignTransactions?.let { return it(psbts) }
+    return Ok(
+      psbts.map { psbt ->
+        SignTransactionsResult.Signed(
+          txid = psbt.id,
+          psbt = psbt.copy(base64 = "${psbt.base64} ${signature(keysetId)}")
+        )
+      }
+    )
   }
 
   fun reset() {
     signWithSpecificKeysetResult = null
+    onSignWithSpecificKeyset = {}
+    onSignTransactions = null
   }
 }
 

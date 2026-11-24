@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-text-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-text-desktop-1.10.0-rc02.jar": "6ee18433659f389621386e759217b3ed5ef0f1e22ea177cad705457dc75aa27b"
+                        "ui-text-desktop-1.11.1.jar": "c1a8ceb1e875c6f1bb2e67eca8778fc04027dd618f31a69f886368cbdd35eeec"
                     }
                 }
             ],

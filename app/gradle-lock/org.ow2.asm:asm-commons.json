@@ -2,11 +2,11 @@
     "module-identifier": "org.ow2.asm:asm-commons",
     "components": [
         {
-            "version": "9.7.1",
+            "version": "9.9",
             "variants": [
                 {
                     "artifacts": {
-                        "asm-commons-9.7.1.jar": "9a579b54d292ad9be171d4313fd4739c635592c2b5ac3a459bbd1049cddec6a0"
+                        "asm-commons-9.9.jar": "db2f6f26150bbe7c126606b4a1151836bcc22a1e05a423b3585698bece995ff8"
                     }
                 }
             ],

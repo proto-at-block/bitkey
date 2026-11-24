@@ -9,4 +9,7 @@ import kotlinx.serialization.Serializable
 enum class MobilePayErrorCode : F8eClientErrorCode {
   /** Indicates the user does not have a Mobile Pay limit set **/
   NO_SPENDING_LIMIT_EXISTS,
+  CHANGE_COMMITMENT_REQUIRED,
+  CHANGE_PROOF_INVALID,
+  CHANGE_INDEX_LIMIT_EXCEEDED,
 }

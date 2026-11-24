@@ -49,6 +49,7 @@ import build.wallet.feature.flags.FingerprintResetMinFirmwareVersionFeatureFlag
 import build.wallet.fwup.FirmwareDataService
 import build.wallet.fwup.semverToInt
 import build.wallet.ktor.result.HttpError
+import build.wallet.logging.logFailure
 import build.wallet.nfc.platform.requireW3
 import build.wallet.nfc.transaction.*
 import build.wallet.platform.random.UuidGenerator
@@ -119,6 +120,7 @@ class RecoveryInProgressDataStateMachineImpl(
   private val firmwareDataService: FirmwareDataService,
   private val authTokensService: AuthTokensService,
   private val lostAppAndCloudRecoveryService: LostAppAndCloudRecoveryService,
+  private val walletMetadataServerBackupService: WalletMetadataServerBackupService,
 ) : RecoveryInProgressDataStateMachine {
   @Composable
   override fun model(props: RecoveryInProgressProps): RecoveryInProgressData {
@@ -1078,6 +1080,18 @@ class RecoveryInProgressDataStateMachineImpl(
                   keysets
                 )
               ).bind()
+
+            if (props.recovery.factorToRecover == Hardware) {
+              // The descriptor backups are now sealed under the new hardware's SSEK. Move the
+              // wallet metadata backup to it too: the old SSEK left with the lost hardware. A
+              // failure here doesn't stop the recovery, since the next launch's sync repairs it.
+              walletMetadataServerBackupService
+                .recordSsekRotation(
+                  accountId = props.recovery.fullAccountId,
+                  sealedSsek = dataState.sealedSsekForEncryption
+                )
+                .logFailure { "Failed to record the wallet metadata SSEK rotation" }
+            }
 
             keysets
           }

@@ -143,6 +143,7 @@ class NfcConfirmableSessionUIStateMachineProps<T>(
     hardwareTypeOverride: HardwareType? = null,
     showDeviceConfirmation: Boolean = false,
     skipFirmwareTelemetry: Boolean = false,
+    tapPromptDeviceName: String? = null,
   ) : this(
     session = session,
     onSuccess = onSuccess,
@@ -163,7 +164,8 @@ class NfcConfirmableSessionUIStateMachineProps<T>(
       showNativeSheetOnIos = showNativeSheetOnIos,
       hardwareTypeOverride = hardwareTypeOverride,
       showDeviceConfirmation = showDeviceConfirmation,
-      skipFirmwareTelemetry = skipFirmwareTelemetry
+      skipFirmwareTelemetry = skipFirmwareTelemetry,
+      tapPromptDeviceName = tapPromptDeviceName
     ),
     confirmationContent = confirmationContent,
     onRequiresConfirmation = onRequiresConfirmation,

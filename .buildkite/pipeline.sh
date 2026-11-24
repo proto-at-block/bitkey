@@ -29,7 +29,7 @@ relevant_files_changed() {
             .buildkite/* | app/* | core/*)
                 return 0
                 ;;
-            .cargo/config.toml | .sqiosbuild.json | allow-spm-packages.yaml)
+            .cargo/config.toml | .xcode-version | allow-spm-packages.yaml)
                 return 0
                 ;;
             .github/workflows/app.yml | \

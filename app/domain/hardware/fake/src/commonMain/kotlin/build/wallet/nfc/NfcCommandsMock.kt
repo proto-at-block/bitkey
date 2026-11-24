@@ -589,7 +589,36 @@ open class NfcCommandsMock(
 
 class W3NfcCommandsMock(
   turbine: ((String) -> Turbine<Any>),
-) : NfcCommandsMock(turbine), W3NfcCommands
+) : NfcCommandsMock(turbine), W3NfcCommands {
+  // Answers like W3 firmware without batch sweep support, as BitkeyW3CommandsFake does.
+  override suspend fun batchSweepGetStatus(session: NfcSession): BatchSweepStatus =
+    BatchSweepStatus.Unsupported
+
+  override suspend fun batchSweepStart(
+    session: NfcSession,
+    sweepContext: SweepSigningContext,
+    numTransactions: UInt,
+    payloadSize: UInt,
+    displayPreference: HwDisplayPreference?,
+  ): Unit = throw NfcException.FeatureNotSupported()
+
+  override suspend fun batchSweepTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    chunkData: ByteString,
+  ): BatchSweepTransferResult = throw NfcException.FeatureNotSupported()
+
+  override suspend fun batchSweepFinalize(
+    session: NfcSession,
+    commitmentHash: ByteString,
+  ): ConfirmationHandles = throw NfcException.FeatureNotSupported()
+
+  override suspend fun batchSweepGetSignatures(
+    session: NfcSession,
+    startIndex: UInt,
+    count: UInt,
+  ): List<BatchSweepSignature> = throw NfcException.FeatureNotSupported()
+}
 
 data class SignActionProofCall(
   val version: UInt,

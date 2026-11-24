@@ -23,9 +23,13 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import build.wallet.partnerships.PartnerInfo
 import build.wallet.statemachine.core.Icon
@@ -36,6 +40,12 @@ import build.wallet.statemachine.qr.QrCodeState
 import build.wallet.statemachine.receive.AddressQrCodeBodyModel
 import build.wallet.statemachine.receive.AddressQrCodeBodyModel.Content.Error
 import build.wallet.statemachine.receive.AddressQrCodeBodyModel.Content.QrCode
+import build.wallet.ui.app.ToolbarButtonsShownInVerticalBar
+import build.wallet.ui.app.VerticalBarItem
+import build.wallet.ui.app.VerticalBarMenu
+import build.wallet.ui.app.VerticalBarModel
+import build.wallet.ui.app.showInVerticalBar
+import build.wallet.ui.app.withToolbarButtons
 import build.wallet.ui.components.button.Button
 import build.wallet.ui.components.button.buttonStyle
 import build.wallet.ui.components.card.CardContainer
@@ -44,10 +54,19 @@ import build.wallet.ui.components.icon.IconImage
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
 import build.wallet.ui.components.label.labelStyle
+import build.wallet.ui.app.core.form.FormScreenLargeTitleBlock
+import build.wallet.ui.components.layout.AdaptiveLayout
 import build.wallet.ui.components.layout.Divider
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneContentWithFooter
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.layoutWidthClassFor
+import build.wallet.ui.compose.getScreenSize
 import build.wallet.ui.components.qr.QrCode
 import build.wallet.ui.components.qr.QrCodeLoader
 import build.wallet.ui.components.toolbar.Toolbar
+import build.wallet.ui.model.toolbar.inlineTitle
+import build.wallet.ui.model.toolbar.ToolbarModel
 import build.wallet.ui.model.button.ButtonModel
 import build.wallet.ui.model.icon.IconImage
 import build.wallet.ui.model.icon.IconModel
@@ -59,7 +78,6 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.delay
 
 private val QrCodeCardMaxWidth = 360.dp
-private val UnfoldedReceiveLayoutMinWidth = 700.dp
 
 @Composable
 fun AddressQrCodeScreen(
@@ -67,102 +85,133 @@ fun AddressQrCodeScreen(
   model: AddressQrCodeBodyModel,
 ) {
   BackHandler(onBack = model.onBack)
+  // Sized from the screen, as Security Hub is, rather than with BoxWithConstraints, which would
+  // subcompose the whole screen.
   Box(
     modifier =
       modifier
         .background(WalletTheme.colors.background)
   ) {
+    val useUnfoldedLayout = layoutWidthClassFor(getScreenSize().width) == LayoutWidthClass.Expanded
+    // Unfolded, the title moves out of the toolbar to the top of the left pane, as on forms.
+    val unfoldedTitle = model.toolbarModel.inlineTitle?.title
+      ?.takeIf { useUnfoldedLayout && model.content is QrCode }
+    // Beside a side status bar, folded or unfolded, share and the partners move into the system's
+    // vertical bar with the toolbar's buttons. Shown from above the folded/unfolded branch, so the
+    // bar keeps one owner while folding and unfolding.
+    val actionsInVerticalBar = (model.content as? QrCode)
+      ?.let { showInVerticalBar(receiveVerticalBarModel(model.toolbarModel, it)) } == true
     Column(modifier = Modifier.fillMaxSize()) {
-      Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-        Toolbar(model = model.toolbarModel)
-      }
-      Box(
-        modifier =
-          Modifier
+      if (useUnfoldedLayout) {
+        Box(
+          modifier = Modifier
             .fillMaxWidth()
-            .weight(1f)
-      ) {
-        val scrollState = rememberScrollState()
-
-        BoxWithConstraints(
-          contentAlignment = Alignment.TopCenter,
-          modifier = Modifier.fillMaxSize()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = AdaptiveLayout.TwoPaneMaxWidth)
+            .padding(horizontal = AdaptiveLayout.OuterPadding)
         ) {
-          val useUnfoldedLayout = maxWidth >= UnfoldedReceiveLayoutMinWidth
+          ReceiveToolbar(
+            model = if (unfoldedTitle != null) model.toolbarModel.copy(title = null) else model.toolbarModel,
+            buttonsInVerticalBar = actionsInVerticalBar
+          )
+        }
+      } else {
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+          ReceiveToolbar(model = model.toolbarModel, buttonsInVerticalBar = actionsInVerticalBar)
+        }
+      }
+      val unfoldedContent = model.content as? QrCode
+      if (useUnfoldedLayout && unfoldedContent != null) {
+        UnfoldedQrCodeContent(
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f),
+          title = unfoldedTitle,
+          content = unfoldedContent,
+          showActions = !actionsInVerticalBar
+        )
+      } else {
+        Box(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .weight(1f)
+        ) {
+          val scrollState = rememberScrollState()
 
-          Column(
-            modifier = Modifier
-              .verticalScroll(scrollState)
-              .fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally
+          Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.fillMaxSize()
           ) {
-            when (val content = model.content) {
-              is QrCode -> {
-                if (useUnfoldedLayout) {
-                  UnfoldedQrCodeContent(
-                    content = content,
-                    qrCodeMaxWidth = QrCodeCardMaxWidth
-                  )
-                } else {
+            Column(
+              modifier = Modifier
+                .verticalScroll(scrollState)
+                .fillMaxSize(),
+              horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+              when (val content = model.content) {
+                is QrCode ->
                   FoldedQrCodeContent(
                     content = content,
                     qrCodeMaxWidth = QrCodeCardMaxWidth
                   )
-                }
-              }
 
-              is Error ->
-                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                  Header(
-                    model =
-                      FormHeaderModel(
-                        headline = content.title,
-                        subline = content.subline,
-                        icon = LargeIconWarningFilled,
-                        alignment = FormHeaderModel.Alignment.CENTER
-                      )
-                  )
-                }
+                is Error ->
+                  Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Header(
+                      model =
+                        FormHeaderModel(
+                          headline = content.title,
+                          subline = content.subline,
+                          icon = LargeIconWarningFilled,
+                          alignment = FormHeaderModel.Alignment.CENTER
+                        )
+                    )
+                  }
+              }
             }
+          }
+
+          // Gradient overlay at top of scroll area — fades in as user scrolls
+          val isScrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
+          if (isScrolled) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .align(Alignment.TopCenter)
+                .graphicsLayer { alpha = (scrollState.value / 40f).coerceIn(0f, 1f) }
+                .background(
+                  brush = Brush.verticalGradient(
+                    colors = listOf(
+                      WalletTheme.colors.background,
+                      WalletTheme.colors.background.copy(alpha = 0.65f),
+                      Color.Transparent
+                    )
+                  )
+                )
+            )
           }
         }
 
-        // Gradient overlay at top of scroll area — fades in as user scrolls
-        val isScrolled by remember(scrollState) { derivedStateOf { scrollState.value > 0 } }
-        if (isScrolled) {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(20.dp)
-              .align(Alignment.TopCenter)
-              .graphicsLayer { alpha = (scrollState.value / 40f).coerceIn(0f, 1f) }
-              .background(
-                brush = Brush.verticalGradient(
-                  colors = listOf(
-                    WalletTheme.colors.background,
-                    WalletTheme.colors.background.copy(alpha = 0.65f),
-                    Color.Transparent
-                  )
-                )
-              )
-          )
+        // Sticky bottom action buttons
+        when (val content = model.content) {
+          is QrCode -> if (actionsInVerticalBar) {
+            // Leaves the scrolling content clear of the bottom edge.
+            Spacer(Modifier.height(16.dp))
+          } else {
+            CircularActionButtons(
+              modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .padding(vertical = 16.dp),
+              partners = content.partners,
+              onPartnerClick = content.onPartnerClick,
+              onShareClick = content.onShareClick,
+              loadingPartnerId = content.loadingPartnerId
+            )
+          }
+          is Error -> Unit
         }
-      }
-
-      // Sticky bottom action buttons
-      when (val content = model.content) {
-        is QrCode -> {
-          CircularActionButtons(
-            modifier = Modifier
-              .padding(horizontal = 20.dp)
-              .padding(vertical = 16.dp),
-            partners = content.partners,
-            onPartnerClick = content.onPartnerClick,
-            onShareClick = content.onShareClick,
-            loadingPartnerId = content.loadingPartnerId
-          )
-        }
-        is Error -> Unit
       }
     }
   }
@@ -227,65 +276,205 @@ private fun FoldedQrCodeContent(
   }
 }
 
+/**
+ * The toolbar, which leaves out its buttons when [buttonsInVerticalBar] says the screen already
+ * put them in the system's vertical bar with its own actions.
+ */
+@Composable
+private fun ReceiveToolbar(
+  model: ToolbarModel,
+  buttonsInVerticalBar: Boolean,
+) {
+  if (buttonsInVerticalBar) {
+    ToolbarButtonsShownInVerticalBar { Toolbar(model = model) }
+  } else {
+    Toolbar(model = model)
+  }
+}
+
+/**
+ * The vertical bar's controls: the toolbar's close and refresh at the top, and share and a menu of
+ * the transfer partners at the bottom. The menu stays one button however many partners there are,
+ * showing a stack of their logos.
+ */
+private fun receiveVerticalBarModel(
+  toolbar: ToolbarModel,
+  content: QrCode,
+): VerticalBarModel =
+  VerticalBarModel(
+    actions = listOf(
+      VerticalBarItem(
+        id = "receive_share",
+        title = "Share",
+        // As on the share button in the content.
+        icon = Icon.FileUpload,
+        onClick = content.onShareClick
+      )
+    ),
+    menu = content.partners.takeIf { it.isNotEmpty() }?.let { partners ->
+      VerticalBarMenu(
+        id = "receive_partners",
+        title = "Transfer from",
+        // Until the logos load, and for partners without one.
+        icon = Icon.Bitcoin,
+        prominent = false,
+        // The menu's button shows up to three of the partners' own logos, the first alphabetically
+        // large and in front.
+        imageUrls = partners.sortedBy { it.name.lowercase() }.mapNotNull { it.logoUrl },
+        items = partners.map { partner ->
+          VerticalBarItem(
+            id = "receive_partner_${partner.partnerId.value}",
+            title = partner.name,
+            icon = Icon.Bitcoin,
+            imageUrl = partner.logoUrl,
+            // The content shows a spinner on the partner that's loading; the menu can't, so it
+            // holds off another pick until the first one opens.
+            enabled = content.loadingPartnerId == null,
+            onClick = { content.onPartnerClick(partner) }
+          )
+        }
+      )
+    }
+  ).withToolbarButtons(toolbar)
+
+/**
+ * Unfolded Receive: the title above a QR code as large as the left pane allows, and on the right,
+ * the address and warning along the bottom, level with the bottom of the QR code, where they're in
+ * reach. The address expands upwards from there. Without a vertical bar, the share and partner
+ * buttons sit above the address when [showActions].
+ */
 @Composable
 private fun UnfoldedQrCodeContent(
+  title: String?,
   content: QrCode,
-  qrCodeMaxWidth: Dp,
+  showActions: Boolean,
+  modifier: Modifier = Modifier,
 ) {
   var isAddressExpanded by remember(content.addressDisplayString) {
     mutableStateOf(false)
   }
   val copied = content.copyButtonIcon == Icon.SmallIconCheckFilled
+  // Space below the QR code in the left pane, in pixels. Set as the left pane measures, which
+  // [TwoPaneRow] does before the right, so the right pane lines its bottom up in the same pass.
+  val belowQrCode = remember { mutableIntStateOf(0) }
 
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 32.dp),
-    horizontalArrangement = Arrangement.spacedBy(32.dp),
-    verticalAlignment = Alignment.Top
-  ) {
-    // Weight a wrapper rather than the card itself: a filling weight gives its child an exact
-    // width, which would override the card's max-width cap.
-    Box(
-      modifier = Modifier.weight(1f),
-      contentAlignment = Alignment.TopCenter
-    ) {
-      QrCodeWithAddressCard(
-        onCopyClick = content.onCopyClick,
-        qrCodeState = content.qrCodeState,
-        maxWidth = qrCodeMaxWidth
+  TwoPaneRow(
+    modifier = modifier,
+    start = {
+      TitleAboveQrCode(
+        title = title,
+        onBelowQrCode = { belowQrCode.intValue = it },
+        qrCode = {
+          QrCodeWithAddressCard(
+            onCopyClick = content.onCopyClick,
+            qrCodeState = content.qrCodeState,
+            maxWidth = Dp.Unspecified
+          )
+        }
       )
     }
-
-    Column(
-      modifier = Modifier.weight(1f)
+  ) {
+    BoxWithConstraints(
+      modifier = Modifier
+        .fillMaxSize()
+        .bottomPadding { belowQrCode.intValue }
     ) {
-      if (content.hideAddressByDefault) {
-        ExpandableAddressSection(
-          expanded = isAddressExpanded,
-          onToggle = { isAddressExpanded = !isAddressExpanded },
-          onCopyClick = content.onCopyClick,
-          copied = copied,
-          address = content.addressDisplayString,
-          isLoadingPlaceholder = content.isAddressLoadingPlaceholder,
-          isRefreshing = content.isRefreshing,
-          onVerifyClick = content.onVerifyClick
-        )
-      } else {
-        StaticAddressSection(
-          onCopyClick = content.onCopyClick,
-          copied = copied,
-          address = content.addressDisplayString,
-          isLoadingPlaceholder = content.isAddressLoadingPlaceholder,
-          isRefreshing = content.isRefreshing,
-          onVerifyClick = content.onVerifyClick
-        )
-      }
+      val paneHeight = maxHeight
+      // Taller than the pane (a long address, expanded), the column scrolls.
+      Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        Column(
+          modifier = Modifier.heightIn(min = paneHeight),
+          verticalArrangement = Arrangement.Bottom
+        ) {
+          if (showActions) {
+            CircularActionButtons(
+              modifier = Modifier.padding(bottom = 24.dp),
+              partners = content.partners,
+              onPartnerClick = content.onPartnerClick,
+              onShareClick = content.onShareClick,
+              loadingPartnerId = content.loadingPartnerId
+            )
+          }
+          if (content.hideAddressByDefault) {
+            ExpandableAddressSection(
+              expanded = isAddressExpanded,
+              onToggle = { isAddressExpanded = !isAddressExpanded },
+              onCopyClick = content.onCopyClick,
+              copied = copied,
+              address = content.addressDisplayString,
+              isLoadingPlaceholder = content.isAddressLoadingPlaceholder,
+              isRefreshing = content.isRefreshing,
+              onVerifyClick = content.onVerifyClick
+            )
+          } else {
+            StaticAddressSection(
+              onCopyClick = content.onCopyClick,
+              copied = copied,
+              address = content.addressDisplayString,
+              isLoadingPlaceholder = content.isAddressLoadingPlaceholder,
+              isRefreshing = content.isRefreshing,
+              onVerifyClick = content.onVerifyClick
+            )
+          }
 
-      ReceiveWarningLabel(modifier = Modifier.padding(top = 8.dp))
+          ReceiveWarningLabel(modifier = Modifier.padding(top = 8.dp))
+        }
+      }
     }
   }
 }
+
+/**
+ * [title] at the top, and beneath it, a square [qrCode] as large as the space left allows, keeping
+ * [AdaptiveLayout.FooterBottomPadding] below it. Reports the space left below it to [onBelowQrCode].
+ */
+@Composable
+private fun TitleAboveQrCode(
+  title: String?,
+  onBelowQrCode: (Int) -> Unit,
+  qrCode: @Composable () -> Unit,
+) {
+  Layout(
+    modifier = Modifier.fillMaxSize(),
+    content = {
+      Box {
+        // Title1, like the headlines on the other two-pane screens.
+        title?.let { FormScreenLargeTitleBlock(eyebrow = null, title = it, titleType = LabelType.Title1) }
+      }
+      Box { qrCode() }
+    }
+  ) { measurables, constraints ->
+    val width = constraints.maxWidth
+    val titlePlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val qrCodeTop = titlePlaceable.height + if (title != null) TitleToQrCodeSpacing.roundToPx() else 0
+    val side = minOf(
+      width,
+      constraints.maxHeight - qrCodeTop - AdaptiveLayout.FooterBottomPadding.roundToPx()
+    ).coerceAtLeast(UnfoldedQrCodeMinSize.roundToPx())
+    val qrCodePlaceable = measurables[1].measure(Constraints.fixed(side, side))
+    val height = constraints.maxHeight
+    onBelowQrCode((height - qrCodeTop - side).coerceAtLeast(0))
+    layout(width, height) {
+      titlePlaceable.placeRelative(0, 0)
+      qrCodePlaceable.placeRelative(0, qrCodeTop)
+    }
+  }
+}
+
+/** Pads the bottom by [px], read as this measures, so it can follow another pane's layout. */
+private fun Modifier.bottomPadding(px: () -> Int) =
+  layout { measurable, constraints ->
+    val bottom = px().coerceIn(0, constraints.maxHeight)
+    val placeable = measurable.measure(constraints.offset(vertical = -bottom))
+    layout(placeable.width, placeable.height + bottom) {
+      placeable.placeRelative(0, 0)
+    }
+  }
+
+private val TitleToQrCodeSpacing = 24.dp
+
+/** Smallest the unfolded QR code gets, on a window too short to fit it beneath the title. */
+private val UnfoldedQrCodeMinSize = 200.dp
 
 @Composable
 private fun ReceiveWarningLabel(modifier: Modifier = Modifier) {

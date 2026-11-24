@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.ui:ui-unit-iossimulatorarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "ui-unit-iosSimulatorArm64Main-1.11.1.klib": "89b9247437ee18594231416a125cc8e612eee6ee3a7b2cf5cc1568f5deb7bc8d"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "ui-unit-iossimulatorarm64-1.11.1-metadata.jar": "f6a4b6912d54f7d85406f1709cffea19692c86ed558adecc364355322cb86b28"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

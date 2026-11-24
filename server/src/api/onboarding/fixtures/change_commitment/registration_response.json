@@ -1,0 +1,9 @@
+{
+  "change_commitment": {
+    "root": "abababababababababababababababababababababababababababababababab",
+    "range_start": 950,
+    "range_end": 1950,
+    "leaf_version": 1,
+    "registered_at": "2026-10-05T16:00:00Z"
+  }
+}

@@ -412,16 +412,21 @@ class DeviceSettingsScreenPresenterTests : FunSpec({
     }
   }
 
-  test("device settings orders replace before destructive wipe") {
+  test("device settings orders upgrade before replace and destructive wipe") {
     presenter.test(screen) { _ ->
       awaitBody<FormBodyModel> {
         val items = mainContentList[1].shouldBeInstanceOf<SettingsList>().items
 
         items.map { it.title }.shouldBe(
-          listOf("About", "Fingerprints", "Replace device", "Upgrade device", "Wipe device")
+          listOf("About", "Fingerprints", "Upgrade device", "Replace device", "Wipe device")
         )
 
         items[2].apply {
+          icon.iconImage.shouldBe(IconImage.LocalImage(Icon.BitkeySend))
+          treatment.shouldBe(ListItemTreatment.PRIMARY)
+        }
+
+        items[3].apply {
           icon.iconImage.shouldBe(IconImage.LocalImage(Icon.BitkeyWallet))
           treatment.shouldBe(ListItemTreatment.PRIMARY)
         }
@@ -489,6 +494,20 @@ class DeviceSettingsScreenPresenterTests : FunSpec({
           .itemWithTitle("Replace device")
           .isEnabled
           .shouldBeFalse()
+      }
+    }
+  }
+
+  test("Replace and upgrade device are disabled while offline") {
+    appFunctionalityService.status.emit(
+      AppFunctionalityStatus.LimitedFunctionality(cause = F8eUnreachable(Instant.DISTANT_PAST))
+    )
+
+    presenter.test(screen) {
+      awaitBody<FormBodyModel> {
+        val settingsList = mainContentList[1].shouldBeInstanceOf<SettingsList>()
+        settingsList.itemWithTitle("Replace device").isEnabled.shouldBeFalse()
+        settingsList.itemWithTitle("Upgrade device").isEnabled.shouldBeFalse()
       }
     }
   }
@@ -1068,7 +1087,7 @@ class DeviceSettingsScreenPresenterTests : FunSpec({
 
   test("W3 upgrade completion navigates to Money Home with post-upgrade origin") {
     presenter.test(screen) { navigator ->
-      // Tap the Upgrade device button after the replacement row.
+      // Tap the Upgrade device button above the replacement row.
       awaitBody<FormBodyModel> {
         mainContentList[1]
           .shouldBeInstanceOf<SettingsList>()

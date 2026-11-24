@@ -2,11 +2,11 @@
     "module-identifier": "androidx.savedstate:savedstate-compose-desktop",
     "components": [
         {
-            "version": "1.3.3",
+            "version": "1.4.0",
             "variants": [
                 {
                     "artifacts": {
-                        "savedstate-compose-desktop-1.3.3.jar": "4a94787a6e5bcfe143390a4f2737d4425d2ea867f2b34a847de6cda3c6ccc58a"
+                        "savedstate-compose-desktop-1.4.0.jar": "c02a98b0c2b35cdde245c0bfe6e7ff453c7b6d06a5eb8681d25b7f54b874ea48"
                     }
                 }
             ],

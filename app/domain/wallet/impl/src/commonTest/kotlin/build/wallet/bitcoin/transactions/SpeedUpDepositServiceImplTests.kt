@@ -11,6 +11,7 @@ import build.wallet.bitcoin.fees.BitcoinFeeRateEstimatorMock
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeePolicy
 import build.wallet.bitcoin.fees.FeeRate
+import build.wallet.bitcoin.metadata.FrozenOutPointsReaderFake
 import build.wallet.bitcoin.transactions.BitcoinTransaction.ConfirmationStatus.Pending
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.Incoming
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.Outgoing
@@ -21,9 +22,11 @@ import build.wallet.bitcoin.wallet.SpendingWalletMock
 import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.compose.collections.emptyImmutableList
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.db.DbQueryError
 import build.wallet.money.BitcoinMoney
 import build.wallet.testing.shouldBeErrOfType
 import build.wallet.time.someInstant
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -34,11 +37,13 @@ class SpeedUpDepositServiceImplTests : FunSpec({
   val bitcoinWalletService = BitcoinWalletServiceFake()
   val accountService = AccountServiceFake()
   val spendingWallet = SpendingWalletMock(turbines::create)
+  val frozenOutPointsReader = FrozenOutPointsReaderFake()
 
   val service = SpeedUpDepositServiceImpl(
     feeRateEstimator = feeRateEstimator,
     bitcoinWalletService = bitcoinWalletService,
-    accountService = accountService
+    accountService = accountService,
+    frozenOutPointsReader = frozenOutPointsReader
   )
 
   beforeTest {
@@ -46,6 +51,7 @@ class SpeedUpDepositServiceImplTests : FunSpec({
     bitcoinWalletService.reset()
     accountService.reset()
     spendingWallet.reset()
+    frozenOutPointsReader.reset()
     // Set a full account as the active account by default
     accountService.setActiveAccount(FullAccountMock)
   }
@@ -436,5 +442,83 @@ class SpeedUpDepositServiceImplTests : FunSpec({
 
     result.shouldBeErrOfType<Error>()
       .message.shouldBe("CPFP failed: original fee is sufficient")
+  }
+
+  context("frozen outputs") {
+    val parentTransaction = BitcoinTransaction(
+      id = "parent-tx-id",
+      recipientAddress = null,
+      broadcastTime = null,
+      estimatedConfirmationTime = null,
+      confirmationStatus = Pending,
+      total = BitcoinMoney.sats(50_000),
+      subtotal = BitcoinMoney.sats(50_000),
+      fee = BitcoinMoney.sats(100),
+      weight = 400uL,
+      vsize = 100uL,
+      transactionType = Incoming,
+      inputs = emptyImmutableList(),
+      outputs = emptyImmutableList()
+    )
+    val largeOutput = BdkOutPoint("parent-tx-id", 0u)
+    val smallOutput = BdkOutPoint("parent-tx-id", 1u)
+
+    beforeTest {
+      feeRateEstimator.estimatedFeeRateResult = FeeRate(satsPerVByte = 5f)
+      bitcoinWalletService.spendingWallet.value = spendingWallet
+      bitcoinWalletService.transactionsData.value = TransactionsData(
+        balance = BitcoinBalance.ZeroBalance,
+        fiatBalance = null,
+        transactions = emptyImmutableList(),
+        utxos = Utxos(
+          confirmed = emptySet(),
+          unconfirmed = setOf(
+            BdkUtxo(
+              outPoint = largeOutput,
+              txOut = BdkTxOut(value = 50_000u, scriptPubkey = BdkScriptMock()),
+              isSpent = false
+            ),
+            BdkUtxo(
+              outPoint = smallOutput,
+              txOut = BdkTxOut(value = 20_000u, scriptPubkey = BdkScriptMock()),
+              isSpent = false
+            )
+          )
+        )
+      )
+      spendingWallet.createSignedPsbtResult = Ok(
+        Psbt(
+          id = "cpfp-psbt-id",
+          base64 = "cpfp-base64",
+          fee = Fee(BitcoinMoney.sats(500)),
+          vsize = 100,
+          numOfInputs = 1,
+          amountSats = 19_500UL
+        )
+      )
+    }
+
+    test("spends the largest unfrozen output when a larger one is frozen") {
+      frozenOutPointsReader.freeze(largeOutput)
+
+      service.prepareSpeedUpDepositTransaction(parentTransaction).isOk.shouldBe(true)
+
+      val cpfp = spendingWallet.lastCreateSignedPsbtConstructionType as PsbtConstructionMethod.Cpfp
+      cpfp.utxoOutpoint.shouldBe(smallOutput)
+    }
+
+    test("fails when every output of the parent is frozen") {
+      frozenOutPointsReader.freeze(largeOutput, smallOutput)
+
+      service.prepareSpeedUpDepositTransaction(parentTransaction)
+        .shouldBeErrOfType<Error>()
+        .message.shouldBe("CPFP failed: no spendable UTXO found in CPFP chain for parent tx")
+    }
+
+    test("fails when freeze states can't be read") {
+      frozenOutPointsReader.result = Err(DbQueryError(cause = RuntimeException("db")))
+
+      service.prepareSpeedUpDepositTransaction(parentTransaction).shouldBeErrOfType<DbQueryError>()
+    }
   }
 })

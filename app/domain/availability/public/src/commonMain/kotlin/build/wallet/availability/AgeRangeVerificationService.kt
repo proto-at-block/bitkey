@@ -42,9 +42,8 @@ interface AgeRangeVerificationService {
    *   supervised account status on Android)
    *
    * ## Bypasses
-   * Returns [AgeRangeVerificationResult.Allowed] immediately without calling platform APIs when:
-   * - App is Emergency variant (EEK) - emergency access should not be blocked
-   * - Feature flag is disabled
+   * Returns [AgeRangeVerificationResult.Allowed] immediately without calling platform APIs when
+   * the app is the Emergency variant (EEK) - emergency access should not be blocked.
    *
    * @return Age range verification result.
    */

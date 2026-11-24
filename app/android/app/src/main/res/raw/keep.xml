@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  These resources are looked up by name with `Resources.getIdentifier`, so nothing references them
+  through `R`, and R8's resource shrinking would remove them:
+  - videos, by `Res.getVideoResource`;
+  - the date picker theme, by `NativeDatePicker`.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+  tools:keep="@raw/*,@style/BitkeyDatePickerDialog" />

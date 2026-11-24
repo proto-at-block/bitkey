@@ -10,9 +10,12 @@ import build.wallet.bitcoin.fees.FeePolicy
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority
 import build.wallet.bitcoin.transactions.Psbt
+import build.wallet.bitcoin.wallet.CoinSelectionStrategy
+import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod.Regular
 import build.wallet.bitcoin.wallet.SpendingWalletDescriptor
 import build.wallet.bitcoin.wallet.SpendingWalletProvider
+import build.wallet.bitcoin.wallet.SpendingWalletV2Provider
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.bitkey.inheritance.BeneficiaryClaim
 import build.wallet.bitkey.relationships.DelegatedDecryptionKey
@@ -20,6 +23,8 @@ import build.wallet.bitkey.spending.SpendingKeyset
 import build.wallet.chaincode.delegation.ChaincodeDelegationTweakService
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
+import build.wallet.feature.flags.Bdk2FeatureFlag
+import build.wallet.feature.isEnabled
 import build.wallet.logging.logInfo
 import build.wallet.relationships.RelationshipsKeysRepository
 import com.github.michaelbull.result.Result
@@ -33,6 +38,8 @@ class InheritanceTransactionFactoryImpl(
   private val relationshipsKeysRepository: RelationshipsKeysRepository,
   private val inheritanceCrypto: InheritanceCrypto,
   private val spendingWalletProvider: SpendingWalletProvider,
+  private val spendingWalletV2Provider: SpendingWalletV2Provider,
+  private val bdk2FeatureFlag: Bdk2FeatureFlag,
   private val chaincodeDelegationTweakService: ChaincodeDelegationTweakService,
   private val descriptorBackupService: DescriptorBackupService,
 ) : InheritanceTransactionFactory {
@@ -54,7 +61,7 @@ class InheritanceTransactionFactoryImpl(
         sealedServerRootXpub = claim.sealedServerRootXpub
       ).bind()
       val descriptorKeyset = descriptorKeysetToUse(benefactorInheritancePackage, claim)
-      val inheritanceWallet = spendingWalletProvider.getWallet(
+      val inheritanceWallet = inheritanceWallet(
         walletDescriptor = SpendingWalletDescriptor(
           identifier = "inheritance-transaction-${claim.claimId.value}",
           networkType = account.config.bitcoinNetworkType,
@@ -74,13 +81,17 @@ class InheritanceTransactionFactoryImpl(
         networkType = account.config.bitcoinNetworkType,
         estimatedTransactionPriority = EstimatedTransactionPriority.inheritancePriority()
       )
-      inheritanceWallet.sync().bind()
+      // Full scan on every attempt: the benefactor's wallet may have used addresses since this
+      // claim's wallet last synced, and BDK2's incremental sync only checks revealed addresses.
+      inheritanceWallet.fullScan().bind()
 
       val psbt = inheritanceWallet.createSignedPsbt(
         constructionType = Regular(
           recipientAddress = receiveAddress,
           amount = BitcoinTransactionSendAmount.SendAll,
-          feePolicy = FeePolicy.Rate(feeRate)
+          feePolicy = FeePolicy.Rate(feeRate),
+          // A claim moves every coin. Freezes are the benefactor's, not the beneficiary's to apply.
+          coinSelectionStrategy = CoinSelectionStrategy.IncludeFrozen
         )
       ).bind()
 
@@ -97,6 +108,15 @@ class InheritanceTransactionFactoryImpl(
         recipientAddress = receiveAddress,
         psbt = tweakedPsbt
       )
+    }
+
+  private suspend fun inheritanceWallet(
+    walletDescriptor: SpendingWalletDescriptor,
+  ): Result<SpendingWallet, Throwable> =
+    if (bdk2FeatureFlag.isEnabled()) {
+      spendingWalletV2Provider.getWallet(walletDescriptor)
+    } else {
+      spendingWalletProvider.getWallet(walletDescriptor)
     }
 
   private suspend fun applyTweaksIfNeeded(

@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 use time::{Date, Duration, OffsetDateTime};
 use tracing::event;
 
-use bdk_utils::bdk::bitcoin::psbt::Psbt;
+use crate::entities::MobilePayTransaction;
+use crate::spend_rules::errors::SpendRuleCheckError;
 use bdk_utils::bdk::bitcoin::Txid;
-use bdk_utils::{get_total_outflow_for_psbt, AttributableWallet};
 use types::account::identifiers::AccountId;
 use types::serde::{deserialize_ts, serialize_ts};
 
@@ -20,12 +20,16 @@ pub struct SpendingEntry {
     /// The timestamp of the spend in UTC
     #[serde(serialize_with = "serialize_ts", deserialize_with = "deserialize_ts")]
     pub timestamp: OffsetDateTime,
-    /// The total amount of money leaving the customers wallet, this should be the sum of outputs minus change
+    /// The total amount leaving the customer's wallet, including miner fees when
+    /// `debit_includes_fees` is true.
     pub outflow_amount: u64,
-    /// The total amount returning to the customer's wallet as change (sum of outputs minus
-    /// `outflow_amount`). Zero for records persisted before this field existed.
+    /// The total value of wallet-owned outputs. Zero for records persisted before this field existed.
     #[serde(default)]
     pub change_amount: u64,
+    /// Distinguishes fee-inclusive entries from records written before wallet-debit accounting.
+    /// Missing values deserialize to false so strict history enforcement can reject legacy entries.
+    #[serde(default)]
+    pub debit_includes_fees: bool,
 }
 
 /// A record of the total amount spent (or at least cosigned by f8e) by an account on a given day.
@@ -64,19 +68,19 @@ impl DailySpendingRecord {
         })
     }
 
-    pub fn update_with_psbt(&mut self, wallet: &dyn AttributableWallet, psbt: &Psbt) {
-        let tx = &psbt.unsigned_tx;
-        let txid = tx.compute_txid();
+    pub fn update_with_transaction(
+        &mut self,
+        transaction: &MobilePayTransaction<'_>,
+    ) -> Result<(), SpendRuleCheckError> {
+        let txid = transaction.psbt().unsigned_tx.compute_txid();
         if !self.spending_entries.iter().any(|entry| entry.txid == txid) {
-            let outflow_amount = get_total_outflow_for_psbt(wallet, psbt);
-            let total_output_amount = tx.output.iter().fold(0u64, |acc, output| {
-                acc.saturating_add(output.value.to_sat())
-            });
+            let debit = transaction.debit()?;
             self.spending_entries.push(SpendingEntry {
                 txid,
                 timestamp: OffsetDateTime::now_utc(),
-                outflow_amount,
-                change_amount: total_output_amount.saturating_sub(outflow_amount),
+                outflow_amount: debit.total_amount,
+                change_amount: debit.change_amount,
+                debit_includes_fees: true,
             });
             if self.spending_entries.len() > 2000 {
                 // NB: DDB max item size is 400kb
@@ -100,10 +104,11 @@ impl DailySpendingRecord {
                 "{}",
                 format!(
                     "Transaction ID {} already in DailySpendingRecord, not putting it in again",
-                    tx.compute_txid()
+                    txid
                 )
             );
         }
+        Ok(())
     }
 
     pub fn get_spending_entries(&self) -> &Vec<SpendingEntry> {
@@ -134,16 +139,17 @@ mod tests {
     use bdk_utils::bdk::bitcoin::transaction::Version;
     use time::{Date, Duration, OffsetDateTime};
 
+    use crate::entities::MobilePayTransaction;
     use bdk_utils::bdk::bitcoin::absolute::{Height, LockTime};
     use bdk_utils::bdk::bitcoin::psbt::Psbt;
-    use bdk_utils::bdk::bitcoin::{Address, Amount, ScriptBuf, Transaction, TxOut};
+    use bdk_utils::bdk::bitcoin::{
+        Address, Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness,
+    };
     use bdk_utils::error::BdkUtilError;
-    use bdk_utils::SpkWithDerivationPaths;
+    use bdk_utils::{AttributableWallet, SpkWithDerivationPaths};
     use types::account::identifiers::AccountId;
 
-    use crate::daily_spend_record::entities::{
-        AttributableWallet, DailySpendingRecord, SpendingEntry, RETENTION_DAYS,
-    };
+    use crate::daily_spend_record::entities::{DailySpendingRecord, SpendingEntry, RETENTION_DAYS};
     use crate::util::MobilepayDatetimeError;
 
     struct DummyWallet {
@@ -185,7 +191,9 @@ mod tests {
         let mut spending_record =
             DailySpendingRecord::try_new(&account_id, OffsetDateTime::now_utc().date()).unwrap();
 
-        spending_record.update_with_psbt(&dummy_wallet, &psbt);
+        spending_record
+            .update_with_transaction(&MobilePayTransaction::new(&dummy_wallet, &psbt))
+            .unwrap();
 
         assert_eq!(spending_record.spending_entries.len(), 1)
     }
@@ -204,31 +212,23 @@ mod tests {
 
     #[test]
     fn do_not_update_spending_entries_with_duplicate_txid() {
-        let output_script = Address::from_str("bc1qvh30c5k24q4z2h6e88tvsv7x3xyj7m4g37e498")
-            .unwrap()
-            .assume_checked()
-            .script_pubkey();
-        let transaction = Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: Vec::new(),
-            output: vec![TxOut {
-                value: Amount::from_sat(860000),
-                script_pubkey: output_script.clone(),
-            }],
-        };
+        let transaction = create_test_transaction();
         let psbt = Psbt::from_unsigned_tx(transaction).unwrap();
-        let dummy_wallet = DummyWallet::new(vec![output_script]);
+        let dummy_wallet = DummyWallet::new(vec![]);
 
         let account_id = AccountId::gen().unwrap();
         let mut spending_record =
             DailySpendingRecord::try_new(&account_id, OffsetDateTime::now_utc().date()).unwrap();
 
-        spending_record.update_with_psbt(&dummy_wallet, &psbt);
+        spending_record
+            .update_with_transaction(&MobilePayTransaction::new(&dummy_wallet, &psbt))
+            .unwrap();
 
         // We should not be pushing this to the spending_entries array again since there will be a
         // txid clash.
-        spending_record.update_with_psbt(&dummy_wallet, &psbt);
+        spending_record
+            .update_with_transaction(&MobilePayTransaction::new(&dummy_wallet, &psbt))
+            .unwrap();
 
         assert_eq!(spending_record.spending_entries.len(), 1)
     }
@@ -242,6 +242,26 @@ mod tests {
         }
     }
 
+    fn psbt_with_outputs(outputs: Vec<TxOut>, input_value: u64) -> Psbt {
+        let transaction = Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint::default(),
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            output: outputs,
+        };
+        let mut psbt = Psbt::from_unsigned_tx(transaction).unwrap();
+        psbt.inputs[0].witness_utxo = Some(TxOut {
+            value: Amount::from_sat(input_value),
+            script_pubkey: ScriptBuf::new(),
+        });
+        psbt
+    }
+
     #[test]
     fn update_with_psbt_splits_outflow_and_change() {
         let recipient_script = Address::from_str("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
@@ -252,11 +272,8 @@ mod tests {
             .unwrap()
             .assume_checked()
             .script_pubkey();
-        let transaction = Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: Vec::new(),
-            output: vec![
+        let psbt = psbt_with_outputs(
+            vec![
                 TxOut {
                     value: Amount::from_sat(700_000),
                     script_pubkey: recipient_script,
@@ -266,19 +283,22 @@ mod tests {
                     script_pubkey: change_script.clone(),
                 },
             ],
-        };
-        let psbt = Psbt::from_unsigned_tx(transaction).unwrap();
+            870_000,
+        );
         let dummy_wallet = DummyWallet::new(vec![change_script]);
 
         let account_id = AccountId::gen().unwrap();
         let mut spending_record =
             DailySpendingRecord::try_new(&account_id, OffsetDateTime::now_utc().date()).unwrap();
 
-        spending_record.update_with_psbt(&dummy_wallet, &psbt);
+        spending_record
+            .update_with_transaction(&MobilePayTransaction::new(&dummy_wallet, &psbt))
+            .unwrap();
 
         let entry = &spending_record.spending_entries[0];
-        assert_eq!(entry.outflow_amount, 700_000);
+        assert_eq!(entry.outflow_amount, 710_000);
         assert_eq!(entry.change_amount, 160_000);
+        assert!(entry.debit_includes_fees);
     }
 
     #[test]
@@ -288,6 +308,7 @@ mod tests {
             timestamp: OffsetDateTime::now_utc(),
             outflow_amount: 42,
             change_amount: 7,
+            debit_includes_fees: true,
         };
 
         let mut value = serde_json::to_value(&entry).unwrap();
@@ -296,6 +317,23 @@ mod tests {
         let deserialized: SpendingEntry = serde_json::from_value(value).unwrap();
         assert_eq!(deserialized.outflow_amount, 42);
         assert_eq!(deserialized.change_amount, 0);
+    }
+
+    #[test]
+    fn fee_inclusive_marker_defaults_to_false_for_legacy_records() {
+        let entry = SpendingEntry {
+            txid: create_test_transaction().compute_txid(),
+            timestamp: OffsetDateTime::now_utc(),
+            outflow_amount: 42,
+            change_amount: 7,
+            debit_includes_fees: true,
+        };
+
+        let mut value = serde_json::to_value(&entry).unwrap();
+        value.as_object_mut().unwrap().remove("debit_includes_fees");
+
+        let deserialized: SpendingEntry = serde_json::from_value(value).unwrap();
+        assert!(!deserialized.debit_includes_fees);
     }
 
     #[test]
@@ -309,7 +347,9 @@ mod tests {
         let mut spending_record =
             DailySpendingRecord::try_new(&account_id, OffsetDateTime::now_utc().date()).unwrap();
 
-        spending_record.update_with_psbt(&dummy_wallet, &psbt);
+        spending_record
+            .update_with_transaction(&MobilePayTransaction::new(&dummy_wallet, &psbt))
+            .unwrap();
         assert_eq!(spending_record.spending_entries.len(), 1);
 
         let removed = spending_record.remove_spending_entry(&txid);
@@ -347,8 +387,12 @@ mod tests {
         let mut spending_record =
             DailySpendingRecord::try_new(&account_id, OffsetDateTime::now_utc().date()).unwrap();
 
-        spending_record.update_with_psbt(&dummy_wallet, &psbt1);
-        spending_record.update_with_psbt(&dummy_wallet, &psbt2);
+        spending_record
+            .update_with_transaction(&MobilePayTransaction::new(&dummy_wallet, &psbt1))
+            .unwrap();
+        spending_record
+            .update_with_transaction(&MobilePayTransaction::new(&dummy_wallet, &psbt2))
+            .unwrap();
         assert_eq!(spending_record.spending_entries.len(), 2);
 
         let removed = spending_record.remove_spending_entry(&txid1);

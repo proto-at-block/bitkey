@@ -2,17 +2,16 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-scripting-jvm",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-scripting-jvm-2.2.20.jar": "a91fb9049634a32ba6d3d2e91a0cb9983e0aa4e71c0c2e1b283838a8e061631f"
+                        "kotlin-scripting-jvm-2.4.21.jar": "f00bc053865d7c2864e26087ce50b60ee8bdd30f9a252890d21a34e35d398f17"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "kotlin-compiler"
+                "build-classpath"
             ]
         }
     ]

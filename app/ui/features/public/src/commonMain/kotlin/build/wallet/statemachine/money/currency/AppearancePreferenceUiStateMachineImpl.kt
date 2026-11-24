@@ -8,6 +8,7 @@ import build.wallet.bitcoin.transactions.BitcoinWalletService
 import build.wallet.compose.coroutines.rememberStableCoroutineScope
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
+import build.wallet.feature.flags.HideHomeActionsFeatureFlag
 import build.wallet.inappsecurity.HideBalancePreference
 import build.wallet.money.BitcoinMoney
 import build.wallet.money.FiatMoney
@@ -19,9 +20,13 @@ import build.wallet.money.display.FiatCurrencyPreferenceRepository
 import build.wallet.money.display.appearanceLabel
 import build.wallet.money.exchange.CurrencyConverter
 import build.wallet.money.formatter.MoneyDisplayFormatter
+import build.wallet.platform.device.DeviceInfo
+import build.wallet.platform.device.DeviceInfoProvider
+import build.wallet.platform.device.DevicePlatform
 import build.wallet.pricechart.BitcoinPriceCardPreference
 import build.wallet.pricechart.ChartRange
 import build.wallet.pricechart.ChartRangePreference
+import build.wallet.pricechart.HomeActionVisibilityPreference
 import build.wallet.statemachine.core.ScreenModel
 import build.wallet.statemachine.core.SheetModel
 import build.wallet.statemachine.money.currency.AppearancePreferenceUiState.*
@@ -44,10 +49,13 @@ class AppearancePreferenceUiStateMachineImpl(
   private val moneyDisplayFormatter: MoneyDisplayFormatter,
   private val hideBalancePreference: HideBalancePreference,
   private val bitcoinPriceCardPreference: BitcoinPriceCardPreference,
+  private val homeActionVisibilityPreference: HomeActionVisibilityPreference,
+  private val hideHomeActionsFeatureFlag: HideHomeActionsFeatureFlag,
   private val bitcoinWalletService: BitcoinWalletService,
   private val themePreferenceService: ThemePreferenceService,
   private val chartRangePreference: ChartRangePreference,
   private val stringResourceProvider: StringResourceProvider,
+  private val deviceInfoProvider: DeviceInfoProvider,
 ) : AppearancePreferenceUiStateMachine {
   @Composable
   override fun model(props: AppearancePreferenceProps): ScreenModel {
@@ -78,10 +86,22 @@ class AppearancePreferenceUiStateMachineImpl(
         }
     }.collectAsState(false)
 
+    val isIPhoneDuo = remember { deviceInfoProvider.getDeviceInfo().isIPhoneDuo }
+    var isIPhoneDuoUnfolded by remember { mutableStateOf(false) }
+    val iPhoneDuo = if (isIPhoneDuo) {
+      IPhoneDuoMockupModel(
+        isUnfolded = isIPhoneDuoUnfolded,
+        onToggleFold = { isIPhoneDuoUnfolded = !isIPhoneDuoUnfolded }
+      )
+    } else {
+      null
+    }
+
     return when (val uiState = state) {
       is ShowingPreferencesUiState -> {
         AppearancePreferenceFormModel(
           props = props,
+          iPhoneDuo = iPhoneDuo,
           selectedFiatCurrency = selectedFiatCurrency,
           isHideBalanceEnabled = isHideBalanceEnabled,
           selectedSection = uiState.selectedSection,
@@ -148,6 +168,7 @@ class AppearancePreferenceUiStateMachineImpl(
 
         AppearancePreferenceFormModel(
           props = props,
+          iPhoneDuo = iPhoneDuo,
           selectedFiatCurrency = selectedFiatCurrency,
           isHideBalanceEnabled = isHideBalanceEnabled,
           selectedSection = AppearanceSection.CURRENCY,
@@ -192,6 +213,7 @@ class AppearancePreferenceUiStateMachineImpl(
 
         AppearancePreferenceFormModel(
           props = props,
+          iPhoneDuo = iPhoneDuo,
           selectedFiatCurrency = selectedFiatCurrency,
           isHideBalanceEnabled = isHideBalanceEnabled,
           selectedSection = AppearanceSection.DISPLAY,
@@ -254,6 +276,7 @@ class AppearancePreferenceUiStateMachineImpl(
   @Composable
   private fun AppearancePreferenceFormModel(
     props: AppearancePreferenceProps,
+    iPhoneDuo: IPhoneDuoMockupModel?,
     selectedFiatCurrency: FiatCurrency,
     isHideBalanceEnabled: Boolean,
     selectedSection: AppearanceSection,
@@ -310,6 +333,31 @@ class AppearancePreferenceUiStateMachineImpl(
       }
     }
 
+    // While the flag is off, the toggles aren't offered and Buy and Sell show as usual.
+    val canHideHomeActions = remember { hideHomeActionsFeatureFlag.flagValue() }
+      .collectAsState().value.value
+    val savedIsBuyVisible by homeActionVisibilityPreference.isBuyVisible.collectAsState()
+    val savedIsSellVisible by homeActionVisibilityPreference.isSellVisible.collectAsState()
+    val isBuyVisible = savedIsBuyVisible || !canHideHomeActions
+    val isSellVisible = savedIsSellVisible || !canHideHomeActions
+    val onBuyVisibilityChanged: (Boolean) -> Unit = remember(scope) {
+      { visible ->
+        scope.launch { homeActionVisibilityPreference.setBuyVisible(visible) }
+      }
+    }
+    val onSellVisibilityChanged: (Boolean) -> Unit = remember(scope) {
+      { visible ->
+        scope.launch { homeActionVisibilityPreference.setSellVisible(visible) }
+      }
+    }
+
+    // Mirror the Home screen's action row so the preview reflects the visibility preferences.
+    val homeActions = if (props.hasMoneyMovementActions) {
+      moneyHomeHeroActions(isBuyVisible = isBuyVisible, isSellVisible = isSellVisible)
+    } else {
+      emptyList()
+    }
+
     return ScreenModel(
       body = AppearancePreferenceBodyModel(
         onBack = props.onBack,
@@ -318,12 +366,19 @@ class AppearancePreferenceUiStateMachineImpl(
           secondaryAmount = moneyHomeHeroSecondaryAmountString,
           isHidden = isHideBalanceEnabled,
           isPriceGraphEnabled = isBitcoinPriceCardEnabled,
-          selectedSection = selectedSection
+          selectedSection = selectedSection,
+          iPhoneDuo = iPhoneDuo,
+          actions = homeActions
         ),
         selectedSection = selectedSection,
         onSectionSelected = onSectionSelected,
         themePreferenceString = themePreferenceString,
         onThemePreferenceClick = onThemePreferenceClick,
+        showHomeActionToggles = props.hasMoneyMovementActions && canHideHomeActions,
+        isBuyVisible = isBuyVisible,
+        onBuyVisibilityChanged = onBuyVisibilityChanged,
+        isSellVisible = isSellVisible,
+        onSellVisibilityChanged = onSellVisibilityChanged,
         fiatCurrencyPreferenceString = selectedFiatCurrency.textCode.code,
         onFiatCurrencyPreferenceClick = onFiatCurrencyPreferenceClick,
         bitcoinDisplayPreferenceString = selectedBitcoinUnit.appearanceLabel(),
@@ -339,6 +394,13 @@ class AppearancePreferenceUiStateMachineImpl(
     )
   }
 }
+
+/**
+ * Matches the iPhone Duo by its model identifier. In the simulator the model reads as the host's
+ * architecture, so the Duo simulator gets the standard iPhone art.
+ */
+private val DeviceInfo.isIPhoneDuo: Boolean
+  get() = devicePlatform == DevicePlatform.IOS && deviceModel == "iPhone19,4"
 
 sealed interface AppearancePreferenceUiState {
   data class ShowingPreferencesUiState(

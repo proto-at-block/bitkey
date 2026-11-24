@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlinx:kotlinx-coroutines-slf4j",
     "components": [
         {
-            "version": "1.9.0",
+            "version": "1.10.2",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlinx-coroutines-slf4j-1.9.0.jar": "84287a9bd74dcbe69de8c170190b155a11ebb49a89e94e036ac94fc7831e7325"
+                        "kotlinx-coroutines-slf4j-1.10.2.jar": "d65dee3cafa6f7bfaefedb493fc68b5c63abe750734fb8af92fac7a0d3101457"
                     }
                 }
             ],

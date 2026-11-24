@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+
+# Usage: Archive <team-alpha|team-testflight|release>
+#
+# Archives and exports a signed Wallet IPA. The upload-mobile-release plugin's
+# pre-command has already refreshed signing certificates and installed the
+# team's provisioning profiles, which are selected by name.
+#
+# Writes <config>_archive.xcarchive and <config>_archive.ipa into $ARTIFACTS_DIR
+# (read by the Fastfile and UploadRelease), and copies the IPA and
+# <config>_archive.xcarchive.tar.gz into $ARTIFACT_DIR for upload.
+
+set -euo pipefail
+
+config="$1"
+SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+
+case "$config" in
+  team-alpha)
+    configuration="TeamAlpha"
+    team_id="JMTDPW9CG3"
+    method="enterprise"
+    identity="iPhone Distribution"
+    profile="Bitkey Alpha"
+    IOS_SIMULATOR_ONLY=false "$SCRIPT_DIR"/BuildProject
+    ;;
+  team-testflight)
+    configuration="Team"
+    team_id="EYF346PHUG"
+    method="app-store-connect"
+    identity="Apple Distribution"
+    profile="Bitkey Team"
+    "$SCRIPT_DIR"/BuildReleaseProject team
+    ;;
+  release)
+    configuration="Release"
+    team_id="EYF346PHUG"
+    method="app-store-connect"
+    identity="Apple Distribution"
+    profile="Bitkey"
+    "$SCRIPT_DIR"/BuildReleaseProject customer
+    ;;
+  *)
+    echo "Unsupported config $config" >&2
+    exit 1
+    ;;
+esac
+
+: "${ARTIFACTS_DIR:?ARTIFACTS_DIR must be set}"
+mkdir -p "$ARTIFACTS_DIR"
+archive_path="$ARTIFACTS_DIR/${config}_archive.xcarchive"
+ipa_path="$ARTIFACTS_DIR/${config}_archive.ipa"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+# Raw logs go straight to the artifact dir so they upload even when a step fails.
+log_dir="${ARTIFACT_DIR:-$work_dir}"
+
+# The project reads SQUARE_* signing settings. Mobile Releases versions are
+# forwarded when the plugin reserved a build number; the app's CFBundleVersion
+# comes from PROJECT_BUNDLE_VERSION in project.yml and is not affected.
+version_settings=()
+for name in SQUARE_PRODUCT_VERSION SQUARE_BUNDLE_VERSION SQUARE_BUILD_NUMBER SQUARE_GIT_SHA; do
+  if [[ -n "${!name:-}" ]]; then
+    version_settings+=("$name=${!name}")
+  fi
+done
+
+echo "--- :xcode: Archiving Wallet ($configuration)"
+xcodebuild archive \
+  -project app/ios/Wallet.xcodeproj \
+  -scheme Wallet \
+  -configuration "$configuration" \
+  -destination 'generic/platform=iOS' \
+  -archivePath "$archive_path" \
+  -derivedDataPath "$work_dir/DerivedData" \
+  COMPILER_INDEX_STORE_ENABLE=NO \
+  SQUARE_CODE_SIGN_IDENTITY="$identity" \
+  SQUARE_DEVELOPMENT_TEAM="$team_id" \
+  SQUARE_PROVISIONING_PROFILE_SPECIFIER="$profile" \
+  ${version_settings[@]+"${version_settings[@]}"} \
+  2>&1 | tee "$log_dir/xcodebuild-${config}_archive.log" \
+  | xcbeautify --disable-colored-output
+
+echo "--- :package: Exporting ${config}_archive.ipa"
+# Put the system rsync first. Exports that set uploadSymbols copy the archive
+# with rsync from PATH, and Homebrew's rsync (/opt/homebrew/bin comes before
+# /usr/bin on CI agents) rejects Xcode's flags, failing with
+# "exportArchive Copy failed".
+PATH="/usr/bin:$PATH" xcodebuild -exportArchive \
+  -archivePath "$archive_path" \
+  -exportOptionsPlist "$SCRIPT_DIR/ExportOptions-$method.plist" \
+  -exportPath "$work_dir/export" \
+  2>&1 | tee "$log_dir/xcodebuild-${config}_export.log" \
+  | xcbeautify --disable-colored-output
+mv "$work_dir"/export/*.ipa "$ipa_path"
+
+if [[ -n "${ARTIFACT_DIR:-}" ]]; then
+  echo "--- :buildkite: Staging artifacts"
+  cp "$ipa_path" "$ARTIFACT_DIR/"
+  tar -czf "$ARTIFACT_DIR/${config}_archive.xcarchive.tar.gz" -C "$ARTIFACTS_DIR" "${config}_archive.xcarchive"
+fi

@@ -35,20 +35,53 @@ impl ElectrumClient {
     }
 }
 
+/// Builds the `electrum_client` configuration used by [`ElectrumClient::new`].
+///
+/// `timeout_secs` is applied to every socket read and write (not to a whole scan), so a stalled
+/// server or half-open TCP connection fails fast instead of blocking the caller indefinitely.
+/// `retry` is the number of attempts `electrum_client` makes per request before giving up.
+pub(crate) fn electrum_config(
+    socks5: Option<String>,
+    timeout_secs: Option<u8>,
+    retry: Option<u8>,
+    validate_domain: bool,
+) -> bdk_electrum::electrum_client::Config {
+    let mut config = bdk_electrum::electrum_client::ConfigBuilder::new();
+    if let Some(socks5) = socks5 {
+        config = config.socks5(Some(bdk_electrum::electrum_client::Socks5Config::new(
+            socks5.as_str(),
+        )));
+    }
+    if let Some(timeout_secs) = timeout_secs {
+        config = config.timeout(Some(timeout_secs));
+    }
+    if let Some(retry) = retry {
+        config = config.retry(retry);
+    }
+    config.validate_domain(validate_domain).build()
+}
+
 #[uniffi::export]
 impl ElectrumClient {
     /// Creates a new bdk client from a electrum_client::ElectrumApi
     /// Optional: Set the proxy of the builder
-    #[uniffi::constructor(default(socks5 = None))]
-    pub fn new(url: String, socks5: Option<String>) -> Result<Self, ElectrumError> {
-        let mut config = bdk_electrum::electrum_client::ConfigBuilder::new();
-        if let Some(socks5) = socks5 {
-            config = config.socks5(Some(bdk_electrum::electrum_client::Socks5Config::new(
-                socks5.as_str(),
-            )));
-        }
+    ///
+    /// - `timeout_secs`: per-read/write socket timeout in seconds. `None` keeps the OS default,
+    ///   which usually means no timeout at all, so a stalled server blocks the caller forever.
+    /// - `retry`: number of attempts per request before `electrum_client` gives up. `None` keeps
+    ///   the `electrum_client` default of a single attempt.
+    /// - `validate_domain`: whether to validate the server certificate's domain for `ssl://` urls.
+    #[uniffi::constructor(default(socks5 = None, timeout_secs = None, retry = None, validate_domain = true))]
+    pub fn new(
+        url: String,
+        socks5: Option<String>,
+        timeout_secs: Option<u8>,
+        retry: Option<u8>,
+        validate_domain: bool,
+    ) -> Result<Self, ElectrumError> {
+        let config = electrum_config(socks5, timeout_secs, retry, validate_domain);
         let inner_client =
-            bdk_electrum::electrum_client::Client::from_config(url.as_str(), config.build())?;
+            bdk_electrum::electrum_client::Client::from_config(url.as_str(), config)?;
         let client = BdkBdkElectrumClient::new(inner_client);
         Ok(Self(client))
     }

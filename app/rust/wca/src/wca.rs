@@ -146,6 +146,7 @@ adpu_from_proto!(GetConfirmationResultCmd);
 adpu_from_proto!(GetAddressCmd);
 adpu_from_proto!(VerifyKeysAndBuildDescriptorCmd);
 adpu_from_proto!(SignActionProofCmd);
+adpu_from_proto!(DeriveChangeCommitmentCmd);
 // Note: SignTxRequestCmd uses encode_proto_cmd() directly for proto continuation
 // support, since it can exceed MAX_PROTO_SIZE with 5 inputs + 5 outputs.
 adpu_from_proto!(SignStreamStartCmd);
@@ -171,6 +172,11 @@ adpu_from_proto!(ShowConfirmationScreenCmd);
 // Note: SweepSignCmd uses encode_proto_cmd() directly for proto continuation
 // support, same as SignTxRequestCmd.
 adpu_from_proto!(SweepSignStreamStartCmd);
+adpu_from_proto!(BatchSweepStartCmd);
+adpu_from_proto!(BatchSweepTransferCmd);
+adpu_from_proto!(BatchSweepFinalizeCmd);
+adpu_from_proto!(BatchSweepGetSignaturesCmd);
+adpu_from_proto!(BatchSweepStatusCmd);
 
 impl TryFrom<crate::fwpb::CoredumpGetCmd> for apdu::Command {
     type Error = EncodeError;

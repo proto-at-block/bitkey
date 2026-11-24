@@ -1,6 +1,7 @@
 package build.wallet.ui.components.card
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -133,6 +134,7 @@ internal expect fun BitkeyDeviceMediaInteractionOverlay(
 internal expect fun supportsBitkeyDevice3DMedia(hardwareType: HardwareType): Boolean
 
 @Composable
+@ReadOnlyComposable
 internal fun legacyBitkeyDeviceCardBackgroundColor(): Color =
   when (LocalTheme.current) {
     Theme.LIGHT -> lightStyleDictionaryColors.subtleBackground
@@ -140,6 +142,7 @@ internal fun legacyBitkeyDeviceCardBackgroundColor(): Color =
   }
 
 @Composable
+@ReadOnlyComposable
 internal fun bitkeyDeviceVideoResource(content: DeviceStatusCard.VideoContent): String =
   when (content) {
     DeviceStatusCard.VideoContent.BITKEY_ROTATE ->

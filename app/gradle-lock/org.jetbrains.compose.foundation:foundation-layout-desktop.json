@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.foundation:foundation-layout-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "foundation-layout-desktop-1.10.0-rc02.jar": "bd086a9f5ce453967ea1124bb709612bca14a4fbb6522a6023092a8866ee4ef0"
+                        "foundation-layout-desktop-1.11.1.jar": "d79929b45521dff0c77d3184412007b3b9695755c8b1933d5ff9e4f1e93fa131"
                     }
                 }
             ],

@@ -19,20 +19,20 @@ import build.wallet.ui.model.icon.IconTint
  */
 sealed interface MoneyHomeButtonsModel {
   /**
-   * A set of 4 buttons - Send, Receive, Buy, Sell - displayed as fixed size circular icon buttons
+   * Send and Receive buttons are always shown; Buy and Sell are optional and hidden when null.
    */
   data class MoneyMovementButtonsModel(
-    private val addButton: Button,
-    private val sellButton: Button,
+    private val addButton: Button?,
+    private val sellButton: Button?,
     private val sendButton: Button,
     private val receiveButton: Button,
   ) : MoneyHomeButtonsModel {
-    val buttons: List<IconButtonModel> = listOf(
-      MoneyMovementIconModel("Buy", Plus, addButton),
-      MoneyMovementIconModel("Sell", Minus, sellButton),
-      MoneyMovementIconModel("Send", ArrowUp, sendButton),
-      MoneyMovementIconModel("Receive", ArrowDown, receiveButton)
-    )
+    val buttons: List<IconButtonModel> = buildList {
+      addButton?.let { add(MoneyMovementIconModel("Buy", Plus, it)) }
+      sellButton?.let { add(MoneyMovementIconModel("Sell", Minus, it)) }
+      add(MoneyMovementIconModel("Send", ArrowUp, sendButton))
+      add(MoneyMovementIconModel("Receive", ArrowDown, receiveButton))
+    }
 
     data class Button(
       val enabled: Boolean,

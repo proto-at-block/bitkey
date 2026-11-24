@@ -11,7 +11,7 @@ import io.kotest.matchers.shouldBe
 class BitcoinDisplayPreferenceRepositoryImplTests : FunSpec({
   lateinit var bitcoinDisplayPreferenceDao: BitcoinDisplayPreferenceDao
 
-  suspend fun TestScope.repository(): BitcoinDisplayPreferenceRepositoryImpl {
+  fun TestScope.repository(): BitcoinDisplayPreferenceRepositoryImpl {
     val sqlDriver = inMemorySqlDriver()
     val databaseProvider = BitkeyDatabaseProviderImpl(sqlDriver.factory)
     bitcoinDisplayPreferenceDao = BitcoinDisplayPreferenceDaoImpl(databaseProvider)

@@ -56,7 +56,8 @@ fun SplashScreen(
   ) {
     Row(
       modifier =
-        Modifier.animateContentSize(
+        Modifier
+          .animateContentSize(
           animationSpec = tween(durationMillis = animationMilliseconds)
         ),
       horizontalArrangement = Arrangement.spacedBy(16.dp)

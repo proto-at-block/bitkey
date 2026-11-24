@@ -2,18 +2,30 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-build-tools-api",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-build-tools-api-2.2.20.jar": "fd9947b3a17621a86fabd953af87f34bd2bb7f8b26dae92c1ed7be7472f44c3b"
+                        "kotlin-build-tools-api-2.3.21.jar": "b2e5cc2666c100079ed343618528eb820dcfa5095095e30f2dd19c60dff7e462"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
                 "gradle-plugins[build-logic]",
                 "kotlin-compiler"
+            ]
+        },
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-build-tools-api-2.4.21.jar": "c5cd6a49bd072b529ae10809111c16a7aa0f92147e95d288354017fd65799461"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
             ]
         }
     ]

@@ -35,18 +35,53 @@ class ChaincodeDelegationTweakServiceImplTest : FunSpec({
 
   val keyboxDao = KeyboxDaoMock(turbine = turbines::create, defaultActiveKeybox = PrivateWalletKeyboxMock)
   val psbtUtils = PsbtUtilsFake()
+  val changeCommitmentService = ChangeCommitmentServiceFake()
   val appPrivateKeyDao = AppPrivateKeyDaoFake()
 
   val service = ChaincodeDelegationTweakServiceImpl(
     psbtUtils = psbtUtils,
+    changeCommitmentService = changeCommitmentService,
     appPrivateKeyDao = appPrivateKeyDao,
     keyboxDao = keyboxDao
   )
+
+  test("final proof preparation uses regenerated tweaks and current keyset registration") {
+    val commitment = ChangeCommitmentState("11".repeat(32), ChangeCommitmentWindow(7, 12, 1))
+    val result = service.psbtWithTweaksAndChangeProofs(
+      originalPsbt, AppSpendingPrivateKeyMock.key, PrivateSpendingKeysetMock, commitment
+    ).shouldBeOk()
+    result shouldBe originalPsbt.copy(base64 = "psbt-with-change-proofs")
+    val (tweaked, keys, receivedState) = changeCommitmentService.changeProofCalls.single()
+    tweaked.base64 shouldBe "psbt-with-tweaks"
+    keys.keysetId shouldBe PrivateSpendingKeysetMock.f8eSpendingKeyset.keysetId
+    keys.appAccountDpub shouldBe PrivateSpendingKeysetMock.appKey.key
+    keys.hwAccountDpub shouldBe PrivateSpendingKeysetMock.hardwareKey.key
+    receivedState shouldBe commitment
+  }
+
+  test("missing registration fails before proof preparation and clears cached state") {
+    service.psbtWithTweaksAndChangeProofs(
+      originalPsbt, AppSpendingPrivateKeyMock.key, PrivateSpendingKeysetMock, null
+    ).shouldBeErrOfType<ChaincodeDelegationError.ChangeCommitmentMissing>()
+    changeCommitmentService.changeProofCalls shouldBe emptyList()
+    changeCommitmentService.cacheClearCount shouldBe 1
+  }
+
+  test("proof failure is returned without falling back to the tweaked PSBT") {
+    changeCommitmentService.psbtWithChangeProofsResult = ChaincodeDelegationResult.Err(
+      ChaincodeDelegationError.ChangeCommitmentRootMismatch(null, "stale root")
+    )
+    service.psbtWithTweaksAndChangeProofs(
+      originalPsbt, AppSpendingPrivateKeyMock.key, PrivateSpendingKeysetMock,
+      ChangeCommitmentState("11".repeat(32), ChangeCommitmentWindow(7, 12, 1))
+    ).shouldBeErrOfType<ChaincodeDelegationError.ChangeCommitmentRootMismatch>()
+  }
 
   beforeTest {
     appPrivateKeyDao.reset()
     keyboxDao.reset()
     psbtUtils.reset()
+    changeCommitmentService.reset()
   }
 
   fun createPrivateKeyset(

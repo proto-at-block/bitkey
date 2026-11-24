@@ -5,11 +5,14 @@ import build.wallet.bitcoin.sync.DefaultServerSettingWithPreviousServerMock
 import build.wallet.bitcoin.sync.ElectrumServerSettingProviderMock
 import build.wallet.bitcoin.sync.UserDefinedServerSettingMock
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.f8e.debug.NetworkingDebugServiceFake
 import build.wallet.feature.FeatureFlagDaoFake
 import build.wallet.feature.flags.Bdk2FeatureFlag
 import build.wallet.feature.flags.setBdk2Enabled
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlin.time.Duration.Companion.seconds
 
 class BdkBlockchainProviderImplTests : FunSpec({
   val bdkBlockchain =
@@ -33,18 +36,21 @@ class BdkBlockchainProviderImplTests : FunSpec({
   val featureFlagDao = FeatureFlagDaoFake()
   val bdk2FeatureFlag = Bdk2FeatureFlag(featureFlagDao)
   val electrumServerSettingProvider = ElectrumServerSettingProviderMock(turbines::create)
+  val networkingDebugService = NetworkingDebugServiceFake()
 
   val provider = BdkBlockchainProviderImpl(
     bdkBlockchainFactory,
     legacyBdkBlockchainFactory,
     bdk2FeatureFlag,
-    electrumServerSettingProvider
+    electrumServerSettingProvider,
+    networkingDebugService
   )
 
   beforeTest {
     provider.reset()
     electrumServerSettingProvider.reset()
     featureFlagDao.reset()
+    networkingDebugService.reset()
     bdk2FeatureFlag.reset()
     bdk2FeatureFlag.initializeFromDao()
     bdkBlockchainFactory.reset(BdkResult.Ok(bdkBlockchain))
@@ -237,6 +243,23 @@ class BdkBlockchainProviderImplTests : FunSpec({
 
     // Provider should know that we have swapped underlying Electrum server to connect and update
     // its cache.
+    provider.blockchain().shouldBe(BdkResult.Ok(legacyBdkBlockchain))
+  }
+
+  test("fail Electrum connections debug toggle fails every connection, even cached ones") {
+    fun BdkResult<*>.shouldBeDebugConnectionFailure() {
+      shouldBeInstanceOf<BdkResult.Err<*>>().error.cause
+        .shouldBeInstanceOf<ElectrumConnectionsDisabledException>()
+    }
+    provider.blockchain().shouldBe(BdkResult.Ok(legacyBdkBlockchain))
+
+    networkingDebugService.setFailElectrumConnections(true)
+    provider.blockchain().shouldBeDebugConnectionFailure()
+    provider.legacyBlockchain().shouldBeDebugConnectionFailure()
+    provider.getBlockchain(UserDefinedServerSettingMock.server, 5.seconds)
+      .shouldBeDebugConnectionFailure()
+
+    networkingDebugService.setFailElectrumConnections(false)
     provider.blockchain().shouldBe(BdkResult.Ok(legacyBdkBlockchain))
   }
 })

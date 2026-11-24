@@ -47,6 +47,13 @@ class GettingStartedTaskDaoMock(
     return clearTasksResult
   }
 
+  var clearCompletedTasksResult: Result<Unit, Error> = Ok(Unit)
+
+  override suspend fun clearCompletedTasks(): Result<Unit, Error> {
+    gettingStartedTasks.emit(gettingStartedTasks.value.filterNot { it.state == TaskState.Complete })
+    return clearCompletedTasksResult
+  }
+
   fun reset() {
     gettingStartedTasks.value = emptyList()
   }

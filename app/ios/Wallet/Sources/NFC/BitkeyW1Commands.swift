@@ -597,6 +597,13 @@ public final class BitkeyW1Commands: NfcCommands {
         case let .signActionProof(signature):
             let hexSignature = signature.map { String(format: "%02x", $0) }.joined()
             return Shared.ConfirmationResultSignActionProof(signature: hexSignature)
+        case let .deriveChangeCommitment(root, rangeStart, rangeEnd, signature):
+            return Shared.ConfirmationResultDeriveChangeCommitment(
+                root: root.map { KotlinUByte(value: $0) },
+                rangeStart: rangeStart,
+                rangeEnd: rangeEnd,
+                signature: signature.map { KotlinUByte(value: $0) }
+            )
         case let .signTx(signatures):
             let sharedSigs = signatures.map { sig in
                 Shared.ConfirmationResultInputSignature(
@@ -675,6 +682,8 @@ public final class BitkeyW1Commands: NfcCommands {
                 spendingKeyDpub: spendingKeyDpub,
                 accessTokenSignature: accessTokenSignature.map { KotlinUByte(value: $0) }
             )
+        case let .batchSweepApproved(numTransactions):
+            return Shared.ConfirmationResultBatchSweepApproved(numTransactions: numTransactions)
         }
     }
 

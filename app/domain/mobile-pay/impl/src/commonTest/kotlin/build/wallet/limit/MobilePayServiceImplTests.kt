@@ -12,28 +12,46 @@ import build.wallet.analytics.events.EventTrackerMock
 import build.wallet.analytics.events.TrackedAction
 import build.wallet.analytics.v1.Action.ACTION_APP_MOBILE_TRANSACTIONS_DISABLED
 import build.wallet.analytics.v1.Action.ACTION_APP_MOBILE_TRANSACTIONS_ENABLED
+import build.wallet.bdk.bindings.BdkOutPoint
+import build.wallet.bitcoin.balance.BitcoinBalanceFake
+import build.wallet.bitcoin.metadata.FrozenOutPointsReaderFake
+import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.transactions.BitcoinWalletServiceFake
 import build.wallet.bitcoin.transactions.Psbt
 import build.wallet.bitcoin.transactions.PsbtMock
 import build.wallet.bitcoin.transactions.TransactionsDataMock
+import build.wallet.bitcoin.utxo.Utxos
+import build.wallet.bitcoin.wallet.SpendingWalletMock
+import build.wallet.bitkey.f8e.ChangeCommitment
 import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.bitkey.keybox.LiteAccountMock
 import build.wallet.bitkey.keybox.PrivateAccountMock
+import build.wallet.bitkey.keybox.withNewSpendingKeyset
+import build.wallet.chaincode.delegation.ChaincodeDelegationError
 import build.wallet.chaincode.delegation.ChaincodeDelegationTweakServiceFake
+import build.wallet.changecommitment.ChangeCommitmentEnrollmentError
+import build.wallet.changecommitment.ChangeCommitmentEnrollmentServiceFake
+import build.wallet.changecommitment.ChangeCommitmentSigningServiceFake
 import build.wallet.coroutines.createBackgroundScope
 import build.wallet.coroutines.turbine.awaitNoEvents
 import build.wallet.coroutines.turbine.awaitUntil
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.f8e.auth.HwFactorProofOfPossession
 import build.wallet.f8e.auth.PrivilegedActionProof
+import build.wallet.f8e.mobilepay.MobilePayChangeCommitmentError
 import build.wallet.f8e.mobilepay.MobilePaySigningF8eClientMock
 import build.wallet.f8e.mobilepay.MobilePaySpendingLimitF8eClientMock
 import build.wallet.f8e.mobilepay.isServerSigned
 import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.FeatureFlagValue.BooleanFlag
+import build.wallet.feature.flags.Bdk2FeatureFlag
+import build.wallet.feature.flags.ChangeCommitmentEnrollmentFeatureFlag
+import build.wallet.feature.flags.ChangeCommitmentSigningFeatureFlag
 import build.wallet.ktor.result.HttpError
 import build.wallet.limit.MobilePayData.MobilePayEnabledData
 import build.wallet.limit.MobilePayStatus.MobilePayDisabled
 import build.wallet.limit.MobilePayStatus.MobilePayEnabled
+import build.wallet.logging.LogWriterMock
 import build.wallet.money.BitcoinMoney
 import build.wallet.money.FiatMoney.Companion.eur
 import build.wallet.money.FiatMoney.Companion.usd
@@ -45,11 +63,15 @@ import build.wallet.money.exchange.USDtoBTC
 import build.wallet.platform.app.AppSessionManagerFake
 import build.wallet.platform.settings.Locale
 import build.wallet.testing.shouldBeOk
+import co.touchlab.kermit.Severity
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.getError
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -58,10 +80,14 @@ import io.kotest.matchers.types.shouldBeTypeOf
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import co.touchlab.kermit.Logger as KermitLogger
 
 class MobilePayServiceImplTests : FunSpec({
+  val commitmentSigning = ChangeCommitmentSigningServiceFake()
+  val enrollmentService = ChangeCommitmentEnrollmentServiceFake()
   val eventTracker = EventTrackerMock(turbines::create)
   val spendingLimitDao = SpendingLimitDaoFake()
   val spendingLimitF8eClient = MobilePaySpendingLimitF8eClientMock()
@@ -74,7 +100,12 @@ class MobilePayServiceImplTests : FunSpec({
   val mobilePaySigningF8eClient = MobilePaySigningF8eClientMock(turbines::create)
   val exchangeRateService = ExchangeRateServiceFake()
   val featureFlagDao = FeatureFlagDaoFake()
+  val signingFlag = ChangeCommitmentSigningFeatureFlag(featureFlagDao)
+  val commitmentFlag = ChangeCommitmentEnrollmentFeatureFlag(featureFlagDao)
   val chaincodeDelegationTweakService = ChaincodeDelegationTweakServiceFake()
+  val frozenOutPointsReader = FrozenOutPointsReaderFake()
+  val bdk2Flag = Bdk2FeatureFlag(featureFlagDao)
+  val spendingWallet = SpendingWalletMock(turbines::create)
   val syncFrequency = 100.milliseconds
 
   val mobilePayBalance = MobilePayBalance(
@@ -99,7 +130,10 @@ class MobilePayServiceImplTests : FunSpec({
   lateinit var mobilePayService: MobilePayServiceImpl
 
   beforeTest {
+    enrollmentService.reset()
+    commitmentSigning.reset()
     spendingLimitDao.reset()
+    spendingLimitF8eClient.reset()
     appSessionManager.reset()
     bitcoinWalletService.reset()
     mobilePayStatusProvider.reset()
@@ -110,9 +144,19 @@ class MobilePayServiceImplTests : FunSpec({
     mobilePaySigningF8eClient.reset()
     exchangeRateService.reset()
     featureFlagDao.reset()
+    commitmentFlag.setFlagValue(BooleanFlag(false))
+    signingFlag.setFlagValue(BooleanFlag(true))
     chaincodeDelegationTweakService.reset()
+    frozenOutPointsReader.reset()
+    bdk2Flag.setFlagValue(BooleanFlag(true))
+    bdk2Flag.initializeFromDao()
+    spendingWallet.reset()
 
     mobilePayService = MobilePayServiceImpl(
+      changeCommitmentEnrollmentService = enrollmentService,
+      changeCommitmentSigningService = commitmentSigning,
+      changeCommitmentEnrollmentFeatureFlag = commitmentFlag,
+      changeCommitmentSigningFeatureFlag = signingFlag,
       eventTracker = eventTracker,
       spendingLimitDao = spendingLimitDao,
       spendingLimitF8eClient = spendingLimitF8eClient,
@@ -125,17 +169,132 @@ class MobilePayServiceImplTests : FunSpec({
       mobilePaySigningF8eClient = mobilePaySigningF8eClient,
       mobilePaySyncFrequency = MobilePaySyncFrequency(syncFrequency),
       exchangeRateService = exchangeRateService,
-      chaincodeDelegationTweakService = chaincodeDelegationTweakService
+      chaincodeDelegationTweakService = chaincodeDelegationTweakService,
+      frozenOutPointsReader = frozenOutPointsReader,
+      bdk2FeatureFlag = bdk2Flag
     )
   }
 
   val proof = PrivilegedActionProof.HwKeyProof(HwFactorProofOfPossession(""))
+
+  listOf(false, true).forEach { enrolled ->
+    test("signing rollback bypasses proof signing and recovery with enrolled=$enrolled") {
+      signingFlag.setFlagValue(BooleanFlag(false))
+      commitmentFlag.setFlagValue(BooleanFlag(true))
+      val keyset = PrivateAccountMock.keybox.activeSpendingKeyset
+      val metadata = ChangeCommitment(
+        "ab".repeat(32), 0, 8, 1, Instant.parse("2026-10-08T00:00:00Z")
+      )
+      val rollbackAccount = PrivateAccountMock.copy(
+        keybox = PrivateAccountMock.keybox.withNewSpendingKeyset(
+          keyset.copy(f8eSpendingKeyset = keyset.f8eSpendingKeyset.copy(
+            changeCommitment = metadata.takeIf { enrolled }
+          ))
+        )
+      )
+      accountService.setActiveAccount(rollbackAccount)
+      val failure = MobilePayChangeCommitmentError.CommitmentRequired
+      mobilePaySigningF8eClient.signWithSpecificKeysetResult = Err(failure)
+      mobilePayService.signPsbtWithMobilePay(PsbtMock, FakeTxVerificationApproval) shouldBe
+        Err(failure)
+      mobilePaySigningF8eClient.signWithSpecificKeysetCalls.awaitItem() shouldBe
+        (chaincodeDelegationTweakService.psbtMock to FakeTxVerificationApproval)
+      commitmentSigning.psbts shouldBe emptyList()
+      commitmentSigning.unprovedPsbts shouldBe emptyList()
+      accountService.accountState.value shouldBe Ok(ActiveAccount(rollbackAccount))
+    }
+  }
+
+  test("server index limit rejection is terminal without enrollment or a signing retry") {
+    val error = MobilePayChangeCommitmentError.IndexLimitExceeded
+    mobilePaySigningF8eClient.signWithSpecificKeysetResult = Err(error)
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null) shouldBe Err(error)
+    mobilePaySigningF8eClient.signWithSpecificKeysetCalls.awaitItem() shouldBe (PsbtMock to null)
+    enrollmentService.calls shouldBe 0
+    // A retry leaves an unconsumed network call and fails the turbine test scope.
+  }
+
+  test("unenrolled private send delegates its first request and recovery to one coordinator") {
+    accountService.setActiveAccount(PrivateAccountMock)
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, FakeTxVerificationApproval) shouldBe Ok(PsbtMock)
+    commitmentSigning.psbts shouldBe emptyList()
+    commitmentSigning.unprovedPsbts shouldBe listOf(PsbtMock)
+    // Any direct network call would leave an unconsumed turbine event.
+  }
+
+  test("unenrolled private send preserves terminal coordinator failure") {
+    accountService.setActiveAccount(PrivateAccountMock)
+    commitmentSigning.result = Err(MobilePayChangeCommitmentError.IndexLimitExceeded)
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null) shouldBe
+      Err(MobilePayChangeCommitmentError.IndexLimitExceeded)
+    commitmentSigning.unprovedPsbts shouldBe listOf(PsbtMock)
+  }
+
+  test("private send through commitment signing leaves reserving change to that service") {
+    bitcoinWalletService.spendingWallet.value = spendingWallet
+    accountService.setActiveAccount(PrivateAccountMock)
+
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null).shouldBeOk()
+
+    commitmentSigning.unprovedPsbts shouldBe listOf(PsbtMock)
+    // It reserves just before each F8e request, so a failure before then costs no change index.
+    spendingWallet.reservedChange.shouldBeEmpty()
+  }
+
+  test("registered private wallets keep proving with enrollment off but cannot register") {
+    val keyset = PrivateAccountMock.keybox.activeSpendingKeyset
+    val registered = keyset.copy(f8eSpendingKeyset = keyset.f8eSpendingKeyset.copy(
+      changeCommitment = ChangeCommitment(
+        "ab".repeat(32), 0, 8, 1, Instant.parse("2026-10-08T00:00:00Z")
+      )
+    ))
+    accountService.setActiveAccount(
+      PrivateAccountMock.copy(keybox = PrivateAccountMock.keybox.withNewSpendingKeyset(registered))
+    )
+    mobilePayService.signPsbtWithMobilePay(
+      PsbtMock, null,
+      authorizeChangeCommitment = { error("Flag off must not pass authorization") }
+    ) shouldBe Ok(PsbtMock)
+    commitmentSigning.psbts shouldBe listOf(PsbtMock)
+    commitmentSigning.authorizationAvailable shouldBe listOf(false)
+  }
+
+  test("enrollment on passes explicit authorizer to private proof signing") {
+    accountService.setActiveAccount(PrivateAccountMock)
+    commitmentFlag.setFlagValue(BooleanFlag(true))
+    mobilePayService.signPsbtWithMobilePay(
+      PsbtMock, null, authorizeChangeCommitment = { error("fake does not authorize") }
+    ) shouldBe Ok(PsbtMock)
+    commitmentSigning.authorizationAvailable shouldBe listOf(true)
+  }
+
+  test("legacy signing ignores the commitment gate") {
+    commitmentFlag.setFlagValue(BooleanFlag(true))
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null).shouldBeOk()
+    mobilePaySigningF8eClient.signWithSpecificKeysetCalls.awaitItem() shouldBe (PsbtMock to null)
+    commitmentSigning.psbts shouldBe emptyList()
+  }
+
+  test("pending enrollment blocks limit changes but signing delegates remediation") {
+    accountService.setActiveAccount(PrivateAccountMock)
+    enrollmentService.pending.value = Ok(true)
+    mobilePayService.setLimit(SpendingLimitMock, proof, Locale("en-US")) shouldBe
+      Err(ChangeCommitmentEnrollmentError.EnrollmentRequired)
+    commitmentFlag.setFlagValue(BooleanFlag(true))
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null) shouldBe Ok(PsbtMock)
+    commitmentSigning.psbts shouldBe listOf(PsbtMock)
+    // Unconsumed network/analytics turbines fail this test if either operation has side effects.
+  }
 
   test("executeWork refreshes mobile pay status when transactions are loaded") {
     // Use a larger sync frequency here to ensure we only capture the initial refresh call
     // and not any periodic syncs, otherwise this test can become flaky.
     val testSyncFrequency = 10.seconds
     val testService = MobilePayServiceImpl(
+      changeCommitmentEnrollmentService = enrollmentService,
+      changeCommitmentSigningService = commitmentSigning,
+      changeCommitmentEnrollmentFeatureFlag = commitmentFlag,
+      changeCommitmentSigningFeatureFlag = signingFlag,
       eventTracker = eventTracker,
       spendingLimitDao = spendingLimitDao,
       spendingLimitF8eClient = spendingLimitF8eClient,
@@ -148,7 +307,9 @@ class MobilePayServiceImplTests : FunSpec({
       mobilePaySigningF8eClient = mobilePaySigningF8eClient,
       mobilePaySyncFrequency = MobilePaySyncFrequency(testSyncFrequency),
       exchangeRateService = exchangeRateService,
-      chaincodeDelegationTweakService = chaincodeDelegationTweakService
+      chaincodeDelegationTweakService = chaincodeDelegationTweakService,
+      frozenOutPointsReader = frozenOutPointsReader,
+      bdk2FeatureFlag = bdk2Flag
     )
 
     createBackgroundScope().launch {
@@ -215,6 +376,31 @@ class MobilePayServiceImplTests : FunSpec({
     eventTracker.eventCalls.awaitItem().shouldBe(
       TrackedAction(ACTION_APP_MOBILE_TRANSACTIONS_ENABLED)
     )
+  }
+
+  listOf(
+    Triple("offline", HttpError.NetworkError(Error("offline")), Severity.Info),
+    Triple("unexpected", HttpError.UnhandledException(Error("unexpected")), Severity.Error),
+    Triple("policy rejection", MobilePayChangeCommitmentError.CommitmentRequired, Severity.Error)
+  ).forEach { (description, failure, severity) ->
+    test("setting a limit logs $description at $severity and preserves the previous limit") {
+      spendingLimitDao.saveAndSetSpendingLimit(SpendingLimitMock)
+      spendingLimitF8eClient.setSpendingLimitResult = Err(failure)
+      val logWriter = LogWriterMock()
+      val previousWriters = KermitLogger.config.logWriterList
+      KermitLogger.addLogWriter(logWriter)
+      try {
+        mobilePayService.setLimit(SpendingLimitMock2, proof, Locale("en-US"))
+          .getError().shouldBe(failure)
+
+        val log = logWriter.logs.single { it.throwable === failure }
+        log.severity.shouldBe(severity)
+        spendingLimitDao.activeSpendingLimit().firstOrNull().shouldBe(SpendingLimitMock)
+        eventTracker.eventCalls.expectNoEvents()
+      } finally {
+        KermitLogger.setLogWriters(previousWriters)
+      }
+    }
   }
 
   test("update mobile pay limit") {
@@ -617,7 +803,48 @@ class MobilePayServiceImplTests : FunSpec({
     mobilePaySigningF8eClient.signWithSpecificKeysetCalls.awaitItem().shouldBeTypeOf<Pair<Psbt, *>>().first.shouldBe(PsbtMock)
   }
 
-  test("psbt is tweaked before signing when active keyset is private") {
+  test("signing a psbt with mobile pay reserves its change before F8e publishes it") {
+    bitcoinWalletService.spendingWallet.value = spendingWallet
+    var reservedWhenSigned: List<Psbt>? = null
+    mobilePaySigningF8eClient.onSignWithSpecificKeyset = {
+      reservedWhenSigned = spendingWallet.reservedChange.toList()
+    }
+
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null).shouldBeOk()
+
+    mobilePaySigningF8eClient.signWithSpecificKeysetCalls.awaitItem()
+    reservedWhenSigned.shouldBe(listOf(PsbtMock))
+    // F8e's signatures aren't verified, so its response isn't recorded in the wallet.
+    spendingWallet.recordedBroadcasts.shouldBeEmpty()
+  }
+
+  test("failing to sign a psbt with mobile pay keeps its change reserved but records nothing in the wallet") {
+    bitcoinWalletService.spendingWallet.value = spendingWallet
+    mobilePaySigningF8eClient.signWithSpecificKeysetResult =
+      Err(HttpError.NetworkError(Error("no sign")))
+
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null).isErr.shouldBeTrue()
+
+    mobilePaySigningF8eClient.signWithSpecificKeysetCalls.awaitItem()
+    // F8e may have published the transaction even though the request failed.
+    spendingWallet.reservedChange.shouldContainExactly(PsbtMock)
+    spendingWallet.recordedBroadcasts.shouldBeEmpty()
+  }
+
+  test("failing to tweak a private psbt on the legacy path reserves no change") {
+    bitcoinWalletService.spendingWallet.value = spendingWallet
+    signingFlag.setFlagValue(BooleanFlag(false))
+    chaincodeDelegationTweakService.psbtWithTweaksResult =
+      Err(ChaincodeDelegationError.TweakComputation(null, "no tweak"))
+    accountService.setActiveAccount(PrivateAccountMock)
+
+    mobilePayService.signPsbtWithMobilePay(PsbtMock, null).isErr.shouldBeTrue()
+
+    spendingWallet.reservedChange.shouldBeEmpty()
+  }
+
+  test("private psbt is tweaked on legacy path when commitment signing is off") {
+    signingFlag.setFlagValue(BooleanFlag(false))
     val tweakedPsbt = PsbtMock.copy(base64 = "tweaked-${PsbtMock.base64}")
     chaincodeDelegationTweakService.psbtWithTweaksResult = Ok(tweakedPsbt)
     accountService.setActiveAccount(PrivateAccountMock)
@@ -716,5 +943,95 @@ class MobilePayServiceImplTests : FunSpec({
     ).shouldBe(
       DailySpendingLimitStatus.RequiresHardware
     )
+  }
+
+  context("Send Max with frozen coins") {
+    // 100k sats in total, 90k of them frozen, with 20k sats of Mobile Pay allowance left.
+    val frozenCoin = BdkOutPoint(txid = "aa".repeat(32), vout = 0u)
+    val unfrozenCoin = BdkOutPoint(txid = "bb".repeat(32), vout = 1u)
+    val templateUtxo = TransactionsDataMock.utxos.confirmed.single()
+    fun utxo(
+      outPoint: BdkOutPoint,
+      sats: ULong,
+    ) = templateUtxo.copy(outPoint = outPoint, txOut = templateUtxo.txOut.copy(value = sats))
+    val transactionsData = TransactionsDataMock.copy(
+      balance = BitcoinBalanceFake(confirmed = BitcoinMoney.sats(100_000)),
+      utxos = Utxos(
+        confirmed = setOf(utxo(frozenCoin, 90_000u), utxo(unfrozenCoin, 10_000u)),
+        unconfirmed = emptySet()
+      )
+    )
+
+    suspend fun startWithAllowanceLeft() {
+      // Keep the periodic status refresh, which starts once transactions load, out of these tests.
+      appSessionManager.appDidEnterBackground()
+      createBackgroundScope().launch {
+        mobilePayService.executeWork()
+      }
+      bitcoinWalletService.transactionsData.value = transactionsData
+      accountService.accountState.value = Ok(ActiveAccount(FullAccountMock))
+      mobilePayStatusProvider.status.value = mobilePayEnabled.copy(
+        balance = mobilePayBalance.copy(available = BitcoinMoney.sats(20_000))
+      )
+      mobilePayService.mobilePayData.test {
+        awaitUntil { it is MobilePayEnabledData }
+      }
+    }
+
+    fun sendMaxStatus() = mobilePayService.getDailySpendingLimitStatus(BitcoinTransactionSendAmount.SendAll)
+
+    test("is checked at the unfrozen balance, which is what moves") {
+      frozenOutPointsReader.freeze(frozenCoin)
+      startWithAllowanceLeft()
+
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.MobilePayAvailable)
+    }
+
+    test("is checked at the whole balance once the coin is unfrozen") {
+      frozenOutPointsReader.freeze(frozenCoin)
+      startWithAllowanceLeft()
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.MobilePayAvailable)
+
+      frozenOutPointsReader.freeze()
+
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.RequiresHardware)
+    }
+
+    test("is checked at the whole balance when nothing is frozen") {
+      startWithAllowanceLeft()
+
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.RequiresHardware)
+    }
+
+    test("is checked at the whole balance on legacy BDK, which spends frozen coins") {
+      bdk2Flag.setFlagValue(BooleanFlag(false))
+      bdk2Flag.initializeFromDao()
+      frozenOutPointsReader.freeze(frozenCoin)
+      startWithAllowanceLeft()
+
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.RequiresHardware)
+    }
+
+    test("is checked at the whole balance once freezes can't be read") {
+      frozenOutPointsReader.freeze(frozenCoin)
+      startWithAllowanceLeft()
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.MobilePayAvailable)
+
+      frozenOutPointsReader.result = Err(Error("db"))
+
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.RequiresHardware)
+    }
+
+    test("is checked at the unfrozen balance again once a reader that threw recovers") {
+      frozenOutPointsReader.throwOnNextCollect = RuntimeException("db")
+      frozenOutPointsReader.freeze(frozenCoin)
+      startWithAllowanceLeft()
+      sendMaxStatus().shouldBe(DailySpendingLimitStatus.RequiresHardware)
+
+      // Mobile Pay collects again after its first retry delay of a second.
+      eventually(5.seconds) {
+        sendMaxStatus().shouldBe(DailySpendingLimitStatus.MobilePayAvailable)
+      }
+    }
   }
 })

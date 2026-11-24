@@ -2,11 +2,11 @@
     "module-identifier": "com.android.databinding:baseLibrary",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "baseLibrary-8.10.1.jar": "794113709dab21b06c262b3795e73cb708fbacae61715f34361e1af6237a1870"
+                        "baseLibrary-9.5.1.jar": "96ba2a5f000846d317acdd90de6a7429701ac56573de2ccc8423d2ba40446fd9"
                     }
                 }
             ],

@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import bitkey.ui.framework_public.generated.resources.Res
 import build.wallet.ui.components.loading.LoadingBadge
@@ -151,4 +153,29 @@ fun UrlImage(
     is AsyncImagePainter.State.Error,
     -> fallbackContent()
   }
+}
+
+/**
+ * The image at [imageUrl] as a painter, once it has loaded, or null while it loads and if it
+ * can't. For drawing a remote image somewhere other than an [Image], such as into a bitmap. The
+ * image is decoded to fit a square of side [size], the largest it will be drawn.
+ */
+@Composable
+fun rememberLoadedUrlPainter(
+  imageUrl: String,
+  size: Dp,
+): Painter? {
+  val platformContext = LocalPlatformContext.current
+  // A painter that's never drawn can't take its size from the layout, so it'd never load.
+  val sizePx = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(1)
+  val imageRequest = remember(imageUrl, sizePx) {
+    ImageRequest.Builder(platformContext)
+      .decoderFactory(SvgDecoder.Factory())
+      .data(imageUrl)
+      .size(sizePx)
+      .build()
+  }
+  val painter = rememberAsyncImagePainter(model = imageRequest)
+  val state by painter.state.collectAsState()
+  return (state as? AsyncImagePainter.State.Success)?.painter
 }

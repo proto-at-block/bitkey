@@ -16,20 +16,20 @@ class TestConfigurationsTests : FunSpec({
       val extension1 = ExtensionMock(id = "1")
       val extension2 = ExtensionMock(id = "2")
 
-      testConfiguration.registeredExtensions().shouldNotContain(extension1)
+      testConfiguration.extensions().shouldNotContain(extension1)
 
       // Register and create extension for the first time
       testConfiguration.extensionLazy { extension1 }.shouldBe(extension1)
-      testConfiguration.registeredExtensions().shouldContain(extension1)
+      testConfiguration.extensions().shouldContain(extension1)
 
       // Attempt to register and create the same extension instance
       testConfiguration.extensionLazy { extension1 }.shouldBe(extension1)
-      testConfiguration.registeredExtensions().shouldContain(extension1)
+      testConfiguration.extensions().shouldContain(extension1)
 
       // Attempt to register extension of the same type but different instance - reuses previously
       // registered extension
       testConfiguration.extensionLazy { extension2 }.shouldBe(extension1)
-      testConfiguration.registeredExtensions().shouldContain(extension1)
+      testConfiguration.extensions().shouldContain(extension1)
     }
   }
 })

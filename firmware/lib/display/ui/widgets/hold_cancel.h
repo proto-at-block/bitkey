@@ -39,6 +39,9 @@ typedef struct {
   uint32_t completion_delay_ms;
   uint32_t followup_delay_ms;
   bool hide_after_complete;
+  // Optional immediate notification when the physical hold completes. The
+  // normal completion callback still follows the configured presentation delay.
+  hold_cancel_complete_cb_t hold_completed_cb;
 } hold_cancel_options_t;
 
 /**
@@ -57,6 +60,7 @@ typedef struct {
   lv_obj_t* dismiss_btn_container;  // Dismiss button pill container
   lv_obj_t* dismiss_btn_icon;       // Dismiss button back arrow icon
 
+  hold_cancel_complete_cb_t hold_completed_cb;
   hold_cancel_complete_cb_t complete_cb;  // Called when hold completes
   hold_cancel_dismiss_cb_t dismiss_cb;    // Called when dismissed
   void* user_data;                        // User data for callbacks

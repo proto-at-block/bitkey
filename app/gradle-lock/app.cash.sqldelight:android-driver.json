@@ -2,16 +2,11 @@
     "module-identifier": "app.cash.sqldelight:android-driver",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "android-driver-2.0.2-debug.aar": "c48e51bd283a83dbe8e25c87677ef5bad6d722c5cebaea47765c58afe4a18420"
-                    }
-                },
-                {
-                    "artifacts": {
-                        "android-driver-2.0.2-release.aar": "5291d833dd8ce313ff4b6c65ea55a2db5dfbaed9c3b0fc51da68c5c3fd0c5686"
+                        "android-driver-2.3.2.aar": "50c92e248d48f85a67390469254261a3bcd2295bf4f031f442396610b012ffeb"
                     }
                 }
             ],

@@ -79,6 +79,7 @@ class ProofOfPossessionNfcStateMachineImpl(
             shouldLock = props.shouldLock,
             eventTrackerContext = NfcEventTrackerScreenIdContext.HW_PROOF_OF_POSSESSION,
             hardwareTypeOverride = props.requiredHardwareType,
+            tapPromptDeviceName = props.tapPromptDeviceName,
             // The lost-hardware cancellation flow taps the replacement hardware to cancel
             // an in-progress D+N — skip the guard that would otherwise block it.
             skipLostHardwareCheck =
@@ -118,7 +119,8 @@ class ProofOfPossessionNfcStateMachineImpl(
             screenPresentationStyle = props.screenPresentationStyle,
             hardwareVerification = props.hardwareVerification,
             eventTrackerContext = NfcEventTrackerScreenIdContext.HW_PROOF_OF_POSSESSION,
-            hardwareTypeOverride = props.requiredHardwareType
+            hardwareTypeOverride = props.requiredHardwareType,
+            tapPromptDeviceName = props.tapPromptDeviceName
           )
         }
       }

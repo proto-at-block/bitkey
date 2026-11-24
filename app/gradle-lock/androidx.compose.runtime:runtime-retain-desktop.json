@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.runtime:runtime-retain-desktop",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-retain-desktop-1.10.0.jar": "463ee9c1e93d1b913458bfecc96d128a3574a802f41c8c9781d7320c3b55ed8b"
+                        "runtime-retain-desktop-1.11.2.jar": "9b7e62a7df333c33eff9e1a6d6c2508a4d8fe4b7a43778075538fe3da4bc4485"
                     }
                 }
             ],

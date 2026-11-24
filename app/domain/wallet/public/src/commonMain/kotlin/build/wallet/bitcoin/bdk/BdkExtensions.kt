@@ -62,8 +62,11 @@ fun BdkTxBuilder.destination(
 
 fun BdkTxBuilder.coinSelectionStrategy(coinSelectionStrategy: CoinSelectionStrategy) =
   when (coinSelectionStrategy) {
-    CoinSelectionStrategy.Default -> this
+    // Legacy BDK doesn't apply freezes, so both automatic strategies behave the same.
+    CoinSelectionStrategy.Default, CoinSelectionStrategy.IncludeFrozen -> this
     is CoinSelectionStrategy.Preselected -> addUtxos(coinSelectionStrategy.inputs.map { it.outpoint })
     is CoinSelectionStrategy.Strict -> addUtxos(coinSelectionStrategy.inputs.map { it.outpoint })
+      .manuallySelectedOnly()
+    is CoinSelectionStrategy.ManuallySelected -> addUtxos(coinSelectionStrategy.outPoints.toList())
       .manuallySelectedOnly()
   }

@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.material:material-ripple-android",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "material-ripple.aar": "ad7c12b3256ada337533ebb422c03a203e6e0d4226f83315d2abad16616d80be"
+                        "material-ripple.aar": "551cf18834d90a0a357bcbabe4011991a1e69f28d0c39e3652caada12d02ba12"
                     }
                 }
             ],

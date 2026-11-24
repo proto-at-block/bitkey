@@ -2,11 +2,11 @@
     "module-identifier": "org.ow2.asm:asm-analysis",
     "components": [
         {
-            "version": "9.7.1",
+            "version": "9.9",
             "variants": [
                 {
                     "artifacts": {
-                        "asm-analysis-9.7.1.jar": "85b29371884ba31bb76edf22323c2c24e172c3267a67152eba3d1ccc2e041ef2"
+                        "asm-analysis-9.9.jar": "6a15d28e8bd29ba4fd5bca4baf9b50e8fba2d7b51fbf78cfa0c875a7214c678b"
                     }
                 }
             ],

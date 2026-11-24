@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.ui:ui-geometry-iossimulatorarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "ui-geometry-iosSimulatorArm64Main-1.11.1.klib": "63deb24ab1fd3e060287cb4e0244f8344e5f6bfcc90dc1d16c3f0667b253f1e9"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "ui-geometry-iossimulatorarm64-1.11.1-metadata.jar": "c0e0a1c8d1f6ad6cf53a0317533712dbc0e38d1ceea57b5c9dda0ff4e43c2a9b"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

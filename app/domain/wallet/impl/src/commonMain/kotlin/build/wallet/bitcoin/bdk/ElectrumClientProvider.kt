@@ -2,6 +2,7 @@ package build.wallet.bitcoin.bdk
 
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
+import build.wallet.f8e.debug.NetworkingDebugService
 import build.wallet.platform.app.AppSessionManager
 import build.wallet.platform.app.AppSessionState.BACKGROUND
 import kotlinx.atomicfu.locks.ReentrantLock
@@ -15,6 +16,7 @@ import uniffi.bdk.ElectrumClient
 class ElectrumClientProviderImpl(
   appCoroutineScope: CoroutineScope,
   appSessionManager: AppSessionManager,
+  private val networkingDebugService: NetworkingDebugService,
 ) : ElectrumClientProvider {
   private val cacheLock = ReentrantLock()
   private var cachedElectrumClient: ElectrumClient? = null
@@ -33,11 +35,15 @@ class ElectrumClientProviderImpl(
   override fun <T> withClient(
     url: String,
     block: (ElectrumClient) -> T,
-  ): T =
-    cacheLock.withLock {
+  ): T {
+    if (networkingDebugService.config.value.failElectrumConnections) {
+      throw ElectrumConnectionsDisabledException()
+    }
+    return cacheLock.withLock {
       val client = getOrCreateLocked(url)
       block(client)
     }
+  }
 
   override fun invalidate(url: String) {
     cacheLock.withLock {
@@ -66,9 +72,31 @@ class ElectrumClientProviderImpl(
     }
 
     cachedElectrumClient?.close()
-    val client = ElectrumClient(url)
+    val client = ElectrumClient(
+      url = url,
+      socks5 = null,
+      timeoutSecs = SOCKET_TIMEOUT_SECS,
+      retry = RETRY_COUNT,
+      validateDomain = true
+    )
     cachedElectrumClient = client
     cachedElectrumUrl = url
     return client
+  }
+
+  private companion object {
+    /**
+     * Per-read/write socket timeout. Without one, electrum_client uses the OS default (no
+     * timeout), so a stalled server or half-open TCP connection blocks the sync, and every later
+     * sync that queues behind [cacheLock], indefinitely.
+     *
+     * The timeout applies to each socket read, not to a whole scan, so a 1000-stop-gap full scan
+     * with 100-script batches still completes as long as each batch response arrives in time.
+     * Slightly longer than legacy BDK's 5s to leave headroom for large batch responses.
+     */
+    const val SOCKET_TIMEOUT_SECS: UByte = 10u
+
+    /** Attempts per request before giving up. Matches legacy BDK's retry count. */
+    const val RETRY_COUNT: UByte = 5u
   }
 }

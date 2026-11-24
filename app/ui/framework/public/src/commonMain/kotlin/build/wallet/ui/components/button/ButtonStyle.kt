@@ -28,12 +28,17 @@ import build.wallet.ui.tokens.shouldRenderAllCaps
  * Styling configuration for a [Button].
  *
  * [textStyle] - styling configuration for a text content inside the button.
+ * [isTextButton] - controls text-button sizing (no horizontal padding / min width). This is a
+ * layout classification only and does not imply anything about the background.
+ * [hasBackground] - whether the button draws a background. Only buttons with a background are
+ * clipped to [shape]; backgroundless buttons are left unclipped so long labels aren't cropped.
  */
 data class ButtonStyle(
   val textStyle: TextStyle,
   val isAllCaps: Boolean,
   val shape: Shape,
   val isTextButton: Boolean,
+  val hasBackground: Boolean,
   val iconColor: Color,
   val iconSize: IconSize,
   val backgroundColor: Color,
@@ -65,6 +70,7 @@ fun WalletTheme.buttonStyle(
     iconColor = iconColor(treatment),
     iconSize = treatment.leadingIconSize,
     isTextButton = isTextButton,
+    hasBackground = treatment.hasBackground(),
     fillWidth = size == Footer,
     height = size.toHeight(),
     minWidth = size.toMinWidth(isTextButton),
@@ -79,6 +85,35 @@ private fun ButtonModel.Treatment.isTextButton(): Boolean =
     this == Tertiary ||
     this == TertiaryNoUnderline ||
     this == TertiaryNoUnderlineWhite
+
+/**
+ * Whether the treatment draws a background. Kept exhaustive (no `else`) so new treatments must
+ * explicitly opt in or out. Must stay consistent with [normalBackgroundColor] /
+ * [disabledBackgroundColor] returning [Color.Transparent].
+ */
+private fun ButtonModel.Treatment.hasBackground(): Boolean =
+  when (this) {
+    Tertiary,
+    TertiaryNoUnderline,
+    TertiaryNoUnderlineWhite,
+    TertiaryPrimary,
+    TertiaryPrimaryNoUnderline,
+    TertiaryDestructive,
+    -> false
+    Primary,
+    PrimaryDanger,
+    PrimaryDestructive,
+    Secondary,
+    SecondaryDestructive,
+    Translucent,
+    Translucent10,
+    BitkeyInteraction,
+    White,
+    Warning,
+    Accent,
+    Grayscale20,
+    -> true
+  }
 
 private fun ButtonModel.Treatment.textLabelType(): LabelType = LabelType.Body3Mono
 
@@ -96,6 +131,7 @@ private fun ButtonModel.Treatment.toTextStyle(
 }
 
 @Composable
+@ReadOnlyComposable
 private fun ButtonModel.Treatment.backgroundColor(
   enabled: Boolean,
 ): Color =
@@ -148,6 +184,9 @@ private fun textColor(
   if (treatment == SecondaryDestructive || treatment == TertiaryDestructive) {
     return colors.destructive
   }
+  if (treatment == PrimaryDanger) {
+    return colors.dangerButtonText
+  }
   return if (treatment.usesNeutralBackground()) {
     colors.inverseBackground
   } else {
@@ -162,6 +201,9 @@ private fun iconColor(
 ): Color {
   if (treatment == SecondaryDestructive || treatment == TertiaryDestructive) {
     return colors.destructive
+  }
+  if (treatment == PrimaryDanger) {
+    return colors.dangerButtonText
   }
   return if (treatment.usesNeutralBackground()) {
     colors.inverseBackground

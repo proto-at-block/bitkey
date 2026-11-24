@@ -7,9 +7,13 @@ import bitkey.account.HardwareType
 import build.wallet.bitcoin.fees.FeePolicy
 import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.bitcoin.transactions.BitcoinTransaction.ConfirmationStatus.Pending
+import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType
+import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.Outgoing
+import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.UtxoConsolidation
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod
 import build.wallet.coroutines.turbine.awaitUntil
+import build.wallet.feature.flags.setBdk2Enabled
 import build.wallet.feature.setFlagValue
 import build.wallet.money.BitcoinMoney.Companion.sats
 import build.wallet.statemachine.core.LoadingSuccessBodyModel
@@ -34,12 +38,16 @@ import build.wallet.testing.ext.*
 import build.wallet.testing.shouldBeOk
 import build.wallet.testing.tags.TestTag.IsolatedTest
 import com.github.michaelbull.result.getOrThrow
+import io.kotest.assertions.nondeterministic.eventually
+import io.kotest.assertions.nondeterministic.eventuallyConfig
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.core.test.TestScope
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldExist
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldNotBeNull
-import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.first
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -50,10 +58,12 @@ import kotlin.time.Duration.Companion.seconds
  */
 class FeeBumpUiFunctionalTests : FunSpec({
 
-  context("W1 Fee Bump") {
+  // Tag the container as well: with -Dkotest.tags=IsolatedTest, Kotest skips untagged
+  // containers without looking at the tags of their nested tests.
+  context("W1 Fee Bump").config(tags = setOf(IsolatedTest)) {
     test("complete fee bump flow for outgoing transaction")
       .config(tags = setOf(IsolatedTest)) {
-        val app = launchAppWithPendingTransaction(hardwareType = HardwareType.W1)
+        val (app, originalTxId) = launchAppWithPendingTransaction(hardwareType = HardwareType.W1)
 
         app.appUiStateMachine.test(
           props = Unit,
@@ -94,24 +104,17 @@ class FeeBumpUiFunctionalTests : FunSpec({
           cancelAndIgnoreRemainingEvents()
         }
 
-        // Verify the bumped transaction was broadcast
-        val spendingWallet = app.getActiveWallet()
-        spendingWallet.transactions().test {
-          spendingWallet.sync().shouldBeOk()
-          val txs = awaitItem()
-          // Should have the original and the replacement
-          txs.count { it.confirmationStatus == Pending }.shouldBeGreaterThan(0)
-        }
+        app.awaitReplacement(originalTxId = originalTxId, transactionType = Outgoing)
 
         // Clean up - return all funds to treasury
         app.returnFundsToTreasury()
       }
   }
 
-  context("W3 Fee Bump - Two-Tap Flow") {
+  context("W3 Fee Bump - Two-Tap Flow").config(tags = setOf(IsolatedTest)) {
     test("complete W3 fee bump flow for outgoing transaction")
       .config(tags = setOf(IsolatedTest)) {
-        val app = launchAppWithPendingTransaction(hardwareType = HardwareType.W3)
+        val (app, originalTxId) = launchAppWithPendingTransaction(hardwareType = HardwareType.W3)
 
         app.appUiStateMachine.test(
           props = Unit,
@@ -159,12 +162,7 @@ class FeeBumpUiFunctionalTests : FunSpec({
           cancelAndIgnoreRemainingEvents()
         }
 
-        // Verify the bumped transaction was broadcast
-        val spendingWallet = app.getActiveWallet()
-        spendingWallet.transactions().test {
-          spendingWallet.sync().shouldBeOk()
-          awaitItem().count { it.confirmationStatus == Pending }.shouldBeGreaterThan(0)
-        }
+        app.awaitReplacement(originalTxId = originalTxId, transactionType = Outgoing)
 
         // Clean up - return all funds to treasury
         app.returnFundsToTreasury()
@@ -172,7 +170,7 @@ class FeeBumpUiFunctionalTests : FunSpec({
 
     test("W3 fee bump for UTXO consolidation")
       .config(tags = setOf(IsolatedTest)) {
-        val app = launchAppWithPendingConsolidation(hardwareType = HardwareType.W3)
+        val (app, originalTxId) = launchAppWithPendingConsolidation(hardwareType = HardwareType.W3)
 
         app.appUiStateMachine.test(
           props = Unit,
@@ -217,13 +215,15 @@ class FeeBumpUiFunctionalTests : FunSpec({
           cancelAndIgnoreRemainingEvents()
         }
 
+        app.awaitReplacement(originalTxId = originalTxId, transactionType = UtxoConsolidation)
+
         // Clean up - return all funds to treasury
         app.returnFundsToTreasury()
       }
 
     test("W3 user denies device confirmation")
       .config(tags = setOf(IsolatedTest)) {
-        val app = launchAppWithPendingTransaction(hardwareType = HardwareType.W3)
+        val (app, originalTxId) = launchAppWithPendingTransaction(hardwareType = HardwareType.W3)
 
         app.appUiStateMachine.test(
           props = Unit,
@@ -256,14 +256,14 @@ class FeeBumpUiFunctionalTests : FunSpec({
           cancelAndIgnoreRemainingEvents()
         }
 
-        // Transaction should not be broadcast
+        // The replacement should not be broadcast: the original is still the only pending tx.
         val spendingWallet = app.getActiveWallet()
-        spendingWallet.transactions().test {
-          spendingWallet.sync().shouldBeOk()
-          val txs = awaitItem()
-          // Should only have the original pending transaction
-          txs.count { it.confirmationStatus == Pending }.shouldBe(1)
-        }
+        spendingWallet.sync().shouldBeOk()
+        // sync() publishes the refreshed list before it returns.
+        spendingWallet.transactions().first()
+          .filter { it.confirmationStatus == Pending }
+          .map { it.id }
+          .shouldContainExactly(originalTxId)
 
         // Clean up - return all funds to treasury
         app.returnFundsToTreasury()
@@ -315,13 +315,43 @@ private suspend fun TestContext.denyW3DeviceConfirmation() {
 }
 
 /**
+ * Waits until the wallet has replaced [originalTxId] with a pending fee bump. Cleanup relies on
+ * this: if the wallet still saw the original, returnFundsToTreasury would spend its outputs.
+ */
+private suspend fun AppTester.awaitReplacement(
+  originalTxId: String,
+  transactionType: TransactionType,
+) {
+  val spendingWallet = getActiveWallet()
+  // The indexer can lag behind the broadcast and still report the original, so keep syncing.
+  eventually(
+    eventuallyConfig {
+      duration = 30.seconds
+      interval = 1.seconds
+    }
+  ) {
+    spendingWallet.sync().shouldBeOk()
+    // sync() publishes the refreshed list before it returns.
+    val txs = spendingWallet.transactions().first()
+    txs.map { it.id }.shouldNotContain(originalTxId)
+    txs.shouldExist { it.confirmationStatus == Pending && it.transactionType == transactionType }
+  }
+}
+
+/** An app with a pending transaction, and the id of that transaction. */
+private data class AppWithPendingTransaction(
+  val app: AppTester,
+  val originalTxId: String,
+)
+
+/**
  * Launches an app with a pending outgoing transaction ready to be sped up.
  */
 private suspend fun TestScope.launchAppWithPendingTransaction(
   hardwareType: HardwareType,
-): AppTester {
+): AppWithPendingTransaction {
   val app = launchNewApp()
-  app.bdk2FeatureFlag.setFlagValue(true)
+  app.bdk2FeatureFlag.setBdk2Enabled(true)
   app.speedUpTransactionFeatureFlag.setFlagValue(true)
 
   if (hardwareType == HardwareType.W3) {
@@ -359,10 +389,11 @@ private suspend fun TestScope.launchAppWithPendingTransaction(
       awaitUntil { txs ->
         txs.any { it.id == hwSignedOriginal.id && it.confirmationStatus == Pending }
       }
+      cancelAndIgnoreRemainingEvents()
     }
   }
 
-  return app
+  return AppWithPendingTransaction(app = app, originalTxId = hwSignedOriginal.id)
 }
 
 /**
@@ -370,9 +401,9 @@ private suspend fun TestScope.launchAppWithPendingTransaction(
  */
 private suspend fun TestScope.launchAppWithPendingConsolidation(
   hardwareType: HardwareType,
-): AppTester {
+): AppWithPendingTransaction {
   val app = launchNewApp()
-  app.bdk2FeatureFlag.setFlagValue(true)
+  app.bdk2FeatureFlag.setBdk2Enabled(true)
   app.speedUpTransactionFeatureFlag.setFlagValue(true)
 
   if (hardwareType == HardwareType.W3) {
@@ -407,8 +438,9 @@ private suspend fun TestScope.launchAppWithPendingConsolidation(
       awaitUntil { txs ->
         txs.any { it.id == hwSignedConsolidation.id && it.confirmationStatus == Pending }
       }
+      cancelAndIgnoreRemainingEvents()
     }
   }
 
-  return app
+  return AppWithPendingTransaction(app = app, originalTxId = hwSignedConsolidation.id)
 }

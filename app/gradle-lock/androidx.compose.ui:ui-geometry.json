@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.ui:ui-geometry",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-geometry-metadata-1.10.0.jar": "e29f3c194db2dd9fffa0b6dd304f7f7df7ba17b341b08e8f1655a889f624e58e"
+                        "ui-geometry-metadata-1.11.2.jar": "0b216fc803475ba95e17c763617fe3f8e3a30c5c2e2b5e613f0c62eaf4c4f1cd"
                     }
                 }
             ],

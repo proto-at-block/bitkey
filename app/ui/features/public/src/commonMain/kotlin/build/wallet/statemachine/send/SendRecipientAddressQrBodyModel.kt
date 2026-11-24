@@ -293,7 +293,7 @@ private fun StatusBarOverlay(
 
 // The param is a shared drag-gesture modifier applied to specific hit areas,
 // not a root layout modifier.
-@Suppress("ModifierNaming")
+@Suppress("ModifierNaming", "ModifierReused")
 @Composable
 private fun BoxWithConstraintsScope.RecipientAddressSheet(
   recipientAddressBodyModel: BodyModel,
@@ -331,7 +331,7 @@ private fun BoxWithConstraintsScope.RecipientAddressSheet(
 
 // The param is a shared drag-gesture modifier applied to specific hit areas,
 // not a root layout modifier.
-@Suppress("ModifierNaming")
+@Suppress("ModifierNaming", "ModifierReused")
 @Composable
 private fun BoxScope.CollapsedSheetDragHandle(
   collapsedProgress: Float,

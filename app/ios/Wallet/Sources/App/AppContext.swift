@@ -79,6 +79,7 @@ class AppContext {
             pdfAnnotatorFactory: PdfAnnotatorFactoryImpl(),
             phoneNumberLibBindings: PhoneNumberLibBindingsImpl(),
             psbtUtils: PsbtUtilsImpl(),
+            changeCommitmentService: ChangeCommitmentServiceImpl(),
             secp256k1KeyGenerator: secp256k1KeyGenerator,
             shareGenerator: ShareGeneratorImpl(),
             sharingManager: sharingManager,

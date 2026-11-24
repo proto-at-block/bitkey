@@ -16,6 +16,11 @@ app/rust/bdk-ffi/libs/**/*.a filter=lfs diff=lfs merge=lfs -text
 app/rust/bdk-ffi/libs/**/*.so filter=lfs diff=lfs merge=lfs -text
 app/rust/bdk-ffi/libs/**/*.dylib filter=lfs diff=lfs merge=lfs -text
 
+# Git LFS tracking for Rust action-proof-ffi libraries
+app/rust/action-proof-ffi/libs/**/*.a filter=lfs diff=lfs merge=lfs -text
+app/rust/action-proof-ffi/libs/**/*.so filter=lfs diff=lfs merge=lfs -text
+app/rust/action-proof-ffi/libs/**/*.dylib filter=lfs diff=lfs merge=lfs -text
+
 # Git LFS tracking for firmware snapshot test images
 firmware/test/snapshots/**/*.png filter=lfs diff=lfs merge=lfs -text
 

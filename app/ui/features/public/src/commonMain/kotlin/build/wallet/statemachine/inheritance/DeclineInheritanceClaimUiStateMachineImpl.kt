@@ -181,6 +181,8 @@ class DeclineInheritanceClaimUiStateMachineImpl(
             ),
             account = props.fullAccount,
             recoveryEntity = state.trustedContact,
+            // The claim was just declined, so there's no active claim left to cancel.
+            hasActiveClaim = false,
             onSuccess = props.onBeneficiaryRemoved,
             onExit = {
               uiState = UiState.DeclinedClaim(state.trustedContact)

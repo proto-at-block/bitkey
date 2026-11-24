@@ -39,7 +39,9 @@ typedef enum {
 #ifdef MFGTEST
 #define PLATFORM_CFG_FWUP_DELTA_MAX_PATCH_SIZE (168 * 1024)
 #else
-#define PLATFORM_CFG_FWUP_DELTA_MAX_PATCH_SIZE (120 * 1024)
+// A used W1 has 14 free 8 KiB littlefs blocks at delta start: 24 minus 4 for metadata (after
+// superblock expansion) and 3 for each of 2 templates. A 14-block file uses 23 4-byte pointers.
+#define PLATFORM_CFG_FWUP_DELTA_MAX_PATCH_SIZE ((14 * 8 * 1024) - (23 * 4))
 #endif
 
 // Auth Configuration

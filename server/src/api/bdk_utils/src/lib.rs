@@ -16,7 +16,7 @@ use bdk_electrum::electrum_client::Client as ElectrumClient;
 use bdk_electrum::electrum_client::Config as ElectrumConfig;
 use bdk_electrum::electrum_client::Error as ElectrumClientError;
 use bdk_electrum::{electrum_client, BdkElectrumClient};
-use bdk_wallet::bitcoin::{Address, Amount, BlockHash, ScriptBuf, TxOut};
+use bdk_wallet::bitcoin::{Address, Amount, BlockHash, ScriptBuf, TxOut, Txid};
 use bdk_wallet::descriptor::ExtendedDescriptor;
 use bdk_wallet::miniscript::descriptor::DescriptorXKey;
 use bdk_wallet::miniscript::{Descriptor, DescriptorPublicKey};
@@ -56,8 +56,24 @@ impl fmt::Debug for dyn TransactionBroadcasterTrait {
     }
 }
 
+// Messages from bitcoind, passed through by the Electrum server inside a Protocol error.
+// Each one is matched on its own text, not on the RPC code: for example -26 also carries
+// "min relay fee not met", which has its own mapping. The one exception is -27 (below).
+// The same transaction is already confirmed. Bitcoin Core v28.0 and later send
+// "Transaction outputs already in utxo set"; v25.0 to v27.x send "Transaction already in
+// block chain". Both are matched because the version behind an Electrum server is not known.
+const ALREADY_IN_UTXO_SET_MESSAGE: &str = "Transaction outputs already in utxo set";
+const ALREADY_IN_BLOCK_CHAIN_MESSAGE: &str = "Transaction already in block chain";
+// bitcoind's RPC code for the two messages above (RPC_VERIFY_ALREADY_IN_UTXO_SET). Unlike -25 and
+// -26, bitcoind uses it for nothing else, so it is safe to match on its own. Electrum servers that
+// pass bitcoind's error through as JSON include it; servers that only pass the text don't.
+const ALREADY_IN_UTXO_SET_RPC_CODE: i64 = -27;
 const BAD_TXNS_MISSING_OR_SPENT_MESSAGE: &str = "bad-txns-inputs-missingorspent";
 const MIN_RELAY_FEE_NOT_MET_MESSAGE: &str = "min relay fee not met";
+// Another mempool transaction spends the same input and RBF does not allow the replacement.
+const MEMPOOL_CONFLICT_MESSAGE: &str = "txn-mempool-conflict";
+// Replacement of a mempool transaction (RBF) rejected for a too low fee.
+const RBF_INSUFFICIENT_FEE_MESSAGE: &str = "insufficient fee, rejecting replacement";
 
 pub struct TransactionBroadcaster;
 
@@ -82,33 +98,95 @@ fn broadcast_with(
         &bdk_wallet::bitcoin::Transaction,
     ) -> Result<bdk_wallet::bitcoin::Txid, electrum_client::Error>,
 ) -> Result<(), BdkUtilError> {
-    broadcast(&transaction.to_owned().extract_tx()?).map_err(as_bdk_util_err)?;
-    Ok(())
+    match broadcast(&transaction.to_owned().extract_tx()?) {
+        Ok(_) => Ok(()),
+        Err(error) => match already_confirmed_message(&error) {
+            // The transaction is already confirmed. We broadcast on both App and Server, so
+            // this happens when the other side "wins" the race, or on a retry. The money
+            // moved, so this is a success.
+            Some(message) => {
+                event!(
+                    Level::INFO,
+                    "PSBT already confirmed, treating broadcast as success: {}",
+                    message
+                );
+                Ok(())
+            }
+            None => Err(as_bdk_util_err(error)),
+        },
+    }
+}
+
+/// Returns a description of why `error` means the transaction is already confirmed, if it does:
+/// the known text it carries, or bitcoind's already-confirmed RPC code when neither known text
+/// matches. The code-only case logs a warning so a new wording gets noticed.
+fn already_confirmed_message(error: &electrum_client::Error) -> Option<&'static str> {
+    let message = [ALREADY_IN_UTXO_SET_MESSAGE, ALREADY_IN_BLOCK_CHAIN_MESSAGE]
+        .into_iter()
+        .find(|message| protocol_message_contains(error, message));
+    if message.is_none() && bitcoind_rpc_code(error) == Some(ALREADY_IN_UTXO_SET_RPC_CODE) {
+        event!(
+            Level::WARN,
+            "Broadcast error has bitcoind RPC code {} but no known already-confirmed text: {}",
+            ALREADY_IN_UTXO_SET_RPC_CODE,
+            error
+        );
+        return Some("bitcoind's already-confirmed RPC code");
+    }
+    message
+}
+
+/// Returns the bitcoind RPC error code inside an Electrum Protocol error, when the Electrum server
+/// passes bitcoind's error through as JSON, for example
+/// `sendrawtransaction RPC error: {"code":-27,"message":"..."}`.
+fn bitcoind_rpc_code(error: &electrum_client::Error) -> Option<i64> {
+    let ElectrumClientError::Protocol(json_value) = error else {
+        return None;
+    };
+    let message = json_value.get("message")?.as_str()?;
+    let bitcoind_error = &message[message.find('{')?..];
+    serde_json::Deserializer::from_str(bitcoind_error)
+        .into_iter::<serde_json::Value>()
+        .next()?
+        .ok()?
+        .get("code")?
+        .as_i64()
+}
+
+fn protocol_message_contains(error: &electrum_client::Error, needle: &str) -> bool {
+    match error {
+        ElectrumClientError::Protocol(json_value) => json_value.to_string().contains(needle),
+        _ => false,
+    }
 }
 
 fn as_bdk_util_err(value: electrum_client::Error) -> BdkUtilError {
-    if let ElectrumClientError::Protocol(ref json_value) = value {
-        let json_str = json_value.to_string();
+    if protocol_message_contains(&value, BAD_TXNS_MISSING_OR_SPENT_MESSAGE) {
+        event!(
+            Level::WARN,
+            "Failed to broadcast PSBT with message: {}",
+            BAD_TXNS_MISSING_OR_SPENT_MESSAGE
+        );
+        return BdkUtilError::TransactionInputAlreadySpentError;
+    }
 
-        // We broadcast on both App and Server, so we could get this error when the
-        // App "wins" the race. Under those circumstances, we just return a 409 and
-        // not consider it an error.
-        if json_str.contains(BAD_TXNS_MISSING_OR_SPENT_MESSAGE) {
+    if protocol_message_contains(&value, MIN_RELAY_FEE_NOT_MET_MESSAGE) {
+        event!(
+            Level::ERROR,
+            "Failed to broadcast PSBT with message: {}",
+            MIN_RELAY_FEE_NOT_MET_MESSAGE
+        );
+        return BdkUtilError::MinRelayFeeNotMetError;
+    }
+
+    for message in [MEMPOOL_CONFLICT_MESSAGE, RBF_INSUFFICIENT_FEE_MESSAGE] {
+        if protocol_message_contains(&value, message) {
             event!(
                 Level::WARN,
                 "Failed to broadcast PSBT with message: {}",
-                BAD_TXNS_MISSING_OR_SPENT_MESSAGE
+                message
             );
-            return BdkUtilError::TransactionAlreadyInMempoolError;
-        }
-
-        if json_str.contains(MIN_RELAY_FEE_NOT_MET_MESSAGE) {
-            event!(
-                Level::ERROR,
-                "Failed to broadcast PSBT with message: {}",
-                MIN_RELAY_FEE_NOT_MET_MESSAGE
-            );
-            return BdkUtilError::MinRelayFeeNotMetError;
+            return BdkUtilError::TransactionConflictError;
         }
     }
 
@@ -273,6 +351,10 @@ pub struct DescriptorKeyset {
 }
 
 impl DescriptorKeyset {
+    pub fn app_dpub(&self) -> &DescriptorPublicKey {
+        &self.app
+    }
+
     pub fn new(
         network: Network,
         app: DescriptorPublicKey,
@@ -325,21 +407,26 @@ impl DescriptorKeyset {
         rpc_uris: &ElectrumRpcUris,
         lookahead: Option<u32>,
     ) -> Result<Wallet, BdkUtilError> {
-        let lookahead = lookahead.unwrap_or(DEFAULT_LOOKAHEAD);
+        let mut wallet =
+            self.unsynced_wallet_with_lookahead(lookahead.unwrap_or(DEFAULT_LOOKAHEAD))?;
+        if sync {
+            sync_wallet(&mut wallet, rpc_uris)?;
+        }
+        Ok(wallet)
+    }
 
-        let mut wallet = Wallet::create(
+    pub fn generate_unsynced_wallet(&self) -> Result<Wallet, BdkUtilError> {
+        self.unsynced_wallet_with_lookahead(DEFAULT_LOOKAHEAD)
+    }
+
+    fn unsynced_wallet_with_lookahead(&self, lookahead: u32) -> Result<Wallet, BdkUtilError> {
+        Ok(Wallet::create(
             self.receiving().into_multisig_descriptor()?,
             self.change().into_multisig_descriptor()?,
         )
         .network(self.network)
         .lookahead(lookahead)
-        .create_wallet_no_persist()?;
-
-        if sync {
-            sync_wallet(&mut wallet, rpc_uris)?;
-        }
-
-        Ok(wallet)
+        .create_wallet_no_persist()?)
     }
 }
 
@@ -352,26 +439,32 @@ pub fn is_addressed_to_wallet(
     Ok(script_belongs_to_wallet(synced_wallet, script))
 }
 
-const CHECK_PSBT_NUM_CACHED_ADDRESSES: u32 = 100;
-
 pub fn is_psbt_addressed_to_wallet(
     synced_wallet: &Wallet,
     psbt: &Psbt,
 ) -> Result<bool, BdkUtilError> {
-    let cached_script_pubkeys = build_cached_script_pubkeys(synced_wallet);
-    Ok(psbt
-        .unsigned_tx
-        .output
-        .iter()
-        .all(|tx_out| cached_script_pubkeys.contains(&tx_out.script_pubkey)))
+    Ok(psbt_outputs_within_address_cap(
+        synced_wallet,
+        psbt,
+        CHECK_SCRIPT_NUM_CACHED_ADDRESSES,
+    ))
 }
 
-fn build_cached_script_pubkeys(synced_wallet: &Wallet) -> HashSet<ScriptBuf> {
-    let mut cached_script_pubkeys =
-        HashSet::with_capacity((CHECK_SCRIPT_NUM_CACHED_ADDRESSES * 2) as usize);
+/// Checks that every output pays one of the wallet's first `address_cap`
+/// addresses on either keychain.
+fn psbt_outputs_within_address_cap(wallet: &Wallet, psbt: &Psbt, address_cap: u32) -> bool {
+    let cached_script_pubkeys = build_cached_script_pubkeys(wallet, address_cap);
+    psbt.unsigned_tx
+        .output
+        .iter()
+        .all(|tx_out| cached_script_pubkeys.contains(&tx_out.script_pubkey))
+}
+
+fn build_cached_script_pubkeys(synced_wallet: &Wallet, address_cap: u32) -> HashSet<ScriptBuf> {
+    let mut cached_script_pubkeys = HashSet::with_capacity((address_cap * 2) as usize);
 
     for keychain in [KeychainKind::External, KeychainKind::Internal] {
-        for index in 0..CHECK_SCRIPT_NUM_CACHED_ADDRESSES {
+        for index in 0..address_cap {
             cached_script_pubkeys.insert(
                 synced_wallet
                     .peek_address(keychain, index)
@@ -441,6 +534,107 @@ pub fn get_total_outflow_for_psbt(wallet: &dyn AttributableWallet, psbt: &Psbt) 
     get_unowned_output_iter(wallet, psbt)
         .map(|(_idx, output)| output.value.to_sat())
         .sum()
+}
+
+/// Economic amounts authorized when a wallet signs a PSBT.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WalletDebit {
+    /// Value sent to outputs not owned by the wallet.
+    pub payment_amount: u64,
+    /// Value paid to miners.
+    pub fee_amount: u64,
+    /// Total value removed from the wallet: payment plus fee.
+    pub total_amount: u64,
+    /// Value returned to wallet-owned outputs.
+    pub change_amount: u64,
+}
+
+/// Returns the checked value removed from the wallet by this PSBT.
+///
+/// Mobile Pay requires every input to belong to the wallet, so total debit is wallet-owned input
+/// value minus wallet-owned output value. This includes omitted change as miner fees. Segwit
+/// signing commits to each `witness_utxo` value; when a full previous transaction is also present,
+/// it is checked against both the referenced outpoint and the witness UTXO before either value is
+/// used.
+/// Before issuing a verification grant or disclosing amounts, also verify the app signatures
+/// against these values with [`signature::verify_psbt_app_signatures`].
+pub fn get_wallet_debit_for_psbt(
+    wallet: &dyn AttributableWallet,
+    psbt: &Psbt,
+) -> Result<WalletDebit, BdkUtilError> {
+    // Do not let zip truncate the input values or missing output maps hide change metadata.
+    if psbt.inputs.len() != psbt.unsigned_tx.input.len()
+        || psbt.outputs.len() != psbt.unsigned_tx.output.len()
+    {
+        return Err(BdkUtilError::PsbtInconsistentMaps);
+    }
+    if !wallet.all_inputs_are_from_self(psbt)? {
+        return Err(BdkUtilError::PsbtInputDoesNotBelongToWallet);
+    }
+
+    let total_input_value = psbt.unsigned_tx.input.iter().zip(&psbt.inputs).try_fold(
+        0u64,
+        |total, (tx_input, psbt_input)| {
+            let witness_utxo = psbt_input
+                .witness_utxo
+                .as_ref()
+                .ok_or(BdkUtilError::MissingWitnessUtxo)?;
+
+            if let Some(previous_transaction) = &psbt_input.non_witness_utxo {
+                if previous_transaction.compute_txid() != tx_input.previous_output.txid {
+                    return Err(BdkUtilError::InvalidNonWitnessUtxo);
+                }
+                let previous_output = previous_transaction
+                    .output
+                    .get(tx_input.previous_output.vout as usize)
+                    .ok_or(BdkUtilError::InvalidNonWitnessUtxo)?;
+                if previous_output != witness_utxo {
+                    return Err(BdkUtilError::InconsistentUtxoData);
+                }
+            }
+
+            total
+                .checked_add(witness_utxo.value.to_sat())
+                .ok_or(BdkUtilError::PsbtValueOverflow)
+        },
+    )?;
+
+    let mut total_output_value = 0u64;
+    let mut payment_amount = 0u64;
+    let mut change_amount = 0u64;
+    for (idx, output) in psbt.unsigned_tx.output.iter().enumerate() {
+        let output_value = output.value.to_sat();
+        total_output_value = total_output_value
+            .checked_add(output_value)
+            .ok_or(BdkUtilError::PsbtValueOverflow)?;
+
+        let is_wallet_output = match psbt.get_output_spk_and_derivation(idx) {
+            Some(spk) => wallet.is_my_psbt_address(&spk)?,
+            None => false,
+        };
+        let classified_total = if is_wallet_output {
+            &mut change_amount
+        } else {
+            &mut payment_amount
+        };
+        *classified_total = classified_total
+            .checked_add(output_value)
+            .ok_or(BdkUtilError::PsbtValueOverflow)?;
+    }
+
+    let fee_amount = total_input_value
+        .checked_sub(total_output_value)
+        .ok_or(BdkUtilError::PsbtOutputsExceedInputs)?;
+    let total_amount = payment_amount
+        .checked_add(fee_amount)
+        .ok_or(BdkUtilError::PsbtValueOverflow)?;
+
+    Ok(WalletDebit {
+        payment_amount,
+        fee_amount,
+        total_amount,
+        change_amount,
+    })
 }
 
 pub fn get_outflow_addresses_for_psbt(
@@ -611,13 +805,13 @@ impl PsbtWithDerivation for Psbt {
     }
 }
 
-pub fn treasury_fund_address(address: &Address, amount: Amount) {
+pub fn treasury_fund_address(address: &Address, amount: Amount) -> Txid {
     let wallet_name = env::var("BITCOIND_RPC_WALLET_NAME").unwrap_or("testwallet".to_string());
     let rpc_client = generate_rpc_client(Some(wallet_name));
 
     rpc_client
         .send_to_address(address, amount, None, None, None, None, None, None)
-        .expect("Failed to send to address");
+        .expect("Failed to send to address")
 }
 
 pub fn generate_block(
@@ -629,6 +823,21 @@ pub fn generate_block(
 
     let block_hashes = rpc_client.generate_to_address(num_blocks, address_str)?;
     Ok(block_hashes)
+}
+
+/// For tests that mine regtest blocks or read the regtest mempool: holds an exclusive lock on
+/// a file in the temp directory until the returned file is dropped, so such tests run one at a
+/// time. nextest runs each test in its own process, so an in-process mutex would not keep them
+/// apart.
+pub fn regtest_lock() -> std::fs::File {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(env::temp_dir().join("bitkey-server-regtest.lock"))
+        .expect("Failed to open the regtest lock file");
+    file.lock().expect("Failed to lock the regtest lock file");
+    file
 }
 
 pub fn generate_rpc_client(wallet_name: Option<String>) -> Client {
@@ -742,30 +951,7 @@ impl ChaincodeDelegationCollaboratorWallet {
         let mut outputs = vec![];
 
         for (output_idx, tx_output) in psbt.unsigned_tx.output.iter().enumerate() {
-            let is_change_output = if let Some(psbt_output) = psbt.outputs.get(output_idx) {
-                let has_witness_script = psbt_output.witness_script.is_some();
-
-                // Without a witness script, we are sure it is not a change output. For it to be a
-                // change output, it needs to both have a witness script and match what we expect to see.
-                if !has_witness_script {
-                    false
-                } else {
-                    let expected_output_descriptor = self
-                        .expected_descriptor_from_proprietary(&psbt_output.proprietary)
-                        .ok_or_else(|| {
-                            anyhow::anyhow!("Failed to generate expected output descriptor")
-                        })?;
-
-                    let expected_witness_script = expected_output_descriptor
-                        .script_code()
-                        .expect("Failed to generate expected output descriptor script code");
-
-                    expected_output_descriptor.script_pubkey() == tx_output.script_pubkey
-                        && &expected_witness_script == psbt_output.witness_script.as_ref().unwrap()
-                }
-            } else {
-                false
-            };
+            let is_change_output = self.change_output_tweaks(psbt, output_idx)?.is_some();
 
             if is_change_output == is_change {
                 outputs.push(tx_output.clone());
@@ -775,24 +961,82 @@ impl ChaincodeDelegationCollaboratorWallet {
         Ok(outputs)
     }
 
-    /// Build the tweaked sortedmulti descriptor from proprietary tweak scalars.
-    /// Returns None if required proprietary entries are missing / malformed.
+    /// Return the exact app/hardware/server subtype-0 triple only for outputs that
+    /// pass the existing scriptPubKey AND witness-script ownership checks. Missing
+    /// witness metadata is outflow; malformed descriptor data remains an error.
+    /// Change-proof verification must use this triple, never classify by proof alone.
+    pub fn change_output_tweaks(
+        &self,
+        psbt: &Psbt,
+        output_idx: usize,
+    ) -> anyhow::Result<Option<[Scalar; 3]>> {
+        let Some(output) = psbt.outputs.get(output_idx) else {
+            return Ok(None);
+        };
+        let Some(witness_script) = &output.witness_script else {
+            return Ok(None);
+        };
+        let Some(tx_output) = psbt.unsigned_tx.output.get(output_idx) else {
+            return Ok(None);
+        };
+        let tweaks = self
+            .tweaks_from_proprietary(&output.proprietary)
+            .ok_or_else(|| anyhow::anyhow!("Failed to generate expected output descriptor"))?;
+        let descriptor = self
+            .expected_descriptor_from_tweaks(&tweaks)
+            .ok_or_else(|| anyhow::anyhow!("Failed to generate expected output descriptor"))?;
+        let expected_script = descriptor
+            .script_code()
+            .expect("Failed to generate expected output descriptor script code");
+        Ok((descriptor.script_pubkey() == tx_output.script_pubkey
+            && &expected_script == witness_script)
+            .then_some(tweaks))
+    }
+
     fn expected_descriptor_from_proprietary(
         &self,
         prop: &BTreeMap<ProprietaryKey, Vec<u8>>,
     ) -> Option<Descriptor<SecpPublicKey>> {
-        let secp = Secp256k1::new();
-        let proprietary_keys = self.generate_proprietary_keys();
+        self.expected_descriptor_from_tweaks(&self.tweaks_from_proprietary(prop)?)
+    }
 
-        let mut tweaked: Vec<SecpPublicKey> = Vec::with_capacity(proprietary_keys.len());
-        for key in &proprietary_keys {
-            let tweak_bytes = prop.get(key)?;
-            let tweak = Scalar::from_be_bytes(tweak_bytes.as_slice().try_into().ok()?).ok()?;
-            let base_pk = SecpPublicKey::from_slice(&key.key).ok()?;
-            let tweaked_pk = base_pk.add_exp_tweak(&secp, &tweak).ok()?;
-            tweaked.push(tweaked_pk);
+    fn tweaks_from_proprietary(
+        &self,
+        prop: &BTreeMap<ProprietaryKey, Vec<u8>>,
+    ) -> Option<[Scalar; 3]> {
+        let mut tweaks = [Scalar::ZERO; 3];
+        for (index, key) in [
+            self.app_public_key,
+            self.hardware_public_key,
+            self.server_public_key,
+        ]
+        .iter()
+        .enumerate()
+        {
+            let bytes = prop.get(&ProprietaryKey {
+                prefix: PROPRIETARY_KEY_PREFIX.to_vec(),
+                subtype: PROPRIETARY_KEY_SUBTYPE,
+                key: key.serialize().to_vec(),
+            })?;
+            tweaks[index] = Scalar::from_be_bytes(bytes.as_slice().try_into().ok()?).ok()?;
         }
+        Some(tweaks)
+    }
 
+    fn expected_descriptor_from_tweaks(
+        &self,
+        tweaks: &[Scalar; 3],
+    ) -> Option<Descriptor<SecpPublicKey>> {
+        let secp = Secp256k1::new();
+        let tweaked = [
+            self.app_public_key,
+            self.hardware_public_key,
+            self.server_public_key,
+        ]
+        .iter()
+        .zip(tweaks)
+        .map(|(key, tweak)| key.add_exp_tweak(&secp, tweak).ok())
+        .collect::<Option<Vec<_>>>()?;
         Descriptor::new_wsh_sortedmulti(2, tweaked).ok()
     }
 
@@ -801,26 +1045,6 @@ impl ChaincodeDelegationCollaboratorWallet {
             self.server_public_key,
             self.app_public_key,
             self.hardware_public_key,
-        ]
-    }
-
-    fn generate_proprietary_keys(&self) -> [ProprietaryKey; 3] {
-        [
-            ProprietaryKey {
-                prefix: PROPRIETARY_KEY_PREFIX.to_vec(),
-                subtype: PROPRIETARY_KEY_SUBTYPE,
-                key: self.app_public_key.serialize().to_vec(),
-            },
-            ProprietaryKey {
-                prefix: PROPRIETARY_KEY_PREFIX.to_vec(),
-                subtype: PROPRIETARY_KEY_SUBTYPE,
-                key: self.server_public_key.serialize().to_vec(),
-            },
-            ProprietaryKey {
-                prefix: PROPRIETARY_KEY_PREFIX.to_vec(),
-                subtype: PROPRIETARY_KEY_SUBTYPE,
-                key: self.hardware_public_key.serialize().to_vec(),
-            },
         ]
     }
 }
@@ -884,21 +1108,27 @@ pub mod tests {
     use bdk_wallet::bitcoin::hashes::Hash;
     use bdk_wallet::bitcoin::psbt::Psbt as BitcoinPsbt;
     use bdk_wallet::bitcoin::transaction::Version;
-    use bdk_wallet::bitcoin::{Amount, Network, Transaction};
+    use bdk_wallet::bitcoin::{Amount, FeeRate, Network, Sequence, Transaction};
     use bdk_wallet::bitcoin::{BlockHash, OutPoint, TxOut};
     use bdk_wallet::chain::BlockId;
     use bdk_wallet::keys::GeneratableKey;
     use bdk_wallet::template::{Bip84, DescriptorTemplate};
     use bdk_wallet::test_utils::{insert_checkpoint, insert_tx};
-    use bdk_wallet::{KeychainKind, TxOrdering, Wallet};
+    use bdk_wallet::{KeychainKind, SignOptions, TxOrdering, Wallet};
     use rstest::rstest;
     use serde_json::json;
 
-    use super::broadcast_with;
+    use errors::{ApiError, ErrorCode};
+
+    use bdk_bitcoind_rpc::bitcoincore_rpc::{Client, RpcApi};
+    use bdk_wallet::bitcoin::Address;
+
+    use super::{already_confirmed_message, broadcast_with, psbt_outputs_within_address_cap};
     use crate::error::BdkUtilError;
     use crate::{
-        get_electrum_server, get_outflow_addresses_for_psbt, AttributableWallet, ElectrumRpcUris,
-        PsbtWithDerivation,
+        generate_block, generate_rpc_client, get_electrum_server, get_outflow_addresses_for_psbt,
+        get_wallet_debit_for_psbt, regtest_lock, treasury_fund_address, AttributableWallet,
+        ElectrumRpcUris, PsbtWithDerivation, WalletDebit,
     };
 
     pub fn get_fake_prefunded_wallet(total_funds: u64) -> Wallet {
@@ -970,6 +1200,205 @@ pub mod tests {
 
         // check the easy way
         assert!(wallet.all_inputs_are_from_self(&psbt).unwrap());
+    }
+
+    #[test]
+    fn wallet_debit_counts_omitted_change_as_fee() {
+        let mut wallet = get_fake_prefunded_wallet(50_000);
+        let mut recipient = get_fake_prefunded_wallet(50_000);
+        let recipient_address = recipient
+            .reveal_next_address(KeychainKind::External)
+            .address;
+
+        let mut builder = wallet.build_tx();
+        builder.add_recipient(recipient_address.script_pubkey(), Amount::from_sat(1_000));
+        let mut psbt = builder.finish().unwrap();
+        let change_index = psbt
+            .unsigned_tx
+            .output
+            .iter()
+            .enumerate()
+            .find_map(|(idx, _)| {
+                psbt.get_output_spk_and_derivation(idx)
+                    .filter(|spk| wallet.is_my_psbt_address(spk).unwrap())
+                    .map(|_| idx)
+            })
+            .unwrap();
+        psbt.unsigned_tx.output.remove(change_index);
+        psbt.outputs.remove(change_index);
+
+        assert_eq!(
+            get_wallet_debit_for_psbt(&wallet, &psbt).unwrap(),
+            WalletDebit {
+                payment_amount: 1_000,
+                fee_amount: 49_000,
+                total_amount: 50_000,
+                change_amount: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn wallet_debit_rejects_missing_invalid_and_inconsistent_prevouts() {
+        let mut wallet = get_fake_prefunded_wallet(50_000);
+        let address = wallet.reveal_next_address(KeychainKind::External).address;
+        let mut builder = wallet.build_tx();
+        builder.add_recipient(address.script_pubkey(), Amount::from_sat(1_000));
+        let psbt = builder.finish().unwrap();
+
+        let mut missing = psbt.clone();
+        missing.inputs[0].witness_utxo = None;
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&wallet, &missing),
+            Err(BdkUtilError::MissingWitnessUtxo)
+        ));
+
+        let mut invalid = psbt.clone();
+        invalid.inputs[0].non_witness_utxo = Some(Transaction {
+            version: Version::ONE,
+            lock_time: LockTime::Blocks(
+                bdk_wallet::bitcoin::absolute::Height::from_consensus(1).unwrap(),
+            ),
+            input: vec![],
+            output: vec![invalid.inputs[0].witness_utxo.clone().unwrap()],
+        });
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&wallet, &invalid),
+            Err(BdkUtilError::InvalidNonWitnessUtxo)
+        ));
+
+        // A matching txid is insufficient when the referenced output index does not exist.
+        invalid.unsigned_tx.input[0].previous_output = OutPoint {
+            txid: invalid.inputs[0]
+                .non_witness_utxo
+                .as_ref()
+                .unwrap()
+                .compute_txid(),
+            vout: 1,
+        };
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&wallet, &invalid),
+            Err(BdkUtilError::InvalidNonWitnessUtxo)
+        ));
+
+        let mut inconsistent = psbt;
+        let previous_transaction = Transaction {
+            version: Version::ONE,
+            lock_time: LockTime::ZERO,
+            input: vec![],
+            output: vec![inconsistent.inputs[0].witness_utxo.clone().unwrap()],
+        };
+        inconsistent.unsigned_tx.input[0].previous_output = OutPoint {
+            txid: previous_transaction.compute_txid(),
+            vout: 0,
+        };
+        inconsistent.inputs[0].non_witness_utxo = Some(previous_transaction);
+        inconsistent.inputs[0].witness_utxo.as_mut().unwrap().value = Amount::from_sat(49_999);
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&wallet, &inconsistent),
+            Err(BdkUtilError::InconsistentUtxoData)
+        ));
+    }
+
+    #[test]
+    fn wallet_debit_rejects_value_overflow() {
+        let mut wallet = get_fake_prefunded_wallet(50_000);
+        let address = wallet.reveal_next_address(KeychainKind::External).address;
+        let mut builder = wallet.build_tx();
+        builder.add_recipient(address.script_pubkey(), Amount::from_sat(1_000));
+        let mut psbt = builder.finish().unwrap();
+        let mut second_input = psbt.inputs[0].clone();
+        psbt.inputs[0].non_witness_utxo = None;
+        second_input.non_witness_utxo = None;
+        psbt.inputs[0].witness_utxo.as_mut().unwrap().value = Amount::from_sat(u64::MAX);
+        second_input.witness_utxo.as_mut().unwrap().value = Amount::from_sat(1);
+        psbt.inputs.push(second_input);
+        psbt.unsigned_tx
+            .input
+            .push(psbt.unsigned_tx.input[0].clone());
+
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&wallet, &psbt),
+            Err(BdkUtilError::PsbtValueOverflow)
+        ));
+    }
+
+    fn wallet_debit_fixture() -> (Wallet, BitcoinPsbt) {
+        let mut wallet = get_fake_prefunded_wallet(50_000);
+        let mut recipient = get_fake_prefunded_wallet(1_000);
+        let mut builder = wallet.build_tx();
+        builder.add_recipient(
+            recipient
+                .next_unused_address(KeychainKind::External)
+                .address
+                .script_pubkey(),
+            Amount::from_sat(1_000),
+        );
+        let psbt = builder.finish().unwrap();
+        (wallet, psbt)
+    }
+
+    #[test]
+    fn wallet_debit_counts_payment_and_fee_with_change() {
+        let (wallet, mut psbt) = wallet_debit_fixture();
+        let fee = psbt.fee().unwrap().to_sat();
+        let expected = WalletDebit {
+            payment_amount: 1_000,
+            fee_amount: fee,
+            total_amount: 1_000 + fee,
+            change_amount: 49_000 - fee,
+        };
+        assert_eq!(get_wallet_debit_for_psbt(&wallet, &psbt).unwrap(), expected);
+
+        // Segwit input amounts remain usable when only witness UTXO data is supplied.
+        psbt.inputs[0].non_witness_utxo = None;
+        assert_eq!(get_wallet_debit_for_psbt(&wallet, &psbt).unwrap(), expected);
+    }
+
+    #[test]
+    fn wallet_debit_rejects_foreign_inputs() {
+        let (_, psbt) = wallet_debit_fixture();
+        let other_wallet = get_fake_prefunded_wallet(50_000);
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&other_wallet, &psbt),
+            Err(BdkUtilError::PsbtInputDoesNotBelongToWallet)
+        ));
+    }
+
+    #[test]
+    fn wallet_debit_rejects_mismatched_psbt_maps() {
+        let (wallet, psbt) = wallet_debit_fixture();
+        let mut missing_input = psbt.clone();
+        missing_input.inputs.pop();
+        let mut extra_input = psbt.clone();
+        extra_input.inputs.push(psbt.inputs[0].clone());
+        let mut missing_output = psbt.clone();
+        missing_output.outputs.pop();
+        let mut extra_output = psbt.clone();
+        extra_output.outputs.push(psbt.outputs[0].clone());
+
+        for malformed in [missing_input, extra_input, missing_output, extra_output] {
+            assert!(matches!(
+                get_wallet_debit_for_psbt(&wallet, &malformed),
+                Err(BdkUtilError::PsbtInconsistentMaps)
+            ));
+        }
+    }
+
+    #[test]
+    fn wallet_debit_rejects_outputs_above_inputs_and_output_overflow() {
+        let (wallet, mut psbt) = wallet_debit_fixture();
+        psbt.unsigned_tx.output[0].value = Amount::from_sat(50_001);
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&wallet, &psbt),
+            Err(BdkUtilError::PsbtOutputsExceedInputs)
+        ));
+
+        psbt.unsigned_tx.output[0].value = Amount::from_sat(u64::MAX);
+        assert!(matches!(
+            get_wallet_debit_for_psbt(&wallet, &psbt),
+            Err(BdkUtilError::PsbtValueOverflow)
+        ));
     }
 
     #[test]
@@ -1070,6 +1499,51 @@ pub mod tests {
         assert!(wallet.is_addressed_to_self(&psbt).unwrap());
     }
 
+    // The destination wallet is never synced, so the check finds its
+    // addresses by deriving them from the descriptor. The last index below
+    // the cap is accepted and the cap itself is not.
+    #[rstest]
+    #[case::external_last(KeychainKind::External, 2, true)]
+    #[case::internal_last(KeychainKind::Internal, 2, true)]
+    #[case::external_cap(KeychainKind::External, 3, false)]
+    #[case::internal_cap(KeychainKind::Internal, 3, false)]
+    fn psbt_outputs_within_address_cap_stops_at_the_cap(
+        #[case] keychain: KeychainKind,
+        #[case] index: u32,
+        #[case] accepted: bool,
+    ) {
+        let xprv = Xpriv::generate(()).unwrap();
+        let destination_wallet = Wallet::create(
+            Bip84(xprv.clone(), KeychainKind::External)
+                .build(Network::Signet)
+                .unwrap(),
+            Bip84(xprv, KeychainKind::Internal)
+                .build(Network::Signet)
+                .unwrap(),
+        )
+        .network(Network::Signet)
+        .create_wallet_no_persist()
+        .unwrap();
+        let destination_script = destination_wallet
+            .peek_address(keychain, index)
+            .address
+            .script_pubkey();
+
+        // Send everything to the one destination address, so the PSBT has a
+        // single output and no change output.
+        let mut source_wallet = get_fake_prefunded_wallet(50_000);
+        let mut builder = source_wallet.build_tx();
+        builder.drain_wallet().drain_to(destination_script.clone());
+        let psbt = builder.finish().unwrap();
+        assert_eq!(psbt.unsigned_tx.output.len(), 1);
+        assert_eq!(psbt.unsigned_tx.output[0].script_pubkey, destination_script);
+
+        assert_eq!(
+            psbt_outputs_within_address_cap(&destination_wallet, &psbt, 3),
+            accepted
+        );
+    }
+
     #[test]
     fn test_get_electrum_server() {
         let rpc_uris = ElectrumRpcUris {
@@ -1083,13 +1557,39 @@ pub mod tests {
         assert!(get_electrum_server(Network::Regtest, &rpc_uris).is_err());
     }
 
+    // Cases marked "signet" use the envelope the signet Electrum server returned when
+    // confirmed transactions were re-broadcast by hand (2026-10-21). That server runs Bitcoin
+    // Core v28.0 or later, so its "already confirmed" text is "Transaction outputs already in
+    // utxo set". Core v25.0 to v27.x send "Transaction already in block chain" instead (the
+    // regtest bitcoind in docker-compose-bitcoin.base.yml is v25.0); that case and the two
+    // mempool-conflict cases are bitcoind v25 texts put inside the same envelope. The
+    // "code_only" case is an unknown text with bitcoind's -27 code, and "text_only" is the text
+    // in an envelope with no bitcoind code. The regtest tests below check the real text bitcoind
+    // sends.
     #[rstest]
-    #[case::bad_txns_inputs_missingorspent(json!({"code":-32603,"message":"sendrawtransaction RPC error: sendrawtransaction RPC error: {\"code\":-25,\"message\":\"bad-txns-inputs-missingorspent\"}"}), BdkUtilError::TransactionAlreadyInMempoolError)]
-    #[case::min_relay_fee_not_met(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"min relay fee not met, 189 < 293\"}"}), BdkUtilError::MinRelayFeeNotMetError)]
+    #[case::bad_txns_inputs_missingorspent(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: sendrawtransaction RPC error: {\"code\":-25,\"message\":\"bad-txns-inputs-missingorspent\"}"})), Err(BdkUtilError::TransactionInputAlreadySpentError))]
+    #[case::bad_txns_inputs_missingorspent_signet(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-25,\"message\":\"bad-txns-inputs-missingorspent\"}"})), Err(BdkUtilError::TransactionInputAlreadySpentError))]
+    #[case::min_relay_fee_not_met(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"min relay fee not met, 189 < 293\"}"})), Err(BdkUtilError::MinRelayFeeNotMetError))]
+    // Already confirmed is a success.
+    #[case::already_in_utxo_set_signet(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-27,\"message\":\"Transaction outputs already in utxo set\"}"})), Ok(()))]
+    #[case::already_in_utxo_set_code_only(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-27,\"message\":\"some future wording\"}"})), Ok(()))]
+    #[case::already_in_utxo_set_text_only(electrum_client::Error::Protocol(json!({"code":1,"message":"the transaction was rejected by network rules.\n\nTransaction outputs already in utxo set\n"})), Ok(()))]
+    #[case::already_in_block_chain_core_v25(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-27,\"message\":\"Transaction already in block chain\"}"})), Ok(()))]
+    // Mempool conflicts.
+    #[case::mempool_conflict_no_rbf(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"txn-mempool-conflict\"}"})), Err(BdkUtilError::TransactionConflictError))]
+    #[case::mempool_conflict_rbf_insufficient_fee(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"insufficient fee, rejecting replacement 1111111111111111111111111111111111111111111111111111111111111111; new feerate 0.00002000 BTC/kvB <= old feerate 0.00010000 BTC/kvB\"}"})), Err(BdkUtilError::TransactionConflictError))]
+    // Unrelated errors must keep failing, including other -26 policy rejections.
+    #[case::other_minus_26_mempool_min_fee(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"mempool min fee not met, 100 < 1000\"}"})), Err(BdkUtilError::TransactionBroadcastError(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"mempool min fee not met, 100 < 1000\"}"})))))]
+    #[case::other_minus_26_script_verify(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"non-mandatory-script-verify-flag (Witness program hash mismatch)\"}"})), Err(BdkUtilError::TransactionBroadcastError(electrum_client::Error::Protocol(json!({"code":-32603,"message":"sendrawtransaction RPC error: {\"code\":-26,\"message\":\"non-mandatory-script-verify-flag (Witness program hash mismatch)\"}"})))))]
+    #[case::generic_protocol_error(electrum_client::Error::Protocol(json!({"code": -77, "message": "Fail"})), Err(BdkUtilError::TransactionBroadcastError(electrum_client::Error::Protocol(json!({"code": -77, "message": "Fail"})))))]
+    #[case::connection_error(
+        connection_refused(),
+        Err(BdkUtilError::TransactionBroadcastError(connection_refused()))
+    )]
     #[test]
     fn test_broadcast_maps_electrum_errors(
-        #[case] json: serde_json::Value,
-        #[case] expected: BdkUtilError,
+        #[case] error: electrum_client::Error,
+        #[case] expected: Result<(), BdkUtilError>,
     ) {
         let tx = Transaction {
             version: Version::ONE,
@@ -1098,8 +1598,242 @@ pub mod tests {
             output: vec![],
         };
         let mut psbt = BitcoinPsbt::from_unsigned_tx(tx).unwrap();
-        let actual = broadcast_with(&mut psbt, |_tx| Err(electrum_client::Error::Protocol(json)))
-            .unwrap_err();
-        assert_eq!(actual.to_string(), expected.to_string());
+        let actual = broadcast_with(&mut psbt, |_tx| Err(error));
+        match (&actual, &expected) {
+            (Ok(()), Ok(())) => {}
+            (Err(actual), Err(expected)) => {
+                assert_eq!(actual.to_string(), expected.to_string());
+                // The wire code must be the same, too.
+                assert_eq!(error_code_of(actual), error_code_of(expected));
+            }
+            _ => panic!("expected {expected:?}, got {actual:?}"),
+        }
+    }
+
+    fn error_code_of(error: &BdkUtilError) -> ErrorCode {
+        match ApiError::from(error) {
+            ApiError::Specific { code, .. } => code,
+            ApiError::GenericInternalApplicationError(_) => ErrorCode::InternalServerError,
+            ApiError::GenericBadRequest(_) => ErrorCode::BadRequest,
+            ApiError::GenericConflict(_) => ErrorCode::Conflict,
+            other => panic!("unexpected ApiError: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_broadcast_conflict_codes_are_distinct_wire_codes() {
+        let already_spent = error_code_of(&BdkUtilError::TransactionInputAlreadySpentError);
+        let conflict = error_code_of(&BdkUtilError::TransactionConflictError);
+        assert_ne!(already_spent, conflict);
+        assert_ne!(already_spent, ErrorCode::Conflict);
+        assert_ne!(conflict, ErrorCode::Conflict);
+        assert_eq!(
+            serde_json::to_value(&already_spent).unwrap(),
+            json!("TRANSACTION_INPUT_ALREADY_SPENT")
+        );
+        assert_eq!(
+            serde_json::to_value(&conflict).unwrap(),
+            json!("TRANSACTION_CONFLICT")
+        );
+        // The already-spent detail must not mention the mempool any more.
+        let detail = match ApiError::from(&BdkUtilError::TransactionInputAlreadySpentError) {
+            ApiError::Specific { detail, .. } => detail.unwrap(),
+            other => panic!("unexpected ApiError: {other:?}"),
+        };
+        assert!(!detail.to_lowercase().contains("mempool"), "{detail}");
+    }
+
+    fn connection_refused() -> electrum_client::Error {
+        electrum_client::Error::IOError(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "connection refused",
+        ))
+    }
+
+    // --- Regtest bitcoind check -------------------------------------------------------------
+    //
+    // These tests need the regtest bitcoind from `just sidecars` (REGTEST_BITCOIND_SERVER_URI,
+    // default 127.0.0.1:18443) with the funded treasury wallet; `just test` starts it. There is
+    // no Electrum server: the closure passed to `broadcast_with` sends the transaction to
+    // bitcoind and wraps a bitcoind RPC error in the same Protocol envelope the signet Electrum
+    // server returns (see the "signet" cases above).
+    //
+    // These tests mine blocks, and two of them check what is still in the mempool between two
+    // steps, so a block mined in between breaks them. Every test that mines a block or reads the
+    // regtest mempool holds `regtest_lock` for its whole run, so they take turns.
+    //
+    // Run: cargo --locked nextest run -p bdk_utils regtest_
+
+    /// Funds a fresh single-sig wallet from the treasury and confirms the funding transaction.
+    fn regtest_funded_wallet() -> (Wallet, OutPoint) {
+        let mut wallet = regtest_wallet();
+        let address = wallet.reveal_next_address(KeychainKind::External).address;
+        let funding_txid = treasury_fund_address(&address, Amount::from_sat(1_000_000));
+        let rpc = generate_rpc_client(None);
+        let tip = generate_block(1, &fresh_regtest_address()).unwrap()[0];
+
+        let funding_tx = rpc.get_raw_transaction(&funding_txid, None).unwrap();
+        let vout = funding_tx
+            .output
+            .iter()
+            .position(|o| o.script_pubkey == address.script_pubkey())
+            .unwrap() as u32;
+        let height = rpc.get_block_header_info(&tip).unwrap().height as u32;
+        insert_checkpoint(&mut wallet, BlockId { height, hash: tip });
+        let funding_txout = funding_tx.output[vout as usize].clone();
+        insert_tx(&mut wallet, funding_tx);
+        let outpoint = OutPoint {
+            txid: funding_txid,
+            vout,
+        };
+        wallet.insert_txout(outpoint, funding_txout);
+        (wallet, outpoint)
+    }
+
+    fn regtest_wallet() -> Wallet {
+        let xprv = Xpriv::generate(()).unwrap();
+        let external = Bip84(xprv.clone(), KeychainKind::External)
+            .build(Network::Regtest)
+            .unwrap();
+        let internal = Bip84(xprv, KeychainKind::Internal)
+            .build(Network::Regtest)
+            .unwrap();
+        Wallet::create(external, internal)
+            .network(Network::Regtest)
+            .create_wallet_no_persist()
+            .unwrap()
+    }
+
+    fn fresh_regtest_address() -> Address {
+        regtest_wallet()
+            .reveal_next_address(KeychainKind::External)
+            .address
+    }
+
+    /// Spends `coin` to a fresh address. `rbf` controls whether the input signals replaceability.
+    fn regtest_spend(
+        wallet: &mut Wallet,
+        coin: OutPoint,
+        amount_sats: u64,
+        sat_per_vb: u64,
+        rbf: bool,
+    ) -> BitcoinPsbt {
+        let mut builder = wallet.build_tx();
+        builder
+            .add_recipient(
+                fresh_regtest_address().script_pubkey(),
+                Amount::from_sat(amount_sats),
+            )
+            .fee_rate(FeeRate::from_sat_per_vb(sat_per_vb).unwrap())
+            .nlocktime(LockTime::ZERO)
+            .manually_selected_only()
+            .add_utxo(coin)
+            .unwrap();
+        if !rbf {
+            builder.set_exact_sequence(Sequence::MAX);
+        }
+        let mut psbt = builder.finish().unwrap();
+        assert!(wallet.sign(&mut psbt, SignOptions::default()).unwrap());
+        psbt
+    }
+
+    /// Sends to bitcoind and returns a bitcoind RPC error inside the Electrum Protocol envelope.
+    fn regtest_send(
+        rpc: &Client,
+        tx: &Transaction,
+    ) -> Result<bdk_wallet::bitcoin::Txid, electrum_client::Error> {
+        rpc.send_raw_transaction(tx).map_err(|error| match error {
+            bdk_bitcoind_rpc::bitcoincore_rpc::Error::JsonRpc(
+                bdk_bitcoind_rpc::bitcoincore_rpc::jsonrpc::error::Error::Rpc(rpc_error),
+            ) => electrum_client::Error::Protocol(json!({
+                "code": -32603,
+                "message": format!(
+                    "sendrawtransaction RPC error: {}",
+                    json!({"code": rpc_error.code, "message": rpc_error.message})
+                ),
+            })),
+            other => panic!("not a bitcoind RPC error: {other:?}"),
+        })
+    }
+
+    fn regtest_confirmations(rpc: &Client, txid: &bdk_wallet::bitcoin::Txid) -> u32 {
+        rpc.get_raw_transaction_info(txid, None)
+            .unwrap()
+            .confirmations
+            .unwrap_or(0)
+    }
+
+    /// Broadcast, broadcast again in the mempool, mine, broadcast again: always Ok.
+    #[test]
+    fn regtest_rebroadcast_same_transaction_is_success() {
+        let _lock = regtest_lock();
+        let rpc = generate_rpc_client(None);
+        let (mut wallet, coin) = regtest_funded_wallet();
+        let mut psbt = regtest_spend(&mut wallet, coin, 50_000, 10, true);
+        let tx = psbt.clone().extract_tx().unwrap();
+        let txid = tx.compute_txid();
+
+        // Send 1: new transaction.
+        broadcast_with(&mut psbt, |tx| regtest_send(&rpc, tx)).expect("send 1");
+        // Send 2: same transaction, still in the mempool.
+        broadcast_with(&mut psbt, |tx| regtest_send(&rpc, tx)).expect("send 2 (in mempool)");
+        assert_eq!(regtest_confirmations(&rpc, &txid), 0);
+
+        generate_block(1, &fresh_regtest_address()).unwrap();
+        assert!(regtest_confirmations(&rpc, &txid) >= 1);
+
+        // Send 3: same transaction, now confirmed.
+        let raw = regtest_send(&rpc, &tx).unwrap_err();
+        assert!(
+            already_confirmed_message(&raw).is_some(),
+            "bitcoind text is not an already-confirmed text: {raw:?}"
+        );
+        broadcast_with(&mut psbt, |tx| regtest_send(&rpc, tx)).expect("send 3 (confirmed)");
+    }
+
+    /// The coin was spent by a confirmed transaction; a different spend of it is rejected.
+    #[test]
+    fn regtest_spending_an_already_spent_coin_is_input_already_spent() {
+        let _lock = regtest_lock();
+        let rpc = generate_rpc_client(None);
+        let (mut wallet, coin) = regtest_funded_wallet();
+        let mut a = regtest_spend(&mut wallet, coin, 50_000, 10, true);
+        let mut b = regtest_spend(&mut wallet, coin, 40_000, 10, true);
+        assert_ne!(
+            a.unsigned_tx.compute_txid(),
+            b.unsigned_tx.compute_txid(),
+            "A and B must be different transactions"
+        );
+
+        broadcast_with(&mut a, |tx| regtest_send(&rpc, tx)).expect("send A");
+        generate_block(1, &fresh_regtest_address()).unwrap();
+
+        let result = broadcast_with(&mut b, |tx| regtest_send(&rpc, tx));
+        assert!(
+            matches!(result, Err(BdkUtilError::TransactionInputAlreadySpentError)),
+            "{result:?}"
+        );
+    }
+
+    /// Another transaction for the same coin is in the mempool.
+    /// `rbf` is whether A allows replacement; bitcoind words the rejection differently.
+    #[rstest]
+    #[case::replaceable(true)]
+    #[case::not_replaceable(false)]
+    #[test]
+    fn regtest_conflicting_mempool_transaction_is_conflict(#[case] rbf: bool) {
+        let _lock = regtest_lock();
+        let rpc = generate_rpc_client(None);
+        let (mut wallet, coin) = regtest_funded_wallet();
+        let mut a = regtest_spend(&mut wallet, coin, 50_000, 10, rbf);
+        // Same coin, lower fee rate, different output: no replacement is possible.
+        let mut b = regtest_spend(&mut wallet, coin, 40_000, 2, rbf);
+
+        broadcast_with(&mut a, |tx| regtest_send(&rpc, tx)).expect("send A");
+        let result = broadcast_with(&mut b, |tx| regtest_send(&rpc, tx));
+        assert!(
+            matches!(result, Err(BdkUtilError::TransactionConflictError)),
+            "{result:?}"
+        );
     }
 }

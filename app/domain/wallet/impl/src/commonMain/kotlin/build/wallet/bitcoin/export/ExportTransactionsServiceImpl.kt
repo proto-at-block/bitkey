@@ -12,6 +12,7 @@ import build.wallet.bitcoin.transactions.BitcoinTransactionId
 import build.wallet.bitcoin.wallet.SpendingWalletV2Provider
 import build.wallet.bitcoin.wallet.WatchingWalletDescriptor
 import build.wallet.bitcoin.wallet.WatchingWalletProvider
+import build.wallet.bitcoin.wallet.watchingWalletIdentifier
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
@@ -107,7 +108,9 @@ class ExportTransactionsServiceImpl(
         } else {
           watchingWalletProvider.getWallet(descriptor).bind()
         }
-        wallet.sync().bind()
+        // A full scan, not a sync: addresses are handed out by the spending wallet, not this
+        // watching wallet, so a BDK2 sync of a reused watching wallet would miss newer deposits.
+        wallet.fullScan().bind()
         wallet.transactions()
           .first()
           .filter { it.confirmationStatus is Confirmed }
@@ -143,7 +146,7 @@ class ExportTransactionsServiceImpl(
       allKeysets
         .map { keyset ->
           WatchingWalletDescriptor(
-            identifier = "WatchingWallet ${keyset.localId}",
+            identifier = keyset.watchingWalletIdentifier,
             // This is fine because we never allow accounts to jump networks anyways.
             networkType = account.config.bitcoinNetworkType,
             receivingDescriptor = bitcoinMultiSigDescriptorBuilder

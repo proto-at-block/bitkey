@@ -47,8 +47,8 @@ class DelayNotifyPeriodPresenterTests : FunSpec({
     val (presenter, delayNotifyConfigurationService) = testPresenter(initialPeriodDays = null)
 
     presenter.test(DelayNotifyPeriodScreen(account = FullAccountMock, origin = null)) {
-      awaitUntil {
-        it.body !is FormBodyModel
+      awaitUntil { screen ->
+        screen.body !is FormBodyModel
       }
 
       delayNotifyConfigurationService.periodDays.value = 14
@@ -75,8 +75,8 @@ class DelayNotifyPeriodPresenterTests : FunSpec({
         .body
         .shouldBeInstanceOf<FormBodyModel>()
       val options = sheetBody.periodOptions()
-      options.map { it.title }.shouldContainExactly("7 days", "14 days", "30 days")
-      options.single { it.title == "14 days" }
+      options.map { option -> option.title }.shouldContainExactly("7 days", "14 days", "30 days")
+      options.single { option -> option.title == "14 days" }
         .trailingAccessory
         .shouldBeInstanceOf<ListItemAccessory.IconAccessory>()
     }
@@ -102,7 +102,7 @@ class DelayNotifyPeriodPresenterTests : FunSpec({
       }
 
       awaitUntilBody<FormBodyModel>(
-        matching = { it.currentPeriodSideTextOrNull() == "30 days" }
+        matching = { body -> body.currentPeriodSideTextOrNull() == "30 days" }
       )
     }
 
@@ -138,7 +138,7 @@ class DelayNotifyPeriodPresenterTests : FunSpec({
       }
 
       awaitUntilBody<FormBodyModel>(
-        matching = { it.header?.headline == "We couldn't update your security waiting period" }
+        matching = { body -> body.header?.headline == "We couldn't update your security waiting period" }
       ) {
         currentPeriodSideTextOrNull().shouldBe(null)
         primaryButton.shouldNotBeNull().text.shouldBe("Retry")
@@ -151,7 +151,7 @@ class DelayNotifyPeriodPresenterTests : FunSpec({
       }
 
       awaitUntilBody<FormBodyModel>(
-        matching = { it.currentPeriodSideTextOrNull() == "30 days" }
+        matching = { body -> body.currentPeriodSideTextOrNull() == "30 days" }
       )
     }
 

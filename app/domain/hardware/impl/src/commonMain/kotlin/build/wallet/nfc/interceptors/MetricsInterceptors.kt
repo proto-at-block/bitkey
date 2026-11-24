@@ -384,6 +384,21 @@ private class MetricsW3NfcCommands(
   eventTracker: EventTracker,
 ) : MetricsNfcCommands(w3Commands, datadogRumMonitor, datadogTracer, eventTracker),
   W3NfcCommands {
+  override suspend fun deriveChangeCommitment(
+    session: NfcSession,
+    version: UInt,
+    rangeStart: UInt,
+    rangeCount: UInt,
+    leafVersion: UInt,
+    entityId: String,
+    nonce: String,
+    tokenBinding: String,
+  ) = measure("deriveChangeCommitment") {
+    w3Commands.deriveChangeCommitment(
+      session, version, rangeStart, rangeCount, leafVersion, entityId, nonce, tokenBinding
+    )
+  }
+
   override suspend fun signActionProof(
     session: NfcSession,
     version: UInt,
@@ -490,6 +505,40 @@ private class MetricsW3NfcCommands(
     onCsekUnsealed: suspend (CsekUnsealResult) -> T,
   ) = measure("fullAccountCloudBackupRestoration") {
     w3Commands.fullAccountCloudBackupRestoration(session, sealedCseks, onCsekUnsealed)
+  }
+
+  override suspend fun batchSweepGetStatus(session: NfcSession) =
+    measure("batchSweepGetStatus") { w3Commands.batchSweepGetStatus(session) }
+
+  override suspend fun batchSweepStart(
+    session: NfcSession,
+    sweepContext: SweepSigningContext,
+    numTransactions: UInt,
+    payloadSize: UInt,
+    displayPreference: HwDisplayPreference?,
+  ) = measure("batchSweepStart") {
+    w3Commands.batchSweepStart(session, sweepContext, numTransactions, payloadSize, displayPreference)
+  }
+
+  override suspend fun batchSweepTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    chunkData: ByteString,
+  ) = measure("batchSweepTransfer") {
+    w3Commands.batchSweepTransfer(session, sequenceId, chunkData)
+  }
+
+  override suspend fun batchSweepFinalize(
+    session: NfcSession,
+    commitmentHash: ByteString,
+  ) = measure("batchSweepFinalize") { w3Commands.batchSweepFinalize(session, commitmentHash) }
+
+  override suspend fun batchSweepGetSignatures(
+    session: NfcSession,
+    startIndex: UInt,
+    count: UInt,
+  ) = measure("batchSweepGetSignatures") {
+    w3Commands.batchSweepGetSignatures(session, startIndex, count)
   }
 
   override suspend fun getAddress(

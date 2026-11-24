@@ -115,7 +115,7 @@ fi
 
 if [[ -z "$IS_CI_RUN" ]] ; then
   echo "🏗 building WSM containers"
-  docker buildx bake wsm-api wsm-enclave nitro-cli
+  docker buildx bake --allow=fs.read=../app/rust wsm-api wsm-enclave nitro-cli
 
   echo "🏗 building wsm-enclave EIF"
   just wsm-enclave-eif

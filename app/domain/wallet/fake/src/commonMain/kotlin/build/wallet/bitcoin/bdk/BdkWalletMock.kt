@@ -30,11 +30,19 @@ class BdkWalletMock(
   }
 
   var listTransactionsResult: BdkResult<List<BdkTransactionDetails>> = Ok(listOf())
+  var listTransactionsCalls = 0
+    private set
+
+  /** Runs once, after the next transactions listing returns, to simulate a concurrent sync. */
+  var afterListTransactions: (() -> Unit)? = null
 
   override fun listTransactionsBlocking(
     includeRaw: Boolean,
   ): BdkResult<List<BdkTransactionDetails>> {
-    return listTransactionsResult
+    listTransactionsCalls++
+    return listTransactionsResult.also {
+      afterListTransactions?.also { afterListTransactions = null }?.invoke()
+    }
   }
 
   override fun getBalanceBlocking(): BdkResult<BdkBalance> {
@@ -61,8 +69,11 @@ class BdkWalletMock(
   }
 
   var listUnspentBlockingResult: BdkResult<List<BdkUtxo>>? = null
+  var listUnspentCalls = 0
+    private set
 
   override fun listUnspentBlocking(): BdkResult<List<BdkUtxo>> {
+    listUnspentCalls++
     return listUnspentBlockingResult ?: Ok(
       listOf(
         BdkUtxo(
@@ -77,7 +88,10 @@ class BdkWalletMock(
   fun reset() {
     isMineResultMap = emptyMap()
     listTransactionsResult = Ok(listOf())
+    listTransactionsCalls = 0
+    afterListTransactions = null
     listUnspentBlockingResult = null
+    listUnspentCalls = 0
     getAddressBlockingResult = null
   }
 }

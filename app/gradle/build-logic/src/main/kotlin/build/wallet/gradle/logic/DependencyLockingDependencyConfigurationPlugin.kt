@@ -115,7 +115,7 @@ class DependencyLockingDependencyConfigurationPlugin : Plugin<Project> {
     )
 
     dependencyLockingExtension.commonDependencyLockingGroups.buildClasspath.pin(
-      "org.jetbrains.compose.material:material-ripple:1.10.0-rc02"
+      "org.jetbrains.compose.material:material-ripple:1.11.1"
     )
 
     dependencyLockingExtension.commonDependencyLockingGroups.kotlinCompiler.pin(

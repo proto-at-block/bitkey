@@ -10,7 +10,9 @@ class SpendingWalletV2ProviderMock(
 ) : SpendingWalletV2Provider {
   val requestedDescriptors = MutableStateFlow<List<WalletDescriptor>>(emptyList())
 
-  override fun getWallet(walletDescriptor: WalletDescriptor): Result<SpendingWallet, Throwable> {
+  override suspend fun getWallet(
+    walletDescriptor: WalletDescriptor,
+  ): Result<SpendingWallet, Throwable> {
     requestedDescriptors.update { it + walletDescriptor }
     return walletResult
   }

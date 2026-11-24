@@ -170,6 +170,8 @@ class UtxoConsolidationUiStateMachineImplTests : FunSpec({
 
       // First time: should show exceeds max count screen
       awaitBody<FormBodyModel> {
+        utxoConsolidationService.lastPrepareContext
+          .shouldBe(UtxoConsolidationContext.PrivateWalletMigration)
         id.shouldBe(UTXO_CONSOLIDATION_EXCEEDED_MAX_COUNT)
         primaryButton.shouldNotBeNull().onClick()
       }

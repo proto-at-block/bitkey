@@ -36,5 +36,21 @@ sealed class ChaincodeDelegationError(
     message: String?,
   ) : ChaincodeDelegationError(cause, message)
 
+  class ChangeCommitmentMissing(cause: Throwable?, message: String?) : ChaincodeDelegationError(cause, message)
+
+  class ChangeCommitmentInvalidState(cause: Throwable?, message: String?) : ChaincodeDelegationError(cause, message)
+
+  class ChangeCommitmentRootMismatch(cause: Throwable?, message: String?) : ChaincodeDelegationError(cause, message)
+
+  class ChangeCommitmentOutOfWindow(
+    val index: Long,
+    val rangeStart: Long,
+    val rangeEnd: Long,
+    cause: Throwable?,
+    message: String?,
+  ) : ChaincodeDelegationError(cause, message)
+
+  class ChangeCommitmentInvalidOutput(cause: Throwable?, message: String?) : ChaincodeDelegationError(cause, message)
+
   class Unknown(cause: Throwable?, message: String?) : ChaincodeDelegationError(cause, message)
 }

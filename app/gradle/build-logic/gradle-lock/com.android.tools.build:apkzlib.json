@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.build:apkzlib",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "apkzlib-8.10.1.jar": "29091c9457252f997ddfeafb33dd65a373ad45840128f945832d8eafd9118561"
+                        "apkzlib-9.5.1.jar": "667a2e9dfff56ebd2db44d87459d661858579e9e966365c7ef8f861db3d631b2"
                     }
                 }
             ],

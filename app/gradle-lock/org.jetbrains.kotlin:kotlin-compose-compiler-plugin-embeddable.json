@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-compose-compiler-plugin-embeddable-2.2.20.jar": "0629b2a7560ea84ad4a67baafcec65ce38a6ecea0469c53292cf075fcfc5948b"
+                        "kotlin-compose-compiler-plugin-embeddable-2.4.21.jar": "634f5c17bed5854548208f2901071f2ead5993ffad25b34fea1668ee9e314b53"
                     }
                 }
             ],

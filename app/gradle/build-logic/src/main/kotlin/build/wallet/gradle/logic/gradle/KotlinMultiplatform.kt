@@ -24,7 +24,6 @@ fun KotlinMultiplatformExtension.optimalTargetsForIOS(project: Project): List<Ko
   return mutableListOf<KotlinNativeTarget>().apply {
     val targets = project.konanTargetsForIOS()
 
-    if (targets.iosX64) add(iosX64())
     if (targets.iosArm64) add(iosArm64())
     if (targets.iosSimulatorArm64) add(iosSimulatorArm64())
   }

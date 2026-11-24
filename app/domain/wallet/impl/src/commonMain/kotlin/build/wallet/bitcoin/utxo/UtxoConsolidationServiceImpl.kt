@@ -3,8 +3,10 @@ package build.wallet.bitcoin.utxo
 import build.wallet.account.AccountService
 import build.wallet.account.getAccount
 import build.wallet.bitcoin.address.BitcoinAddressService
+import build.wallet.bitcoin.blockchain.BitcoinBlockchain
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
 import build.wallet.bitcoin.fees.FeePolicy
+import build.wallet.bitcoin.metadata.FrozenOutPointsReader
 import build.wallet.bitcoin.transactions.BitcoinWalletService
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority.SIXTY_MINUTES
 import build.wallet.bitcoin.transactions.Psbt
@@ -29,11 +31,15 @@ class UtxoConsolidationServiceImpl(
   private val bitcoinWalletService: BitcoinWalletService,
   private val bitcoinAddressService: BitcoinAddressService,
   private val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator,
+  private val bitcoinBlockchain: BitcoinBlockchain,
   private val utxoMaxConsolidationCountFeatureFlag: UtxoMaxConsolidationCountFeatureFlag,
+  private val frozenOutPointsReader: FrozenOutPointsReader,
 ) : UtxoConsolidationService {
   private val consolidationTransactionPriority = SIXTY_MINUTES
 
-  override suspend fun prepareUtxoConsolidation(): Result<List<UtxoConsolidationParams>, Throwable> =
+  override suspend fun prepareUtxoConsolidation(
+    context: UtxoConsolidationContext,
+  ): Result<List<UtxoConsolidationParams>, Throwable> =
     coroutineBinding {
       val account = accountService.getAccount<FullAccount>().bind()
 
@@ -42,8 +48,30 @@ class UtxoConsolidationServiceImpl(
 
       val utxos = bitcoinWalletService.getTransactionData().utxos
 
-      // UTXO Consolidation requires UTXOs from confirmed transactions only.
-      val confirmedUtxosCount = utxos.confirmed.size
+      // UTXO Consolidation requires UTXOs from confirmed transactions only, and immature coinbase
+      // outputs can't be spent yet. The chain tip is only needed when there are coinbase outputs.
+      val confirmedUtxos = if (utxos.confirmed.any { it.isCoinbase }) {
+        val chainTipHeight = bitcoinBlockchain.getLatestBlockHeight().bind()
+        utxos.confirmed.filterNot { it.isImmatureCoinbase(chainTipHeight) }.toSet()
+      } else {
+        utxos.confirmed
+      }
+      // A standard consolidation leaves frozen UTXOs where they are. Migrations count every
+      // spendable UTXO against their limit and then sweep them all, so they consolidate frozen
+      // UTXOs too. No `else`, so a new context has to choose.
+      val includeFrozen = when (context) {
+        UtxoConsolidationContext.Standard -> false
+        UtxoConsolidationContext.PrivateWalletMigration,
+        UtxoConsolidationContext.W3Upgrade,
+        -> true
+      }
+      val eligibleUtxos = if (includeFrozen) {
+        confirmedUtxos
+      } else {
+        val frozenOutPoints = frozenOutPointsReader.frozenOutPoints().bind()
+        confirmedUtxos.filterNot { it.outPoint in frozenOutPoints }.toSet()
+      }
+      val confirmedUtxosCount = eligibleUtxos.size
       ensure(confirmedUtxosCount > 1) {
         NotEnoughUtxosToConsolidateError(utxoCount = confirmedUtxosCount)
       }
@@ -61,11 +89,11 @@ class UtxoConsolidationServiceImpl(
 
       // Take the N lowest value to consolidate.
       val selectedUtxos = if (walletExceedsMaxUtxoCount) {
-        utxos.confirmed.sortedBy { it.txOut.value }
+        eligibleUtxos.sortedBy { it.txOut.value }
           .take(maxUtxos)
           .toSet()
       } else {
-        utxos.confirmed
+        eligibleUtxos
       }
 
       val utxoBalance = BitcoinMoney.sats(selectedUtxos.sumOf { it.txOut.value })
@@ -83,7 +111,8 @@ class UtxoConsolidationServiceImpl(
           PsbtConstructionMethod.DrainAllFromUtxos(
             recipientAddress = targetAddress,
             feePolicy = FeePolicy.Rate(feeRate),
-            utxos = selectedUtxos
+            utxos = selectedUtxos,
+            includeFrozen = includeFrozen
           )
         )
         .bind()

@@ -27,11 +27,11 @@ done
 
 # Prompt for source sets as text
 echo "Enter source sets (space-separated):"
-echo "Available source sets: commonMain commonJvmMain iosMain jvmMain androidMain commonTest commonJvmTest iosTest jvmTest androidUnitTest commonIntegrationTest commonJvmIntegrationTest jvmIntegrationTest"
+echo "Available source sets: commonMain commonJvmMain iosMain jvmMain androidMain commonTest commonJvmTest iosTest jvmTest androidHostTest commonIntegrationTest commonJvmIntegrationTest jvmIntegrationTest"
 read -a sourceSets
 
 # Validate source sets
-validSourceSets=("commonMain" "commonJvmMain" "iosMain" "jvmMain" "androidMain" "commonTest" "commonJvmTest" "iosTest" "jvmTest" "androidUnitTest" "commonIntegrationTest" "commonJvmIntegrationTest" "jvmIntegrationTest")
+validSourceSets=("commonMain" "commonJvmMain" "iosMain" "jvmMain" "androidMain" "commonTest" "commonJvmTest" "iosTest" "jvmTest" "androidHostTest" "commonIntegrationTest" "commonJvmIntegrationTest" "jvmIntegrationTest")
 for srcSet in "${sourceSets[@]}"; do
     if [[ ! " ${validSourceSets[@]} " =~ " ${srcSet} " ]]; then
         echo "Invalid source set: $srcSet"

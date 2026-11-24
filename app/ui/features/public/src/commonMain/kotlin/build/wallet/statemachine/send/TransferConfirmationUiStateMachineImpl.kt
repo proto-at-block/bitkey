@@ -3,7 +3,6 @@ package build.wallet.statemachine.send
 import androidx.compose.runtime.*
 import bitkey.account.isW3Hardware
 import bitkey.ui.verification.TxVerificationAppSegment
-import build.wallet.coroutines.flow.ConfirmationState
 import bitkey.verification.TxVerificationApproval
 import bitkey.verification.TxVerificationService
 import bitkey.verification.VerificationRequiredError
@@ -13,16 +12,23 @@ import build.wallet.availability.AppFunctionalityService
 import build.wallet.availability.FunctionalityFeatureStates
 import build.wallet.bdk.bindings.BdkError
 import build.wallet.bdk.bindings.BdkError.InsufficientFunds
+import build.wallet.bdk.bindings.BdkTxIn
 import build.wallet.bitcoin.fees.FeePolicy
+import build.wallet.bitcoin.fees.sendAllBaseAmount
+import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount.ExactAmount
+import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount.SendAll
 import build.wallet.bitcoin.transactions.BitcoinWalletService
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority
 import build.wallet.bitcoin.transactions.Psbt
 import build.wallet.bitcoin.transactions.TransactionPriorityPreference
+import build.wallet.bitcoin.wallet.CoinSelectionStrategy
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitkey.factor.SigningFactor
 import build.wallet.bitkey.factor.SigningFactor.F8e
 import build.wallet.bitkey.factor.SigningFactor.Hardware
+import build.wallet.changecommitment.*
 import build.wallet.compose.coroutines.rememberStableCoroutineScope
+import build.wallet.coroutines.flow.ConfirmationState
 import build.wallet.coroutines.scopes.mapAsStateFlow
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
@@ -32,11 +38,11 @@ import build.wallet.feature.isEnabled
 import build.wallet.limit.DailySpendingLimitStatus
 import build.wallet.limit.MobilePayData
 import build.wallet.limit.MobilePayService
-import build.wallet.logging.logDebug
 import build.wallet.logging.logError
 import build.wallet.logging.logFailure
 import build.wallet.logging.logWarn
 import build.wallet.money.BitcoinMoney
+import build.wallet.statemachine.changecommitment.ChangeCommitmentAuthorizationUiStateMachine
 import build.wallet.statemachine.core.*
 import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.form.FormHeaderModel
@@ -69,6 +75,8 @@ class TransferConfirmationUiStateMachineImpl(
   private val feeOptionListUiStateMachine: FeeOptionListUiStateMachine,
   private val bitcoinWalletService: BitcoinWalletService,
   private val mobilePayService: MobilePayService,
+  private val changeCommitmentAuthorizationUiStateMachine:
+    ChangeCommitmentAuthorizationUiStateMachine,
   private val appFunctionalityService: AppFunctionalityService,
   private val accountConfigService: bitkey.account.AccountConfigService,
   private val txVerificationService: TxVerificationService,
@@ -97,30 +105,12 @@ class TransferConfirmationUiStateMachineImpl(
         .mapAsStateFlow(scope) { it.featureStates.mobilePay }
     }.collectAsState()
 
-    val spendingLimit by remember {
-      mobilePayService.mobilePayData
-        .mapAsStateFlow(scope) {
-          when (it) {
-            is MobilePayData.MobilePayEnabledData -> it.activeSpendingLimit
-            else -> null
-          }
-        }
-    }.collectAsState()
+    val mobilePayData by mobilePayService.mobilePayData.collectAsState()
+    val spendingLimit = (mobilePayData as? MobilePayData.MobilePayEnabledData)?.activeSpendingLimit
+    val selectedPsbt = appSignedPsbts[selectedPriority]
 
-    val requiredSigner by remember(mobilePayAvailability) {
-      derivedStateOf {
-        val status = mobilePayService.getDailySpendingLimitStatus(
-          transactionAmount = props.sendAmount
-        )
-
-        when (mobilePayAvailability) {
-          FunctionalityFeatureStates.FeatureState.Available -> when (status) {
-            DailySpendingLimitStatus.RequiresHardware -> Hardware
-            DailySpendingLimitStatus.MobilePayAvailable -> F8e
-          }
-          else -> Hardware
-        }
-      }
+    val requiredSigner by remember(mobilePayAvailability, mobilePayData, selectedPsbt) {
+      derivedStateOf { requiredSignerFor(selectedPsbt, mobilePayAvailability) }
     }
 
     when (val state = uiState) {
@@ -146,33 +136,37 @@ class TransferConfirmationUiStateMachineImpl(
             uiState = ReceivedBdkErrorUiState(error)
           }
         )
-      is SigningWithServerUiState ->
-        SigningWithServerEffect(
-          state = state,
-          onSignSuccess = { appAndServerSignedPsbt ->
-            uiState =
-              BroadcastingTransactionUiState(
-                twoOfThreeSignedPsbt = appAndServerSignedPsbt,
-                cosigner = F8e
-              )
-          },
-          onSignError = {
-            uiState =
-              ReceivedServerSigningErrorUiState(
-                state.appSignedPsbt,
-                state.grant
-              )
-          }
-        )
       else -> Unit
     }
 
     return when (val state = uiState) {
-      is BroadcastingTransactionUiState, is SigningWithServerUiState ->
+      is SigningWithServerUiState -> SigningWithServer(
+        psbt = state.appSignedPsbt,
+        grant = state.grant,
+        mobilePayService = mobilePayService,
+        authorizationUiStateMachine = changeCommitmentAuthorizationUiStateMachine,
+        onSignSuccess = { signed -> uiState = BroadcastingTransactionUiState(signed, F8e) },
+        onSignError = { error ->
+          uiState = when (error) {
+            ChangeCommitmentRegistrationError.Cancelled ->
+              ViewingTransferConfirmationUiState(state.appSignedPsbt, state.grant)
+            ChangeCommitmentSigningError.AccountChanged -> ReceivedBdkErrorUiState(error)
+            else -> ReceivedServerSigningErrorUiState(state.appSignedPsbt, state.grant)
+          }
+        },
+        onCancel = {
+          uiState = ViewingTransferConfirmationUiState(state.appSignedPsbt, state.grant)
+        }
+      )
+      is BroadcastingTransactionUiState ->
         LoadingBodyModel(
           title = "Initiating transfer...",
           onBack = {
-            uiState = CreatingAppSignedPsbtUiState
+            // F8e may already have published the transaction, and rebuilding would start from
+            // default coin selection again, which could spend different coins. Return to the
+            // cached PSBT for the selected fee instead. Broadcasting is only reachable after
+            // confirming one of them, so it is always present.
+            uiState = CheckVerificationUiState(appSignedPsbts.getValue(selectedPriority))
           },
           id = SendEventTrackerScreenId.SEND_SIGNING_AND_BROADCASTING_LOADING,
           eventTrackerShouldTrack = false
@@ -191,6 +185,7 @@ class TransferConfirmationUiStateMachineImpl(
           )
         } else {
           CreatingAppSignedPsbt(
+            bitcoinWalletService = bitcoinWalletService,
             props = props,
             selectedPriority = selectedPriority,
             onAppSignSuccess = { psbts ->
@@ -204,11 +199,12 @@ class TransferConfirmationUiStateMachineImpl(
               uiState = ReceivedBdkErrorUiState(cause)
             },
             onPsbtCreateError = { error ->
-              logError(throwable = error) { "Unable to create PSBT: $error" }
+              props.logPsbtCreateError(error)
+              val reportedError = props.reportablePsbtCreateError(error)
               uiState =
                 when (error) {
-                  is InsufficientFunds -> ReceivedInsufficientFundsErrorUiState(error)
-                  else -> ReceivedBdkErrorUiState(error)
+                  is InsufficientFunds -> ReceivedInsufficientFundsErrorUiState(reportedError)
+                  else -> ReceivedBdkErrorUiState(reportedError)
                 }
             }
           )
@@ -347,9 +343,9 @@ class TransferConfirmationUiStateMachineImpl(
           onNetworkFees = {
             uiState = state.copy(sheetState = InfoSheet)
           },
-          // only enable this handler when we have a psbt for each priority
+          // only enable this handler when we have a psbt for each fee option
           onArrivalTime =
-            when (appSignedPsbts.size == EstimatedTransactionPriority.entries.size) {
+            when (canChangeArrivalTime(props, appSignedPsbts)) {
               true -> {
                 { uiState = state.copy(sheetState = FeeSelectionSheet) }
               }
@@ -362,10 +358,31 @@ class TransferConfirmationUiStateMachineImpl(
             val psbt =
               appSignedPsbts[priority]
                 ?: error("Unable to select psbt from map, this shouldn’t happen")
-            uiState = ViewingTransferConfirmationUiState(appSignedPsbt = psbt)
+            uiState = if (txVerificationFeatureFlag.isEnabled()) {
+              CheckVerificationUiState(psbt)
+            } else {
+              ViewingTransferConfirmationUiState(appSignedPsbt = psbt)
+            }
             selectedPriority = priority
           }
         )
+    }
+  }
+
+  private fun requiredSignerFor(
+    psbt: Psbt?,
+    availability: FunctionalityFeatureStates.FeatureState,
+  ): SigningFactor {
+    if (psbt == null) return Hardware
+    val status = mobilePayService.getDailySpendingLimitStatus(
+      transactionAmount = psbt.amountBtc + psbt.fee.amount
+    )
+    return when (availability) {
+      FunctionalityFeatureStates.FeatureState.Available -> when (status) {
+        DailySpendingLimitStatus.RequiresHardware -> Hardware
+        DailySpendingLimitStatus.MobilePayAvailable -> F8e
+      }
+      else -> Hardware
     }
   }
 
@@ -430,87 +447,6 @@ class TransferConfirmationUiStateMachineImpl(
   }
 
   @Composable
-  private fun UsePreBuiltPsbts(
-    props: TransferConfirmationUiProps,
-    selectedPriority: EstimatedTransactionPriority,
-    onSuccess: (Map<EstimatedTransactionPriority, Psbt>) -> Unit,
-  ): ScreenModel {
-    val preBuiltPsbts = props.preBuiltPsbts
-      ?: error("Pre-built PSBTs must be provided when calling this function")
-
-    // Pre-built PSBTs are already app-signed, so we can use them directly
-    val appSignedPsbts = EstimatedTransactionPriority.entries.mapNotNull { priority ->
-      preBuiltPsbts[priority]?.let { psbt ->
-        priority to psbt
-      }
-    }.toMap()
-
-    // Only continue if we have a PSBT for the selected priority
-    SideEffect {
-      if (appSignedPsbts.containsKey(selectedPriority)) {
-        onSuccess(appSignedPsbts)
-      }
-    }
-
-    return LoadingBodyModel(
-      title = "Loading transaction...",
-      onBack = props.onBack,
-      id = SendEventTrackerScreenId.SEND_CREATING_PSBT_LOADING,
-      eventTrackerShouldTrack = false
-    ).asModalFullScreen()
-  }
-
-  @Composable
-  private fun CreatingAppSignedPsbt(
-    props: TransferConfirmationUiProps,
-    selectedPriority: EstimatedTransactionPriority,
-    onAppSignSuccess: (
-      Map<EstimatedTransactionPriority, Psbt>,
-    ) -> Unit,
-    onAppSignError: (Throwable) -> Unit,
-    onPsbtCreateError: (BdkError) -> Unit,
-  ): ScreenModel {
-    val currentOnAppSignSuccess by rememberUpdatedState(onAppSignSuccess)
-    val currentOnAppSignError by rememberUpdatedState(onAppSignError)
-    val currentOnPsbtCreateError by rememberUpdatedState(onPsbtCreateError)
-    LaunchedEffect("create-app-signed-psbt") {
-      val psbts =
-        props.fees.entries.associate { entry ->
-          val constructionMethod = SpendingWallet.PsbtConstructionMethod.Regular(
-            recipientAddress = props.recipientAddress,
-            amount = props.sendAmount,
-            feePolicy = FeePolicy.Absolute(entry.value)
-          )
-          val psbtResult =
-            createAppSignedPsbt(
-              constructionMethod = constructionMethod
-            )
-
-          // If we can't build or sign the psbt for the selected fee, we will invoke the error handlers
-          if (entry.key == selectedPriority && psbtResult.isErr) {
-            when (val error = psbtResult.error) {
-              is BdkError -> currentOnPsbtCreateError(error)
-              else -> currentOnAppSignError(error)
-            }
-          }
-
-          entry.key to psbtResult.get()
-        }.filterNotNull()
-          .toImmutableMap()
-
-      // only continue if we are able to select the psbt of the original selected fee
-      psbts[selectedPriority]?.let { currentOnAppSignSuccess(psbts) }
-    }
-
-    return LoadingBodyModel(
-      title = "Loading transaction...",
-      onBack = props.onBack,
-      id = SendEventTrackerScreenId.SEND_CREATING_PSBT_LOADING,
-      eventTrackerShouldTrack = false
-    ).asModalFullScreen()
-  }
-
-  @Composable
   private fun CheckVerificationStateEffect(
     props: TransferConfirmationUiProps,
     state: CheckVerificationUiState,
@@ -522,7 +458,7 @@ class TransferConfirmationUiStateMachineImpl(
         when {
           !txVerificationFeatureFlag.isEnabled() -> ViewingTransferConfirmationUiState(appSignedPsbt = state.psbt)
           txVerificationService.isVerificationRequired(
-            state.psbt.amountBtc,
+            state.psbt.amountBtc + state.psbt.fee.amount,
             props.exchangeRates
           ) -> ConfirmVerificationUiState(psbt = state.psbt)
           else -> RequestHardwareGrantUiState(psbt = state.psbt)
@@ -565,30 +501,6 @@ class TransferConfirmationUiStateMachineImpl(
               grant = grant
             )
           )
-        }
-    }
-  }
-
-  @Composable
-  private fun SigningWithServerEffect(
-    state: SigningWithServerUiState,
-    onSignSuccess: (Psbt) -> Unit,
-    onSignError: () -> Unit,
-  ) {
-    val currentOnSignSuccess by rememberUpdatedState(onSignSuccess)
-    val currentOnSignError by rememberUpdatedState(onSignError)
-    LaunchedEffect("signing-with-server") {
-      mobilePayService
-        .signPsbtWithMobilePay(
-          psbt = state.appSignedPsbt,
-          grant = state.grant
-        )
-        .onSuccess { appAndServerSignedPsbt ->
-          logDebug { "Successfully signed psbt with server: $appAndServerSignedPsbt" }
-          currentOnSignSuccess(appAndServerSignedPsbt)
-        }
-        .onFailure {
-          currentOnSignError()
         }
     }
   }
@@ -697,12 +609,11 @@ class TransferConfirmationUiStateMachineImpl(
             onBack = onCloseSheet,
             feeOptionList = feeOptionListUiStateMachine.model(
               props = FeeOptionListProps(
-                transactionBaseAmount = BitcoinMoney.sats(
-                  state.appSignedPsbt.amountSats.toBigInteger()
-                ),
+                transactionBaseAmount = feeSheetBaseAmount(props, state.appSignedPsbt),
                 exchangeRates = props.exchangeRates,
                 fees = props.fees,
                 defaultPriority = selectedPriority,
+                selectedOutPoints = props.selectedOutPoints,
                 onOptionSelected = onFeeOptionSelected
               )
             )
@@ -712,18 +623,6 @@ class TransferConfirmationUiStateMachineImpl(
       }
     )
   }
-
-  private suspend fun createAppSignedPsbt(
-    constructionMethod: SpendingWallet.PsbtConstructionMethod,
-  ): Result<Psbt, Throwable> =
-    coroutineBinding {
-      val wallet = bitcoinWalletService.spendingWallet().value
-      ensureNotNull(wallet) { Error("No spending wallet found.") }
-
-      wallet
-        .createSignedPsbt(constructionType = constructionMethod)
-        .bind()
-    }
 }
 
 private sealed interface TransferConfirmationUiState {
@@ -874,3 +773,192 @@ private fun Map<EstimatedTransactionPriority, Psbt?>.filterNotNull():
       entry.key to value
     }
   }.toMap()
+
+@Composable
+private fun UsePreBuiltPsbts(
+  props: TransferConfirmationUiProps,
+  selectedPriority: EstimatedTransactionPriority,
+  onSuccess: (Map<EstimatedTransactionPriority, Psbt>) -> Unit,
+): ScreenModel {
+  val preBuiltPsbts = props.preBuiltPsbts
+    ?: error("Pre-built PSBTs must be provided when calling this function")
+
+  // Pre-built PSBTs are already app-signed, so we can use them directly
+  val appSignedPsbts = EstimatedTransactionPriority.entries.mapNotNull { priority ->
+    preBuiltPsbts[priority]?.let { psbt ->
+      priority to psbt
+    }
+  }.toMap()
+
+  // Only continue if we have a PSBT for the selected priority
+  SideEffect {
+    if (appSignedPsbts.containsKey(selectedPriority)) {
+      onSuccess(appSignedPsbts)
+    }
+  }
+
+  return LoadingBodyModel(
+    title = "Loading transaction...",
+    onBack = props.onBack,
+    id = SendEventTrackerScreenId.SEND_CREATING_PSBT_LOADING,
+    eventTrackerShouldTrack = false
+  ).asModalFullScreen()
+}
+
+@Composable
+private fun CreatingAppSignedPsbt(
+  bitcoinWalletService: BitcoinWalletService,
+  props: TransferConfirmationUiProps,
+  selectedPriority: EstimatedTransactionPriority,
+  onAppSignSuccess: (
+    Map<EstimatedTransactionPriority, Psbt>,
+  ) -> Unit,
+  onAppSignError: (Throwable) -> Unit,
+  onPsbtCreateError: (BdkError) -> Unit,
+): ScreenModel {
+  val currentOnAppSignSuccess by rememberUpdatedState(onAppSignSuccess)
+  val currentOnAppSignError by rememberUpdatedState(onAppSignError)
+  val currentOnPsbtCreateError by rememberUpdatedState(onPsbtCreateError)
+  LaunchedEffect("create-app-signed-psbt") {
+    // The customer can confirm one option and then another, such as after a lost Mobile Pay
+    // response that F8e still published. BDK's default coin selection isn't deterministic, so
+    // separately built options could spend disjoint coins and both confirm. Build the slowest
+    // option first and make the faster exact-amount ones spend its inputs, so every option built
+    // here spends a shared input and two of them can't both confirm. This holds only for options
+    // built in this pass: this state machine keeps them in [appSignedPsbts] and never builds a
+    // second set, but a new instance, such as after leaving and re-entering the send flow, does.
+    var sharedInputs: Set<BdkTxIn>? = null
+    val psbts =
+      props.fees.entries.sortedByDescending { it.key }.associate { entry ->
+        val constructionMethod = SpendingWallet.PsbtConstructionMethod.Regular(
+          recipientAddress = props.recipientAddress,
+          amount = props.sendAmount,
+          feePolicy = FeePolicy.Absolute(entry.value),
+          coinSelectionStrategy = props.coinSelectionStrategy(sharedInputs)
+        )
+        val psbtResult =
+          createAppSignedPsbt(
+            bitcoinWalletService = bitcoinWalletService,
+            constructionMethod = constructionMethod
+          )
+        if (sharedInputs == null) {
+          sharedInputs = psbtResult.get()?.inputs
+        }
+
+        // If we can't build or sign the psbt for the selected fee, we will invoke the error handlers
+        if (entry.key == selectedPriority && psbtResult.isErr) {
+          when (val error = psbtResult.error) {
+            is BdkError -> currentOnPsbtCreateError(error)
+            else -> currentOnAppSignError(error)
+          }
+        }
+
+        entry.key to psbtResult.get()
+      }.filterNotNull()
+        .toImmutableMap()
+
+    // only continue if we are able to select the psbt of the original selected fee
+    psbts[selectedPriority]?.let { currentOnAppSignSuccess(psbts) }
+  }
+
+  return LoadingBodyModel(
+    title = "Loading transaction...",
+    onBack = props.onBack,
+    id = SendEventTrackerScreenId.SEND_CREATING_PSBT_LOADING,
+    eventTrackerShouldTrack = false
+  ).asModalFullScreen()
+}
+
+private suspend fun createAppSignedPsbt(
+  bitcoinWalletService: BitcoinWalletService,
+  constructionMethod: SpendingWallet.PsbtConstructionMethod,
+): Result<Psbt, Throwable> =
+  coroutineBinding {
+    val wallet = bitcoinWalletService.spendingWallet().value
+    ensureNotNull(wallet) { Error("No spending wallet found.") }
+
+    wallet
+      .createSignedPsbt(constructionType = constructionMethod)
+      .bind()
+  }
+
+/**
+ * Spends exactly the customer's selected UTXOs. Without a selection, an exact-amount option spends
+ * [sharedInputs], the inputs of the first option built, and BDK adds more if the fee needs them.
+ * Before any option is built, it spends the coins the coin step showed, or BDK chooses when there
+ * are none. A send-all drains the wallet, so its options always share inputs.
+ */
+private fun TransferConfirmationUiProps.coinSelectionStrategy(
+  sharedInputs: Set<BdkTxIn>?,
+): CoinSelectionStrategy =
+  when {
+    selectedOutPoints.isNotEmpty() -> CoinSelectionStrategy.ManuallySelected(selectedOutPoints)
+    sendAmount is ExactAmount && sharedInputs != null ->
+      CoinSelectionStrategy.Preselected(sharedInputs)
+    automaticInputs.isNotEmpty() -> CoinSelectionStrategy.Preselected(automaticInputs)
+    else -> CoinSelectionStrategy.Default
+  }
+
+/** Whether the transaction spends coins chosen before confirmation, by hand or by the coin step. */
+private val TransferConfirmationUiProps.spendsGivenCoins: Boolean
+  get() = selectedOutPoints.isNotEmpty() || automaticInputs.isNotEmpty()
+
+/**
+ * Returns the PSBT construction failure to keep in UI state, whose error screen uploads its
+ * message. When the transaction spends given coins, the message can name their outpoints or
+ * amounts, so the returned error names only the type.
+ */
+private fun TransferConfirmationUiProps.reportablePsbtCreateError(error: BdkError): Throwable =
+  if (spendsGivenCoins) {
+    Error("Unable to create PSBT (error_type=${error::class.simpleName ?: "Unknown"})")
+  } else {
+    error
+  }
+
+/**
+ * Logs a PSBT construction failure. When the transaction spends given coins, the error's message
+ * or cause can name their outpoints, such as an unknown UTXO after a sync, so only its type is
+ * logged.
+ */
+private fun TransferConfirmationUiProps.logPsbtCreateError(error: Throwable) {
+  if (!spendsGivenCoins) {
+    logError(throwable = error) { "Unable to create PSBT: $error" }
+  } else {
+    val errorType = error::class.simpleName ?: "Unknown"
+    val manualSelection = selectedOutPoints.isNotEmpty()
+    logError {
+      "Unable to create PSBT (error_type=$errorType, manual_selection=$manualSelection)"
+    }
+  }
+}
+
+/**
+ * Returns the amount the fee sheet checks each speed against. A send-all PSBT has no change, so it
+ * spends its amount plus its fee, and the sheet checks against the amount at the highest fee it
+ * can fund.
+ */
+private fun feeSheetBaseAmount(
+  props: TransferConfirmationUiProps,
+  psbt: Psbt,
+): BitcoinMoney {
+  val psbtAmount = BitcoinMoney.sats(psbt.amountSats.toBigInteger())
+  return when (props.sendAmount) {
+    is ExactAmount -> psbtAmount
+    SendAll -> sendAllBaseAmount(psbtAmount + psbt.fee.amount, props.fees)
+  }
+}
+
+/**
+ * The fee sheet needs a PSBT for every option it lists. Without a selection, that's every
+ * priority. A manual selection may fund only the slower priorities, which are then the only fee
+ * options, so the sheet opens when every one of them was built.
+ */
+private fun canChangeArrivalTime(
+  props: TransferConfirmationUiProps,
+  appSignedPsbts: Map<EstimatedTransactionPriority, Psbt>,
+): Boolean =
+  if (props.selectedOutPoints.isEmpty()) {
+    appSignedPsbts.size == EstimatedTransactionPriority.entries.size
+  } else {
+    appSignedPsbts.size > 1 && appSignedPsbts.keys.containsAll(props.fees.keys)
+  }

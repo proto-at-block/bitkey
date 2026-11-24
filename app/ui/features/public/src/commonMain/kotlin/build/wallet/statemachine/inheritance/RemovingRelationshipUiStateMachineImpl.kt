@@ -51,10 +51,12 @@ class RemovingRelationshipUiStateMachineImpl(
       else -> "Remove"
     }
     val headline = "$action $entityAlias?"
-    val subline = when (props.recoveryEntity) {
-      is Invitation -> ""
-      else -> "This will cancel any active claims. "
-    } + "This action cannot be undone."
+    val claimCancellationText = when {
+      !props.hasActiveClaim -> ""
+      props.recoveryEntity is ProtectedCustomer -> "This will cancel your active inheritance claim. "
+      else -> "This will cancel their active inheritance claim. "
+    }
+    val subline = claimCancellationText + "This action cannot be undone."
     val primaryButtonText = "$action $subject"
 
     return when (val current = state) {

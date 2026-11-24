@@ -2,16 +2,16 @@
     "module-identifier": "dev.zacsweers.redacted:redacted-compiler-plugin-annotations-iossimulatorarm64",
     "components": [
         {
-            "version": "1.15.0",
+            "version": "1.17.0",
             "variants": [
                 {
                     "artifacts": {
-                        "redacted-compiler-plugin-annotations-iosSimulatorArm64Main-1.15.0.klib": "17ead1c900123d4a29f0863cccfabe0ae7f879f7cdce47b4183712580c18a6b9"
+                        "redacted-compiler-plugin-annotations-iosSimulatorArm64Main-1.17.0.klib": "e920c683d64a11bf0c27c3d4c1a971e31c4f75693ba87826dfa7fbfc4520d6f4"
                     }
                 },
                 {
                     "artifacts": {
-                        "redacted-compiler-plugin-annotations-iossimulatorarm64-1.15.0-metadata.jar": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3"
+                        "redacted-compiler-plugin-annotations-iossimulatorarm64-1.17.0-metadata.jar": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3"
                     }
                 }
             ],

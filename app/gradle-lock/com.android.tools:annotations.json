@@ -2,29 +2,17 @@
     "module-identifier": "com.android.tools:annotations",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "annotations-31.10.1.jar": "b25995fa7b220d35fbb8e325df071f8291691bfbaff9734c98e38f45ec2a73ee"
+                        "annotations-32.5.1.jar": "c2c8afae90aa72cf1b94e345f793f47e4c46336f1ed5b0503afc61326035163a"
                     }
                 }
             ],
             "dependency-locking-groups": [
+                "build-classpath",
                 "gradle-plugins[bitkey]"
-            ]
-        },
-        {
-            "version": "31.7.3",
-            "variants": [
-                {
-                    "artifacts": {
-                        "annotations-31.7.3.jar": "b25995fa7b220d35fbb8e325df071f8291691bfbaff9734c98e38f45ec2a73ee"
-                    }
-                }
-            ],
-            "dependency-locking-groups": [
-                "build-classpath"
             ]
         }
     ]

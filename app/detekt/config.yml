@@ -1,35 +1,24 @@
-build:
-  maxIssues: 0
-  excludeCorrectable: false
-  weights:
-  # complexity: 2
-  # LongParameterList: 1
-  # style: 1
-  # comments: 1
-
 config:
   validation: true
   warningsAsErrors: true
   checkExhaustiveness: true
   # when writing own rules with new properties, exclude the property path e.g.: 'my_rule_set,.*>.*>[my_property]'
-  excludes: ''
+  excludes: []
 
 processors:
   active: true
   exclude:
-    - 'DetektProgressListener'
     - 'KtFileCountProcessor'
     - 'PackageCountProcessor'
     - 'ClassCountProcessor'
     - 'FunctionCountProcessor'
     - 'PropertyCountProcessor'
-    - 'ProjectComplexityProcessor'
+    - 'ProjectCyclomaticComplexityProcessor'
     - 'ProjectCognitiveComplexityProcessor'
     - 'ProjectLLOCProcessor'
     - 'ProjectCLOCProcessor'
     - 'ProjectLOCProcessor'
     - 'ProjectSLOCProcessor'
-    - 'LicenseHeaderLoaderExtension'
 
 console-reports:
   active: true
@@ -38,30 +27,13 @@ console-reports:
     - 'ComplexityReport'
     - 'NotificationReport'
 
-output-reports:
-  active: false
-  exclude:
-    - 'DetektProgressListener'
-    - 'KtFileCountProcessor'
-    - 'PackageCountProcessor'
-    - 'ClassCountProcessor'
-    - 'FunctionCountProcessor'
-    - 'PropertyCountProcessor'
-    - 'ProjectComplexityProcessor'
-    - 'ProjectCognitiveComplexityProcessor'
-    - 'ProjectLLOCProcessor'
-    - 'ProjectCLOCProcessor'
-    - 'ProjectLOCProcessor'
-    - 'ProjectSLOCProcessor'
-    - 'LicenseHeaderLoaderExtension'
-
 comments:
   active: true
   AbsentOrWrongFileLicense:
     active: false
-  CommentOverPrivateFunction:
+  DocumentationOverPrivateFunction:
     active: false
-  CommentOverPrivateProperty:
+  DocumentationOverPrivateProperty:
     active: false
   DeprecatedBlockTag:
     active: false
@@ -97,19 +69,19 @@ complexity:
   active: true
   CognitiveComplexMethod:
     active: false
-    threshold: 15
+    allowedComplexity: 15
   ComplexCondition:
     active: true
-    threshold: 4
+    allowedConditions: 4
   ComplexInterface:
     active: false
-    threshold: 10
+    allowedDefinitions: 10
     includeStaticDeclarations: false
     includePrivateDeclarations: false
     ignoreOverloaded: false
   CyclomaticComplexMethod:
     active: true
-    threshold: 15
+    allowedComplexity: 15
     ignoreSingleWhenExpression: true
     ignoreSimpleWhenEntries: true
     ignoreNestingFunctions: true
@@ -128,30 +100,32 @@ complexity:
     ignoredLabels: [ ]
   LargeClass:
     active: true
-    threshold: 600
+    # Kotest specs declare tests in the constructor lambda, which detekt 2 counts toward class size.
+    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidHostTest/**', '**/androidDeviceTest/**', '**/jsTest/**', '**/iosTest/**' ]
+    allowedLines: 600
   LongMethod:
     active: false
-    threshold: 60
+    allowedLines: 60
   LongParameterList:
     active: false # TODO(W-1684): enable
-    functionThreshold: 6
-    constructorThreshold: 7
+    allowedFunctionParameters: 6
+    allowedConstructorParameters: 7
     ignoreDefaultParameters: false
     ignoreDataClasses: true
     ignoreAnnotatedParameter: [ ]
   MethodOverloading:
     active: false
-    threshold: 6
+    allowedOverloads: 6
   NamedArguments:
     active: false
-    threshold: 3
+    allowedArguments: 3
     ignoreArgumentsMatchingNames: false
   NestedBlockDepth:
     active: true
-    threshold: 4
+    allowedDepth: 4
   NestedScopeFunctions:
     active: false
-    threshold: 1
+    allowedDepth: 1
     functions:
       - 'kotlin.apply'
       - 'kotlin.run'
@@ -162,25 +136,27 @@ complexity:
     active: false
   StringLiteralDuplication:
     active: false
-    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**' ]
-    threshold: 3
+    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidHostTest/**', '**/androidDeviceTest/**', '**/jsTest/**', '**/iosTest/**' ]
+    allowedDuplications: 3
     ignoreAnnotation: true
-    excludeStringsWithLessThan5Characters: true
+    allowedWithLengthLessThan: 5
     ignoreStringsRegex: '$^'
   TooManyFunctions:
     active: true
     excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/jsTest/**', '**/iosTest/**' ]
-    thresholdInFiles: 11
-    thresholdInClasses: 11
-    thresholdInInterfaces: 11
-    thresholdInObjects: 11
-    thresholdInEnums: 11
+    allowedFunctionsPerFile: 11
+    allowedFunctionsPerClass: 11
+    allowedFunctionsPerInterface: 11
+    allowedFunctionsPerObject: 11
+    allowedFunctionsPerEnum: 11
     ignoreDeprecated: false
     ignorePrivate: true
     ignoreOverridden: true
 
 coroutines:
   active: true
+  CoroutineLaunchedInTestWithoutRunTest:
+    active: false
   GlobalCoroutineUsage:
     active: true
   InjectDispatcher:
@@ -192,6 +168,8 @@ coroutines:
   RedundantSuspendModifier:
     active: true
   SleepInsteadOfDelay:
+    active: true
+  SuspendFunInFinallySection:
     active: true
   SuspendFunSwallowedCancellation:
     active: true
@@ -224,7 +202,7 @@ empty-blocks:
     active: true
   EmptyInitBlock:
     active: true
-  EmptyKtFile:
+  EmptyKotlinFile:
     active: true
   EmptySecondaryConstructor:
     active: true
@@ -237,6 +215,8 @@ empty-blocks:
 
 exceptions:
   active: true
+  ErrorUsageWithThrowable:
+    active: true
   ExceptionRaisedInUnexpectedLocation:
     active: true
     methodNames:
@@ -287,7 +267,7 @@ exceptions:
     active: true
   TooGenericExceptionCaught:
     active: true
-    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**' ]
+    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidHostTest/**', '**/androidDeviceTest/**', '**/jsTest/**', '**/iosTest/**' ]
     exceptionNames:
       - 'ArrayIndexOutOfBoundsException'
       - 'Error'
@@ -325,15 +305,15 @@ naming:
   ForbiddenClassName:
     active: false
     forbiddenName: [ ]
-  FunctionMaxLength:
+  FunctionNameMaxLength:
     active: false
     maximumFunctionNameLength: 30
-  FunctionMinLength:
+  FunctionNameMinLength:
     active: false
     minimumFunctionNameLength: 3
   FunctionNaming:
     active: true
-    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**', '**/ui/**', '**/*DataStateMachineImpl.kt' ]
+    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidHostTest/**', '**/androidDeviceTest/**', '**/jsTest/**', '**/iosTest/**', '**/ui/**', '**/*DataStateMachineImpl.kt' ]
     functionPattern: '[a-z][a-zA-Z0-9]*'
     excludeClassPattern: '$^'
   FunctionParameterNaming:
@@ -390,16 +370,20 @@ performance:
     active: true
   CouldBeSequence:
     active: false
-    threshold: 3
+    allowedOperations: 3
   ForEachOnRange:
     active: true
     excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/jsTest/**', '**/iosTest/**' ]
   SpreadOperator:
     active: true
     excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/jsTest/**', '**/iosTest/**' ]
+  UnnecessaryInitOnArray:
+    active: true
   UnnecessaryPartOfBinaryExpression:
     active: false
   UnnecessaryTemporaryInstantiation:
+    active: true
+  UnnecessaryTypeCasting:
     active: true
 
 potential-bugs:
@@ -412,6 +396,8 @@ potential-bugs:
     active: false
   CastToNullableType:
     active: false
+  CharArrayToStringCall:
+    active: true
   Deprecation:
     active: false
   DontDowncastCollectionTypes:
@@ -472,6 +458,16 @@ potential-bugs:
   MissingPackageDeclaration:
     active: false
     excludes: [ '**/*.kts' ]
+  MissingSuperCall:
+    active: true
+    mustInvokeSuperAnnotations:
+      - 'androidx.annotation.CallSuper'
+      - 'javax.annotation.OverridingMethodsMustInvokeSuper'
+  MissingUseCall:
+    active: false
+    ignoreClass:
+      - 'java.io.ByteArrayInputStream'
+      - 'java.io.ByteArrayOutputStream'
   NullCheckOnMutableProperty:
     active: false
   NullableToStringCall:
@@ -486,6 +482,12 @@ potential-bugs:
     active: true
   UnnecessarySafeCall:
     active: true
+  UnnamedParameterUse:
+    active: false
+    allowAdjacentDifferentTypeParams: true
+    allowSingleParamUse: true
+    ignoreArgumentsMatchingNames: true
+    ignoreFunctionCall: [ ]
   UnreachableCatchBlock:
     active: true
   UnreachableCode:
@@ -504,6 +506,10 @@ potential-bugs:
 
 style:
   active: true
+  AbstractClassCanBeConcreteClass:
+    active: true
+  AbstractClassCanBeInterface:
+    active: true
   AlsoCouldBeApply:
     active: false
   BracesOnIfStatements:
@@ -532,6 +538,8 @@ style:
   DestructuringDeclarationWithTooManyEntries:
     active: true
     maxDestructuringEntries: 3
+  DoubleNegativeExpression:
+    active: true
   DoubleNegativeLambda:
     active: true
     negativeFunctions:
@@ -548,6 +556,8 @@ style:
     active: false
   ExplicitCollectionElementAccessMethod:
     active: false
+  ExplicitItLambdaMultipleParameters:
+    active: true
   ExplicitItLambdaParameter:
     active: true
   ExpressionBodySyntax:
@@ -583,10 +593,11 @@ style:
     allowedPatterns: ''
   ForbiddenImport:
     active: true
-    imports:
+    forbiddenImports:
       - "io.ktor.client.request.setBody"
       - "io.ktor.client.call.body"
       - "androidx.compose.material3.Text"
+    allowedImports: [ ]
   ForbiddenMethodCall:
     active: true
     methods:
@@ -612,6 +623,12 @@ style:
     excludes:
       - '**/*Test/**'
       - '**/*testing/**'
+  ForbiddenNamedParam:
+    active: false
+    methods: [ ]
+  ForbiddenOptIn:
+    active: false
+    markerClasses: [ ]
   ForbiddenSuppress:
     active: false
     rules: [ ]
@@ -629,7 +646,7 @@ style:
     maxJumpCount: 1
   MagicNumber:
     active: false # TODO(W-1684): enable
-    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**', '**/*.kts' ]
+    excludes: [ '**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidHostTest/**', '**/androidDeviceTest/**', '**/jsTest/**', '**/iosTest/**', '**/*.kts' ]
     ignoreNumbers:
       - '-1'
       - '0'
@@ -657,7 +674,7 @@ style:
     excludeImportStatements: true
     excludeCommentStatements: false
     excludeRawStrings: true
-  MayBeConst:
+  MayBeConstant:
     active: true
   ModifierOrder:
     active: false
@@ -680,15 +697,17 @@ style:
     active: true
   OptionalUnit:
     active: false
-  PreferToOverPairSyntax:
-    active: false
   ProtectedMemberInFinalClass:
+    active: true
+  RangeUntilInsteadOfRangeTo:
+    active: true
+  RedundantConstructorKeyword:
     active: true
   RedundantExplicitType:
     active: false
   RedundantHigherOrderMapUsage:
     active: true
-  RedundantVisibilityModifierRule:
+  RedundantVisibilityModifier:
     active: false
   ReturnCount:
     active: false
@@ -702,7 +721,7 @@ style:
     active: true
   SerialVersionUIDInSerializableClass:
     active: true
-  SpacingBetweenPackageAndImports:
+  SpacingAfterPackageAndImports:
     active: false
   StringShouldBeRawString:
     active: true
@@ -720,10 +739,8 @@ style:
     active: false
     acceptableLength: 4
     allowNonStandardGrouping: false
-  UnnecessaryAbstractClass:
+  UnnecessaryAny:
     active: true
-  UnnecessaryAnnotationUseSiteTarget:
-    active: false
   UnnecessaryApply:
     active: false
   UnnecessaryBackticks:
@@ -732,6 +749,8 @@ style:
     active: true
   UnnecessaryFilter:
     active: true
+  UnnecessaryFullyQualifiedName:
+    active: false
   UnnecessaryInheritance:
     active: true
   UnnecessaryInnerClass:
@@ -741,25 +760,27 @@ style:
   UnnecessaryParentheses:
     active: false
     allowForUnclearPrecedence: false
-  UntilInsteadOfRangeTo:
+  UnnecessaryReversed:
+    active: true
+  UnusedImport:
     active: false
-  UnusedImports:
-    active: false
+    additionalOperatorSet: [ ]
   UnusedParameter:
     active: true
     allowedNames: 'ignored|expected'
   UnusedPrivateClass:
     active: true
-  UnusedPrivateMember:
+  UnusedPrivateFunction:
     active: true
-    allowedNames: '(_|ignored|expected|serialVersionUID)'
-    ignoreAnnotated:
-      - 'Preview'
+    allowedNames: ''
+    # Previews are only called by IDE tooling.
+    ignoreAnnotated: [ 'Preview' ]
   UnusedPrivateProperty:
     active: true
     allowedNames: '_|ignored|expected|serialVersionUID'
-    ignoreAnnotated:
-      - 'Serializable'
+  UnusedVariable:
+    active: true
+    allowedNames: 'ignored|_'
   UseAnyOrNoneInsteadOfFind:
     active: true
   UseArrayLiteralsInAnnotations:
@@ -799,18 +820,18 @@ style:
   WildcardImport:
     active: false
 
-# https://twitter.github.io/compose-rules/detekt/
-TwitterCompose:
+# https://mrmans0n.github.io/compose-rules/detekt/
+Compose:
   CompositionLocalAllowlist:
     active: true
     allowedCompositionLocals:
-      LocalAppVariant,
       LocalColors,
       LocalSheetCloser,
       LocalIsPreviewTheme,
       LocalDeviceInfo,
       LocalAccelerometer,
       LocalHaptics,
+      LocalCoinLockGesture,
   CompositionLocalNaming:
     active: true
   ContentEmitterReturningValues:
@@ -827,6 +848,8 @@ TwitterCompose:
     active: true
   MutableParams:
     active: true
+  ParameterNaming:
+    active: false
   ComposableNaming:
     active: false
     allowedComposableFunctionNames:
@@ -834,10 +857,12 @@ TwitterCompose:
       model
   ComposableParamOrder:
     active: false # TODO(W-1684): enable back
+  # The io.nlopez rules check every preview function, while com.twitter's only checked multipreview
+  # annotations (PreviewNaming) and previews that take parameters (PreviewPublic).
   PreviewNaming:
-    active: true
+    active: false
   PreviewPublic:
-    active: true
+    active: false
   RememberMissing:
     active: true
   UnstableCollections:
@@ -846,6 +871,21 @@ TwitterCompose:
     active: true
   ViewModelInjection:
     active: true
+  ContentSlotReused:
+    active: true
+  MissingNonRestartableComposable:
+    active: true
+  MissingReadOnlyComposable:
+    active: true
+  ModifierNotUsedAtRoot:
+    active: true
+  MutableStateAutoboxing:
+    active: true
+  VarsWithoutStateBacking:
+    active: true
+  # Added since com.twitter.compose.rules 0.0.26; the codebase does not follow it yet.
+  UnnecessaryComposable:
+    active: false
 
 # Custom Bitkey detekt rules
 bitkey:

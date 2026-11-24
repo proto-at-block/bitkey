@@ -126,6 +126,8 @@ class SpendingWalletFake(
     return Ok(Unit)
   }
 
+  override suspend fun fullScan(): Result<Unit, Error> = sync()
+
   override fun launchPeriodicSync(
     scope: CoroutineScope,
     interval: Duration,

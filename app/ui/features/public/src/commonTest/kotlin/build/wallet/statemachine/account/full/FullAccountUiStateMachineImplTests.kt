@@ -1,6 +1,7 @@
 package build.wallet.statemachine.account.full
 
 import androidx.compose.runtime.Composable
+import build.wallet.bitkey.keybox.PrivateAccountMock
 import bitkey.ui.statemachine.interstitial.InterstitialUiProps
 import build.wallet.analytics.events.screen.id.GeneralEventTrackerScreenId
 import build.wallet.auth.FullAccountAuthKeyRotationServiceMock
@@ -96,6 +97,13 @@ class FullAccountUiStateMachineImplTests : FunSpec({
     interstitialUiStateMachine.reset()
     fullAccountAuthKeyRotationService.reset()
     recoveryStatusService.reset()
+  }
+
+  test("private account with missing commitment metadata stays in home navigation") {
+    PrivateAccountMock.keybox.activeSpendingKeyset.f8eSpendingKeyset.changeCommitment shouldBe null
+    stateMachine.test(FullAccountUiProps(account = PrivateAccountMock)) {
+      awaitBodyMock<HomeUiProps> { account shouldBe PrivateAccountMock }
+    }
   }
 
   test("Loading screen shown when checking active account data") {

@@ -6,7 +6,6 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import build.wallet.database.sqldelight.BitkeyDatabase
 import build.wallet.sqldelight.DbSpecDsl
 import build.wallet.sqldelight.databaseContents
-import io.kotest.assertions.failure
 import io.kotest.assertions.withClue
 import io.kotest.core.test.TestScope
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +45,7 @@ private suspend fun DbSpecDsl.migrateAndInstallFixtures(version: Long) {
   (1..version).forEach { targetVersion ->
     withClue("Migration to database version <$targetVersion>") {
       runCatching { BitkeyDatabase.Schema.migrate(driver, targetVersion - 1L, targetVersion).await() }
-        .onFailure { throw failure("SQLDelight Migration Failed: ${it.message}", it) }
+        .onFailure { throw AssertionError("SQLDelight Migration Failed: ${it.message}", it) }
 
       this::class.java.classLoader.getResource("fixtures/$targetVersion.sql")
         ?.readText()?.lineSequence()?.filterNot { it.trim().startsWith("--") }?.joinToString("\n")
@@ -55,7 +54,7 @@ private suspend fun DbSpecDsl.migrateAndInstallFixtures(version: Long) {
         ?.filter { it.isNotBlank() }
         ?.map { statement ->
           runCatching { driver.execute(null, statement, 0).await() }
-            .getOrElse { throw failure("Error while executing fixture query: $statement", it) }
+            .getOrElse { throw AssertionError("Error while executing fixture query: $statement", it) }
         }
 
       val tableSizes = driver.databaseContents().tables.map { table ->
@@ -67,7 +66,7 @@ private suspend fun DbSpecDsl.migrateAndInstallFixtures(version: Long) {
         .map { (table, _) -> table }
 
       if (emptyTables.isNotEmpty()) {
-        throw failure(
+        throw AssertionError(
           """
                         Database fixtures missing for tables [${emptyTables.joinToString()}]. 
                         Populate the table with at least one row in the fixtures file (fixtures/$targetVersion.sql)
@@ -149,7 +148,7 @@ suspend fun DbSpecDsl.migrateDatabase(
     (fromVersion + 1..toVersion).forEach { version ->
       withClue("Migration to database version <$version>") {
         runCatching { BitkeyDatabase.Schema.migrate(driver, version - 1L, version).await() }
-          .onFailure { throw failure("SQLDelight Migration Failed: ${it.message}", it) }
+          .onFailure { throw AssertionError("SQLDelight Migration Failed: ${it.message}", it) }
       }
     }
   }

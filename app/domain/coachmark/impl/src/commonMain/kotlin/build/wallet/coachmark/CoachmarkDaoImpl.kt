@@ -6,6 +6,7 @@ import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.logging.logFailure
 import build.wallet.sqldelight.awaitAsOneOrNullResult
+import build.wallet.sqldelight.awaitTransaction
 import build.wallet.sqldelight.awaitTransactionWithResult
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
@@ -59,11 +60,11 @@ class CoachmarkDaoImpl(
     return database.coachmarksQueries
       .awaitTransactionWithResult {
         deleteUnknownCoachmarks(KNOWN_RAW_COACHMARK_IDS)
-        getAllCoachmarks().executeAsList().map {
+        getAllCoachmarks().executeAsList().map { row ->
           Coachmark(
-            id = it.id,
-            viewed = it.viewed,
-            expiration = it.expiration
+            id = row.id,
+            viewed = row.viewed,
+            expiration = row.expiration
           )
         }
       }
@@ -73,7 +74,7 @@ class CoachmarkDaoImpl(
   override suspend fun resetCoachmarks(): Result<Unit, DbError> =
     databaseProvider.database()
       .coachmarksQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         reset()
       }.logFailure {
         "Failed to reset coachmarks"

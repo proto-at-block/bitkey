@@ -43,11 +43,47 @@ sealed class NfcException : Error() {
     override val cause: Throwable? = null,
   ) : NfcException()
 
-  /** Indicates that there was a issue with the request / response of a command */
-  class CommandError(
+  /**
+   * Indicates that there was a issue with the request / response of a command.
+   *
+   * Open so the device errors that callers branch on ([CommandErrorInvalidState],
+   * [CommandErrorInvalidArguments], [CommandErrorConfirmationMismatch]) stay a [CommandError] for
+   * code that handles command errors generically, while shared code can tell them apart by type.
+   * A `when` or `catch` that checks these subtypes must do so before [CommandError].
+   */
+  open class CommandError(
     override val message: String? = null,
     override val cause: Throwable? = null,
   ) : NfcException()
+
+  /**
+   * The device answered INVALID_STATE: the command is out of order for the state of the device, or
+   * carries the wrong sequence id. Android and iOS report it the same way. For a batch sweep
+   * transfer the caller checks [build.wallet.nfc.platform.W3NfcCommands.batchSweepGetStatus] and
+   * resumes from [build.wallet.nfc.platform.BatchSweepRoundStatus.nextSequenceId] if the round is
+   * still stored.
+   */
+  class CommandErrorInvalidState(
+    cause: Throwable? = null,
+  ) : CommandError(message = "Device rejected the command: invalid state", cause = cause)
+
+  /**
+   * The device answered CONFIRMATION_MISMATCH: what it has stored does not match the confirmation
+   * the app refers to. Android and iOS report it the same way. For a batch sweep it means the
+   * stored round does not match the commitment hash, and the caller starts the round again.
+   */
+  class CommandErrorConfirmationMismatch(
+    cause: Throwable? = null,
+  ) : CommandError(message = "Device rejected the command: confirmation mismatch", cause = cause)
+
+  /**
+   * The arguments of the command were rejected, either by the device (INVALID_ARGUMENT) or by the
+   * firmware bindings before anything was sent; the two cases cannot be told apart. Android and
+   * iOS report it the same way.
+   */
+  class CommandErrorInvalidArguments(
+    cause: Throwable? = null,
+  ) : CommandError(message = "Command arguments rejected", cause = cause)
 
   /** Indicates that the command required the device to first be unlocked and it wasn't */
   class CommandErrorUnauthenticated : NfcException()

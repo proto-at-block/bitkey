@@ -225,8 +225,7 @@ static void system_clock(const mcu_clock_config_t* config) {
   RCC->PLL1DIVR |= ((config->pll1.r - 1) << RCC_PLL1DIVR_PLL1R_Pos);
 
   // Configure PLL1 input range
-  RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1RGE;
-  RCC->PLL1CFGR |= (config->pll1.vco_input_range << RCC_PLL1CFGR_PLL1RGE_Pos);
+  LL_RCC_PLL1_SetVCOInputRange(config->pll1.vco_input_range);
 
   // Disable PLL1 fractional mode (FRACEN = 0)
   RCC->PLL1CFGR &= ~RCC_PLL1CFGR_PLL1FRACEN;
@@ -299,8 +298,7 @@ static void peripheral_common_clock(const aux_clock_config_t* config) {
   RCC->PLL2DIVR |= ((config->pll2.r - 1) << RCC_PLL2DIVR_PLL2R_Pos);
 
   // Configure PLL2 input range
-  RCC->PLL2CFGR &= ~RCC_PLL2CFGR_PLL2RGE;
-  RCC->PLL2CFGR |= (config->pll2.vco_input_range << RCC_PLL2CFGR_PLL2RGE_Pos);
+  LL_RCC_PLL2_SetVCOInputRange(config->pll2.vco_input_range);
 
   // Enable PLL2 outputs
   RCC->PLL2CFGR |= RCC_PLL2CFGR_PLL2PEN;

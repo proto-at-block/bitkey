@@ -20,6 +20,11 @@ data class ButtonModel(
   val treatment: Treatment = Primary,
   val size: Size,
   val onClick: Click,
+  /**
+   * When `true`, a change to [text] or [leadingIcon] crossfades, and the button resizes smoothly
+   * to fit. Off by default, so the button changes at once.
+   */
+  val animateContentChanges: Boolean = false,
 ) {
   enum class Treatment {
     // Styled with an opaque green background and white text

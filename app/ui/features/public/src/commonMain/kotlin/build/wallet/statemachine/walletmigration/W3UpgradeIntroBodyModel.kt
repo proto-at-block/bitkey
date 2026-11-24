@@ -33,13 +33,13 @@ data class W3UpgradeIntroBodyModel(
     formScreenLayout = w3UpgradeInstructionLayout(),
     headerToMainContentSpacing = W3_UPGRADE_INSTRUCTION_HEADER_TO_MAIN_CONTENT_SPACING,
     header = w3UpgradeInstructionHeader(
-      subline = "This process replaces your current Bitkey with a new device."
+      subline = "This process replaces your old Bitkey with a new device."
     ),
     mainContentList = immutableListOf(
       introInstructionListGroup()
     ),
     primaryButton = ButtonModel.BitkeyInteractionButtonModel(
-      text = "Continue",
+      text = "Continue with old Bitkey",
       size = ButtonModel.Size.Footer,
       isLoading = isLoading,
       onClick = StandardClick(onContinue)
@@ -52,13 +52,14 @@ private fun introInstructionListGroup() =
       style = ListGroupStyle.NONE,
       items = immutableListOf(
         w3UpgradeInstructionListItem(
-          title = "Keep your current Bitkey nearby",
-          secondaryText = "To authorize the upgrade, you'll first tap your current Bitkey.",
+          title = "Start with your old Bitkey",
+          secondaryText = "First, you'll tap your old Bitkey to confirm it's you.",
           icon = Icon.Bitkey
         ),
         w3UpgradeInstructionListItem(
-          title = "Confirm with your new Bitkey",
-          secondaryText = "You'll need to pair the new Bitkey hardware device before you can start the upgrade process.",
+          title = "Set up your new Bitkey",
+          secondaryText = "You'll need to pair the new Bitkey hardware device by following the guided flow. " +
+            "From there, each step will tell you whether to use your old or new Bitkey.",
           icon = Icon.Bitkey
         ),
         w3UpgradeInstructionListItem(

@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.build:builder-model",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "builder-model-8.10.1.jar": "2076975e6ef3c326438470f00ac63b93a6862d1b602c4eda114a0b834adf77fc"
+                        "builder-model-9.5.1.jar": "77fa9848e9e254849d776055bce2ddeef3eb9746ef93f1649f96cbc1a84c7528"
                     }
                 }
             ],

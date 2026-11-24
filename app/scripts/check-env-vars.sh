@@ -49,7 +49,7 @@ if [ -n "$JAVA_HOME" ] && [ -d "$JAVA_HOME" ]; then
   echo "✅ JAVA_HOME is set: $JAVA_HOME"
 else
   echo "❌ JAVA_HOME is not set or directory doesn't exist"
-  echo "   Add to ~/.zprofile: export JAVA_HOME=\$(/usr/libexec/java_home -v 17)"
+  echo "   Add to ~/.zprofile: export JAVA_HOME=\$(/usr/libexec/java_home -v 21)"
   all_set=false
 fi
 

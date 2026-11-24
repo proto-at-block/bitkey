@@ -19,6 +19,7 @@ kotlin {
         api(projects.domain.txVerificationPublic)
         api(projects.libs.moneyPublic)
         api(projects.domain.walletPublic)
+        api(projects.libs.chaincodeDelegationPublic)
         api(projects.domain.workerPublic)
         implementation(libs.kmp.kotlin.serialization.core)
         implementation(libs.kmp.kotlin.serialization.json)

@@ -7,7 +7,7 @@ plugins {
   kotlin("android")
   id("build.wallet.android.bugsnag")
   id("com.google.gms.google-services")
-  alias(libs.plugins.datadog)
+  id("build.wallet.android.datadog")
   alias(libs.plugins.licensee)
 }
 
@@ -15,9 +15,9 @@ buildLogic {
   app {
     version(
       yyyy = 2026,
-      version = 17,
+      version = 19,
       patch = 0,
-      build = 3
+      build = 4
     )
   }
   compose {

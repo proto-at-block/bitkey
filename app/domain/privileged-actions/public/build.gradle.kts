@@ -10,6 +10,8 @@ kotlin {
     commonMain {
       dependencies {
         api(projects.domain.accountPublic)
+        api(projects.domain.hardwarePublic)
+        api(projects.domain.mobilePayPublic)
         api(projects.domain.authPublic)
         api(projects.domain.bitkeyPrimitivesPublic)
         api(projects.domain.f8eClientPublic)

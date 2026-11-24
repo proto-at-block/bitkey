@@ -52,6 +52,7 @@ kotlin {
         implementation(projects.domain.authFake)
         implementation(projects.libs.encryptionFake)
         implementation(projects.domain.f8eClientFake)
+        implementation(projects.domain.partnershipsFake)
         implementation(projects.domain.hardwareFake)
         implementation(projects.libs.keyValueStoreFake)
         implementation(projects.libs.platformFake)
@@ -60,6 +61,10 @@ kotlin {
         implementation(projects.domain.accountFake)
         implementation(projects.domain.walletFake)
       }
+    }
+
+    jvmTest {
+      resources.srcDir(rootProject.layout.projectDirectory.dir("../server/src/api/onboarding/fixtures"))
     }
 
     val jvmBenchmark by getting {

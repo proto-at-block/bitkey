@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.components:components-resources-android",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "library-release.aar": "4107142270206273f4051842fcc2a2463c7a95bfdb18ac2c6f77704c909509a8"
+                        "library-release.aar": "adff60e5b8c40161cd49f8df4c3de2d84465528a8291ffed1596f620c705c132"
                     }
                 }
             ],

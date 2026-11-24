@@ -11,21 +11,20 @@
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "gradle-plugins[bitkey]"
+                "build-classpath"
             ]
         },
         {
-            "version": "1.80",
+            "version": "1.80.2",
             "variants": [
                 {
                     "artifacts": {
-                        "bcpkix-jdk18on-1.80.jar": "4f4ba6a92617ea19dc183f0fa5db492eee426fdde2a0a2d6c94777ffd1af6413"
+                        "bcpkix-jdk18on-1.80.2.jar": "d43bacacb557e7e9dd6e03f03ca56213214a646cee584e2c657b0e0b0db4a3f5"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "kotlin-compiler"
+                "gradle-plugins[bitkey]"
             ]
         }
     ]

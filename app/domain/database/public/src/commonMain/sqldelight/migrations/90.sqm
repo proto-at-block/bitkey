@@ -1,0 +1,9 @@
+import kotlin.Boolean;
+
+CREATE TABLE homeActionVisibilityPreferenceEntity(
+  rowId       INTEGER NOT NULL PRIMARY KEY,
+  buyVisible   INTEGER AS Boolean NOT NULL,
+  sellVisible  INTEGER AS Boolean NOT NULL
+);
+
+PRAGMA foreign_key_check;

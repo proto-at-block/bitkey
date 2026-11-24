@@ -513,6 +513,7 @@ class FullAccountCloudBackupRestorationUiStateMachineImpl(
     return ProblemWithCloudBackupModel(
       onBack = state.onBack,
       onRecoverAppKey = props.onRecoverAppKey,
+      onImportEmergencyExitKit = props.onImportEmergencyExitKit,
       failure = state.failure
     ).asRootScreen()
   }

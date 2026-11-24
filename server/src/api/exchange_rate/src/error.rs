@@ -12,11 +12,32 @@ pub enum ExchangeRateError {
     #[error("Cannot convert from BTC to unsupported destination currency {0}")]
     UnsupportedDestinationCurrency(CurrencyCode),
     #[error("Could not retrieve exchange rate from provider {0}")]
-    ProviderUnreachable(#[from] reqwest::Error),
+    ProviderUnreachable(ProviderTransportError),
     #[error(transparent)]
     ProviderResponseInvalid(#[from] ProviderResponseError),
     #[error("Could not retrieve rates from {0:?} due to rate limits")]
     ProviderRateLimited(ExchangeRateProviderType),
+}
+
+/// A transport-level failure talking to a rate provider, with the request URL stripped.
+///
+/// `reqwest::Error` carries the request URL in both its `Display` and `Debug` output, and some
+/// providers (e.g. Coingecko) authenticate with an API key in the query string. The inner error is
+/// private so the only way to build one is through `From<reqwest::Error>`, which drops the URL.
+#[derive(Debug, Error)]
+#[error(transparent)]
+pub struct ProviderTransportError(reqwest::Error);
+
+impl From<reqwest::Error> for ProviderTransportError {
+    fn from(error: reqwest::Error) -> Self {
+        Self(error.without_url())
+    }
+}
+
+impl From<reqwest::Error> for ExchangeRateError {
+    fn from(error: reqwest::Error) -> Self {
+        ExchangeRateError::ProviderUnreachable(error.into())
+    }
 }
 
 impl From<ExchangeRateError> for ApiError {

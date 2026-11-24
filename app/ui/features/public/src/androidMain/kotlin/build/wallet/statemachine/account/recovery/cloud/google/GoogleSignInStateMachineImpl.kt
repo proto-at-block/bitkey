@@ -117,36 +117,36 @@ class GoogleSignInStateMachineImpl(
     }
   }
 
-  private sealed class State {
+  private sealed interface State {
     /**
      * Currently in the process of signing out from currently logged in account, if any.
      */
-    data object SigningOutState : State()
+    data object SigningOutState : State
 
     /**
      * Waiting for customer to sign in.
      */
-    data object SigningInStateState : State()
+    data object SigningInStateState : State
 
     /**
      * Just finished sign in successfully.
      */
-    data class FinishedSignInState(val account: GoogleSignInAccount) : State()
+    data class FinishedSignInState(val account: GoogleSignInAccount) : State
 
     /**
      * We already have a signed in account, or customer just successfully signed in.
      */
-    data class SignedInState(val cloudAccount: CloudStoreAccount) : State()
+    data class SignedInState(val cloudAccount: CloudStoreAccount) : State
 
     /**
      * Sign in failed or canceled by customer.
      */
-    data class FailedToSignInState(val failure: GoogleSignInError) : State()
+    data class FailedToSignInState(val failure: GoogleSignInError) : State
 
     /**
      * Sign out failed or canceled by customer. This is only possible when [GoogleSignInProps.forceSignOut] is
      * enabled.
      */
-    data class FailedToSignOutState(val failure: GoogleSignOutError) : State()
+    data class FailedToSignOutState(val failure: GoogleSignOutError) : State
   }
 }

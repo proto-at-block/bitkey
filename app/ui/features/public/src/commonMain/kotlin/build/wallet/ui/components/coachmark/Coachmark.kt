@@ -12,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalDensity
@@ -39,15 +38,12 @@ import build.wallet.ui.tokens.painter
 /**
  * Popover-style coachmark
  * @param model The model to use to display the coachmark.
- * @param offset The offset to apply to the coachmark.
  */
 @Composable
 fun Coachmark(
   modifier: Modifier = Modifier,
   model: CoachmarkModel,
-  offset: Offset,
 ) {
-  val density = LocalDensity.current
   val coachmarkShape = RoundedCornerShape(8.dp)
   // Coachmarks always use the dark palette regardless of the active theme.
   val backgroundColor = darkStyleDictionaryColors.subtleBackground
@@ -64,7 +60,6 @@ fun Coachmark(
     modifier = modifier
       .padding(horizontal = 16.dp)
       .fillMaxWidth()
-      .offset(with(density) { offset.x.toDp() }, with(density) { offset.y.toDp() })
   ) {
     // Top arrow
     if (model.arrowPosition.vertical == CoachmarkModel.ArrowPosition.Vertical.Top) {

@@ -1,0 +1,18 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:core",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "core-metadata-0.91.3.jar": "4af1acef851d201c7bfe3fd579057197f71b3b6570a02d04fe63c32bc5b29e93"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

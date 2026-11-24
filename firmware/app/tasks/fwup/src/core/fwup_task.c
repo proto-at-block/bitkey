@@ -132,6 +132,19 @@ static void fwup_task_handle_transfer_cmd(ipc_ref_t* message) {
     return;
   }
 
+  // A delta chunk needs the patch file fwup_start opened, which a reboot deletes.
+  // Tell a host resuming after a reboot to restart from fwup_start instead.
+  if (!fwup_transfer_has_required_state(mcu_role, cmd->msg.fwup_transfer_cmd.mode)) {
+    LOGW("Xfer not started %d", mcu_role);
+
+    fwpb_wallet_rsp* rsp = proto_get_rsp();
+    rsp->which_msg = fwpb_wallet_rsp_fwup_transfer_rsp_tag;
+    rsp->msg.fwup_transfer_rsp.rsp_status =
+      fwpb_fwup_transfer_rsp_fwup_transfer_rsp_status_NO_UPDATE_IN_PROGRESS;
+    proto_send_rsp(cmd, rsp);
+    return;
+  }
+
   if (mcu_role != fwpb_mcu_role_MCU_ROLE_CORE) {
     fwup_task_send_coproc_fwup_transfer_cmd(cmd);
     return;

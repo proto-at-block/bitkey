@@ -360,6 +360,7 @@ private class FakeTransactionsActivityService : TransactionsActivityService {
   )
   override val transactionsState: StateFlow<TransactionsActivityState> = _transactionsState
   override val activeAndInactiveWalletTransactions = MutableStateFlow<List<Transaction>?>(emptyList())
+  override val inactiveKeysetTransactions = flowOf<Map<String, List<BitcoinTransaction>>?>(emptyMap())
 
   fun setTransactions(txs: List<Transaction>) {
     _transactionsState.value = when {

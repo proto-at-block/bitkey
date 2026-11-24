@@ -184,4 +184,40 @@ class TransferAmountScreenSnapshots : FunSpec({
       )
     }
   }
+
+  test("transfer amount entry screen - exceeds unlocked balance") {
+    paparazzi.snapshot {
+      TransferAmountScreen(
+        model = TransferAmountBodyModel(
+          onBack = {},
+          balanceTitle = "$32,000.00 available",
+          amountModel =
+            MoneyAmountEntryModel(
+              primaryAmount = "$31,000.00",
+              primaryAmountGhostedSubstringRange = null,
+              secondaryAmount = "Amount exceeds unlocked balance"
+            ),
+          smartBarModel = SmartBarModel(
+            title = LabelModel.StringWithStyledSubstringModel.from(
+              string = "Send Max (unlocked balance minus fees)",
+              substringToColor = mapOf("(unlocked balance minus fees)" to ON60)
+            ),
+            onClick = {}
+          ),
+          keypadModel =
+            KeypadModel(
+              showDecimal = true,
+              onButtonPress = {}
+            ),
+          continueButtonEnabled = false,
+          amountDisabled = false,
+          amountContextLineTreatment = LabelTreatment.Destructive,
+          shouldTriggerContextualErrorFeedback = true,
+          onContinueClick = {},
+          onSwapCurrencyClick = null,
+          onAmountContextLineInfoClick = {}
+        )
+      )
+    }
+  }
 })

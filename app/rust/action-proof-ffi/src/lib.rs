@@ -33,6 +33,7 @@ pub enum Action {
     VerifyRecoveryVerificationCode,
     RotateAppAuthKeys,
     SetDelayNotifyPeriod,
+    RegisterChangeCommitment,
 }
 
 impl From<Action> for action_proof::Action {
@@ -76,6 +77,7 @@ impl From<Action> for action_proof::Action {
             }
             Action::RotateAppAuthKeys => action_proof::Action::RotateAppAuthKeys,
             Action::SetDelayNotifyPeriod => action_proof::Action::SetDelayNotifyPeriod,
+            Action::RegisterChangeCommitment => action_proof::Action::RegisterChangeCommitment,
         }
     }
 }
@@ -248,6 +250,7 @@ mod tests {
             Action::VerifyRecoveryVerificationCode,
             Action::RotateAppAuthKeys,
             Action::SetDelayNotifyPeriod,
+            Action::RegisterChangeCommitment,
         ] {
             let _: action_proof::Action = action.into();
         }

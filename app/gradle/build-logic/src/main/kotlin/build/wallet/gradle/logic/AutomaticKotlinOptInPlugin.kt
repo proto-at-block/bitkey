@@ -75,8 +75,11 @@ internal class AutomaticKotlinOptInPlugin : Plugin<Project> {
         configureForKmp()
       }
 
-      plugins.withId("org.jetbrains.kotlin.android") {
-        configureForAndroid()
+      // Key off AGP rather than `kotlin-android`, which AGP 9's built-in Kotlin no longer applies.
+      listOf("com.android.application", "com.android.library").forEach { pluginId ->
+        plugins.withId(pluginId) {
+          configureForAndroid()
+        }
       }
     }
   }
@@ -146,11 +149,11 @@ internal class AutomaticKotlinOptInPlugin : Plugin<Project> {
   ) {
     // Must run after Kotlin plugin configures the compilations correctly, but before it locks compiler options
     gradle.taskGraph.whenReady {
-      extensions.configure(KotlinAndroidProjectExtension::class.java) {
-        target.compilations.configureEach {
-          action()
-        }
-      }
+      // KMP modules also apply AGP; their compilations are handled by configureForKmp.
+      extensions.findByType(KotlinAndroidProjectExtension::class.java)
+        ?.target
+        ?.compilations
+        ?.configureEach { action() }
     }
   }
 }

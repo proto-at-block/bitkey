@@ -2,17 +2,29 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-util-io",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-util-io-2.2.20.jar": "d431af6bea6e2dc9889c4fe26b073ce157f111c8608fe95a18bfe08b817cff74"
+                        "kotlin-util-io-2.3.21.jar": "b768405cb843bc300ece1a5e80323e70f11bde12f0d91506d0cc99011be2f2d7"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
                 "gradle-plugins[build-logic]"
+            ]
+        },
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-util-io-2.4.21.jar": "5821175f24578ca8f1ef405bc982b3668f3f40f1a5dd28bb3283dd5215a922d1"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
             ]
         }
     ]

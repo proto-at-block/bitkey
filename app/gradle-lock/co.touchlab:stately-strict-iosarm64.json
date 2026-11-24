@@ -2,11 +2,11 @@
     "module-identifier": "co.touchlab:stately-strict-iosarm64",
     "components": [
         {
-            "version": "2.0.7",
+            "version": "2.1.0",
             "variants": [
                 {
                     "artifacts": {
-                        "stately-strict-iosarm64-2.0.7-metadata.jar": "e31d1f2b485d66ac4c842c08ed12c7dc396801f264458e68d1d4bb953605771e"
+                        "stately-strict-iosarm64-2.1.0-metadata.jar": "f9b07dffbba8a8d599ac0fec60dc0fcc84ab41db3e35987eb9be10e8e9eb911d"
                     }
                 },
                 {

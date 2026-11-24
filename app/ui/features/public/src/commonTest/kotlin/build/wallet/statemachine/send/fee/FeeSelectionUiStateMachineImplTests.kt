@@ -2,11 +2,17 @@ package build.wallet.statemachine.send.fee
 
 import app.cash.turbine.plusAssign
 import build.wallet.account.AccountServiceFake
+import build.wallet.bdk.bindings.BdkOutPoint
+import build.wallet.bdk.bindings.BdkScriptMock
+import build.wallet.bdk.bindings.BdkTxIn
+import build.wallet.bdk.bindings.BdkTxOut
+import build.wallet.bdk.bindings.BdkUtxo
 import build.wallet.bitcoin.address.bitcoinAddressP2WPKH
 import build.wallet.bitcoin.balance.BitcoinBalanceFake
 import build.wallet.bitcoin.fees.BitcoinTransactionFeeEstimator.FeeEstimationError.*
 import build.wallet.bitcoin.fees.BitcoinTransactionFeeEstimatorMock
 import build.wallet.bitcoin.fees.Fee
+import build.wallet.bitcoin.metadata.FrozenOutPointsReaderFake
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount.ExactAmount
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount.SendAll
 import build.wallet.bitcoin.transactions.BitcoinWalletServiceFake
@@ -16,10 +22,16 @@ import build.wallet.bitcoin.transactions.PsbtMock
 import build.wallet.bitcoin.transactions.PsbtsForSendAmount
 import build.wallet.bitcoin.transactions.TransactionPriorityPreferenceFake
 import build.wallet.bitcoin.transactions.TransactionsDataMock
+import build.wallet.bitcoin.utxo.Utxos
 import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.compose.collections.immutableListOf
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.flags.CoinControlFeatureFlag
 import build.wallet.money.BitcoinMoney
+import build.wallet.money.display.FiatCurrencyPreferenceRepositoryMock
+import build.wallet.money.exchange.CurrencyConverterFake
+import build.wallet.money.formatter.MoneyDisplayFormatterFake
 import build.wallet.statemachine.core.LoadingSuccessBodyModel
 import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.form.FormMainContentModel.FeeOptionList
@@ -33,6 +45,7 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 
@@ -45,6 +58,7 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
   val bitcoinWalletService = BitcoinWalletServiceFake()
   val accountService = AccountServiceFake()
   val feeEstimationErrorUiStateMachine = FeeEstimationErrorUiStateMachineImpl()
+  val frozenOutPointsReader = FrozenOutPointsReaderFake()
 
   val stateMachine =
     FeeSelectionUiStateMachineImpl(
@@ -54,7 +68,31 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
       transactionBaseCalculator = bitcoinTransactionBaseCalculator,
       bitcoinWalletService = bitcoinWalletService,
       accountService = accountService,
-      feeEstimationErrorUiStateMachine = feeEstimationErrorUiStateMachine
+      feeEstimationErrorUiStateMachine = feeEstimationErrorUiStateMachine,
+      frozenOutPointsReader = frozenOutPointsReader
+    )
+
+  // Uses the real fee option state machines, so tests can check which options are enabled.
+  val stateMachineWithRealFeeOptions =
+    FeeSelectionUiStateMachineImpl(
+      bitcoinTransactionFeeEstimator = bitcoinTransactionFeeEstimator,
+      transactionPriorityPreference = transactionPriorityPreference,
+      feeOptionListUiStateMachine = FeeOptionListUiStateMachineImpl(
+        feeOptionUiStateMachine = FeeOptionUiStateMachineImpl(
+          currencyConverter = CurrencyConverterFake(),
+          moneyDisplayFormatter = MoneyDisplayFormatterFake
+        ),
+        fiatCurrencyPreferenceRepository = FiatCurrencyPreferenceRepositoryMock(turbines::create),
+        bitcoinWalletService = bitcoinWalletService,
+        frozenOutPointsReader = frozenOutPointsReader,
+        // Off, so options are checked as soon as they're shown.
+        coinControlFeatureFlag = CoinControlFeatureFlag(FeatureFlagDaoFake())
+      ),
+      transactionBaseCalculator = bitcoinTransactionBaseCalculator,
+      bitcoinWalletService = bitcoinWalletService,
+      accountService = accountService,
+      feeEstimationErrorUiStateMachine = feeEstimationErrorUiStateMachine,
+      frozenOutPointsReader = frozenOutPointsReader
     )
 
   val onBackCalls = turbines.create<Unit>("on back calls")
@@ -71,6 +109,7 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
 
   beforeTest {
     bitcoinWalletService.reset()
+    frozenOutPointsReader.reset()
     accountService.reset()
     accountService.setActiveAccount(FullAccountMock)
 
@@ -90,6 +129,8 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
       )
     transactionPriorityPreference.preference = null
     bitcoinTransactionBaseCalculator.minimumSatsRequired = BitcoinMoney.zero()
+    bitcoinTransactionFeeEstimator.latestSelectedOutPoints = null
+    bitcoinTransactionFeeEstimator.latestPreselectedInputs = null
   }
 
   test("option list is created and can select an option") {
@@ -180,7 +221,7 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
     }
   }
 
-  test("continue button is disabled when none are selected") {
+  test("when only the 60 minute fee is available, it is selected") {
     transactionPriorityPreference.preference = FASTEST
     bitcoinTransactionFeeEstimator.feesResult =
       Ok(
@@ -196,12 +237,44 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
       awaitBody<FormBodyModel> {
         with(mainContentList.filterIsInstance<FeeOptionList>().first()) {
           options[0].verifyFeeOption(
-            selected = false
+            selected = true
           )
         }
 
-        primaryButton.shouldNotBeNull().isEnabled.shouldBeFalse()
+        clickPrimaryButton()
       }
+
+      onContinueCalls.awaitItem().shouldBe(SIXTY_MINUTES)
+    }
+  }
+
+  test("when pre-built PSBTs only include the 60 minute PSBT, it is selected") {
+    transactionPriorityPreference.preference = SIXTY_MINUTES
+    val preBuiltPsbts = PsbtsForSendAmount(
+      fastest = null,
+      thirtyMinutes = null,
+      sixtyMinutes = PsbtMock.copy(
+        id = "sixty",
+        amountSats = 10000UL,
+        fee = Fee(BitcoinMoney.btc(0.001))
+      )
+    )
+
+    stateMachine.test(
+      props.copy(
+        sendAmount = SendAll,
+        preBuiltPsbts = preBuiltPsbts
+      )
+    ) {
+      awaitBody<FormBodyModel> {
+        with(mainContentList.filterIsInstance<FeeOptionList>().first()) {
+          options.size.shouldBe(1)
+          options[0].verifyFeeOption(selected = true)
+        }
+        clickPrimaryButton()
+      }
+
+      onContinueCalls.awaitItem().shouldBe(SIXTY_MINUTES)
     }
   }
 
@@ -217,6 +290,184 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
       } // loading state
       awaitBody<FormBodyModel> {
         id.shouldBe(FEE_ESTIMATION_INSUFFICIENT_FUNDS_ERROR_SCREEN)
+      }
+    }
+  }
+
+  test("without a selection, fees and options use the whole wallet") {
+    stateMachine.test(props.copy(sendAmount = SendAll)) {
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+      }
+      awaitBody<FormBodyModel>()
+
+      bitcoinTransactionFeeEstimator.latestSelectedOutPoints.shouldBe(emptySet())
+      feeOptionListUiStateMachine.latestProps.shouldNotBeNull()
+        .selectedOutPoints.shouldBe(emptySet())
+    }
+  }
+
+  test("under automatic selection, fees are estimated for the coins the coin step showed") {
+    val shown =
+      setOf(BdkTxIn(outpoint = BdkOutPoint("abc", 1u), sequence = 0u, witness = emptyList()))
+
+    stateMachine.test(props.copy(automaticInputs = shown)) {
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+      }
+      awaitBody<FormBodyModel>()
+
+      bitcoinTransactionFeeEstimator.latestSelectedOutPoints.shouldBe(emptySet())
+      bitcoinTransactionFeeEstimator.latestPreselectedInputs.shouldBe(shown)
+    }
+  }
+
+  test("send-all fees load again when locks change") {
+    bitcoinTransactionBaseCalculator.minimumSatsRequired = BitcoinMoney.btc(9.0)
+
+    stateMachine.test(props.copy(sendAmount = SendAll)) {
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+      }
+      awaitBody<FormBodyModel>()
+      feeOptionListUiStateMachine.latestProps.shouldNotBeNull()
+        .transactionBaseAmount.shouldBe(BitcoinMoney.btc(9.0))
+
+      // Another device locks a coin, so Send Max sends less.
+      bitcoinTransactionBaseCalculator.minimumSatsRequired = BitcoinMoney.btc(4.0)
+      frozenOutPointsReader.freeze(BdkOutPoint("locked", 0u))
+
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+      }
+      awaitBody<FormBodyModel>()
+      feeOptionListUiStateMachine.latestProps.shouldNotBeNull()
+        .transactionBaseAmount.shouldBe(BitcoinMoney.btc(4.0))
+    }
+  }
+
+  test("with a selection, fees and options use the selected UTXOs") {
+    val selectedUtxo = selectedUtxo(sats = 100_000_000u)
+    bitcoinWalletService.transactionsData.value = TransactionsDataMock.copy(
+      balance = BitcoinBalanceFake(confirmed = BitcoinMoney.btc(10.0)),
+      utxos = Utxos(confirmed = setOf(selectedUtxo), unconfirmed = emptySet())
+    )
+    val selectedOutPoints = setOf(selectedUtxo.outPoint)
+
+    stateMachine.test(props.copy(sendAmount = SendAll, selectedOutPoints = selectedOutPoints)) {
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+      }
+      awaitBody<FormBodyModel>()
+
+      bitcoinTransactionFeeEstimator.latestSelectedOutPoints.shouldBe(selectedOutPoints)
+      feeOptionListUiStateMachine.latestProps.shouldNotBeNull()
+        .selectedOutPoints.shouldBe(selectedOutPoints)
+    }
+  }
+
+  test("when the unlocked balance is below transaction + fees, show insufficient funds screen") {
+    // The wallet balance (10 BTC) covers the transaction, but only 1 BTC of it is unlocked.
+    bitcoinTransactionBaseCalculator.minimumSatsRequired = BitcoinMoney.btc(1.01)
+    val unlockedUtxo = selectedUtxo(sats = 100_000_000u)
+    val lockedUtxo = BdkUtxo(
+      outPoint = BdkOutPoint("locked", 0u),
+      txOut = BdkTxOut(value = 900_000_000u, scriptPubkey = BdkScriptMock()),
+      isSpent = false
+    )
+    bitcoinWalletService.transactionsData.value = TransactionsDataMock.copy(
+      balance = BitcoinBalanceFake(confirmed = BitcoinMoney.btc(10.0)),
+      utxos = Utxos(confirmed = setOf(unlockedUtxo, lockedUtxo), unconfirmed = emptySet())
+    )
+    frozenOutPointsReader.freeze(lockedUtxo.outPoint)
+
+    stateMachine.test(props.copy(sendAmount = ExactAmount(BitcoinMoney.btc(1.0)))) {
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+      }
+      awaitBody<FormBodyModel> {
+        id.shouldBe(FEE_ESTIMATION_INSUFFICIENT_FUNDS_ERROR_SCREEN)
+      }
+    }
+  }
+
+  test("when the selected UTXOs are below transaction + fees, show insufficient funds screen") {
+    // The wallet balance (10 BTC) covers the transaction, but the 1 BTC selection doesn't.
+    bitcoinTransactionBaseCalculator.minimumSatsRequired = BitcoinMoney.btc(1.01)
+    val selectedUtxo = selectedUtxo(sats = 100_000_000u)
+    bitcoinWalletService.transactionsData.value = TransactionsDataMock.copy(
+      balance = BitcoinBalanceFake(confirmed = BitcoinMoney.btc(10.0)),
+      utxos = Utxos(confirmed = setOf(selectedUtxo), unconfirmed = emptySet())
+    )
+
+    stateMachine.test(
+      props.copy(
+        sendAmount = ExactAmount(BitcoinMoney.btc(1.0)),
+        selectedOutPoints = setOf(selectedUtxo.outPoint)
+      )
+    ) {
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+      }
+      awaitBody<FormBodyModel> {
+        id.shouldBe(FEE_ESTIMATION_INSUFFICIENT_FUNDS_ERROR_SCREEN)
+      }
+    }
+  }
+
+  // A send-all spending 100,000 sats sends a different amount at each speed.
+  val sendAllPsbts = PsbtsForSendAmount(
+    fastest = PsbtMock.copy(
+      id = "fastest",
+      amountSats = 97_000UL,
+      fee = Fee(BitcoinMoney.sats(3_000))
+    ),
+    thirtyMinutes = PsbtMock.copy(
+      id = "thirty",
+      amountSats = 98_000UL,
+      fee = Fee(BitcoinMoney.sats(2_000))
+    ),
+    sixtyMinutes = PsbtMock.copy(
+      id = "sixty",
+      amountSats = 99_000UL,
+      fee = Fee(BitcoinMoney.sats(1_000))
+    )
+  )
+
+  test("send-all with pre-built PSBTs keeps every funded speed selectable") {
+    bitcoinWalletService.transactionsData.value = TransactionsDataMock.copy(
+      balance = BitcoinBalanceFake(confirmed = BitcoinMoney.sats(100_000))
+    )
+
+    stateMachineWithRealFeeOptions.test(
+      props.copy(sendAmount = SendAll, preBuiltPsbts = sendAllPsbts)
+    ) {
+      awaitBody<FormBodyModel> {
+        mainContentList.filterIsInstance<FeeOptionList>().first()
+          .options.map { it.enabled }.shouldBe(listOf(true, true, true))
+        primaryButton.shouldNotBeNull().isEnabled.shouldBeTrue()
+      }
+    }
+  }
+
+  test("send-all with pre-built PSBTs from a selection keeps every funded speed selectable") {
+    val selectedUtxo = selectedUtxo(sats = 100_000u)
+    bitcoinWalletService.transactionsData.value = TransactionsDataMock.copy(
+      balance = BitcoinBalanceFake(confirmed = BitcoinMoney.btc(10.0)),
+      utxos = Utxos(confirmed = setOf(selectedUtxo), unconfirmed = emptySet())
+    )
+
+    stateMachineWithRealFeeOptions.test(
+      props.copy(
+        sendAmount = SendAll,
+        preBuiltPsbts = sendAllPsbts,
+        selectedOutPoints = setOf(selectedUtxo.outPoint)
+      )
+    ) {
+      awaitBody<FormBodyModel> {
+        mainContentList.filterIsInstance<FeeOptionList>().first()
+          .options.map { it.enabled }.shouldBe(listOf(true, true, true))
+        primaryButton.shouldNotBeNull().isEnabled.shouldBeTrue()
       }
     }
   }
@@ -412,3 +663,10 @@ class FeeSelectionUiStateMachineImplTests : FunSpec({
 private fun FeeOption.verifyFeeOption(selected: Boolean) {
   this.selected.shouldBe(selected)
 }
+
+private fun selectedUtxo(sats: ULong) =
+  BdkUtxo(
+    outPoint = BdkOutPoint("selected", 0u),
+    txOut = BdkTxOut(value = sats, scriptPubkey = BdkScriptMock()),
+    isSpent = false
+  )

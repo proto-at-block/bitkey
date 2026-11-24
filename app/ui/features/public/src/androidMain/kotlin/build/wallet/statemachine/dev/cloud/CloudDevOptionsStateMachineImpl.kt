@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,7 +72,7 @@ class CloudDevOptionsStateMachineImpl(
     var account: Result<GoogleSignInAccount?, Error> by remember { mutableStateOf(Ok(null)) }
     var cloudBackupViewerData by remember { mutableStateOf<CloudBackupViewerData?>(null) }
     var cloudBackupViewerLoadError by remember { mutableStateOf<String?>(null) }
-    var refreshViewerCounter by remember { mutableStateOf(0) }
+    var refreshViewerCounter by remember { mutableIntStateOf(0) }
     var pendingDeleteEntry by remember { mutableStateOf<PendingDeleteEntry?>(null) }
     var deleteErrorMessage by remember { mutableStateOf<String?>(null) }
     var expandedEntries by remember { mutableStateOf(setOf<String>()) }

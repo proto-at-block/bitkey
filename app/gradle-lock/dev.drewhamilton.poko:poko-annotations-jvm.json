@@ -2,11 +2,11 @@
     "module-identifier": "dev.drewhamilton.poko:poko-annotations-jvm",
     "components": [
         {
-            "version": "0.18.7",
+            "version": "0.21.1",
             "variants": [
                 {
                     "artifacts": {
-                        "poko-annotations-jvm-0.18.7.jar": "e54daa81cd038929633aec59606022e1eaa3432a3ca673494bbf1ae55e42234d"
+                        "poko-annotations-jvm-0.21.1.jar": "4d378df646cfaf8c3a34777c1e4a0d6b0f6cfd2329c1b1c3a64533d6016ad990"
                     }
                 }
             ],

@@ -15,6 +15,7 @@ class NetworkReachabilityProviderMock(
 
   private val internetReachability = MutableStateFlow(NetworkReachability.REACHABLE)
   private val f8eReachability = MutableStateFlow(NetworkReachability.UNREACHABLE)
+  private val bitcoinNetworkReachability = MutableStateFlow(NetworkReachability.REACHABLE)
 
   var hasConnection: Boolean = true
 
@@ -33,6 +34,10 @@ class NetworkReachabilityProviderMock(
 
   override fun f8eReachabilityFlow(environment: F8eEnvironment): StateFlow<NetworkReachability> {
     return f8eReachability
+  }
+
+  override fun bitcoinNetworkReachabilityFlow(): StateFlow<NetworkReachability> {
+    return bitcoinNetworkReachability
   }
 
   override suspend fun updateNetworkReachabilityForConnection(

@@ -1,9 +1,10 @@
 document.addEventListener('DOMContentLoaded', function() {    
     const data = JSON.parse(document.getElementById('verification-params').textContent);
-    const {recipient, amountFiat, amountSats, amountCurrency} = data;
+    const {recipient, amountCurrency, paymentFiat, paymentSats, minerFeeSats,
+        totalDebitFiat, totalDebitSats} = data;
 
-    const formattedAmountFiat = formatCurrency(amountFiat, amountCurrency);    
-    const roundedAmountFiat = roundFiatAmount(amountFiat, amountCurrency);
+    const roundedPaymentFiat = roundFiatAmount(paymentFiat, amountCurrency);
+    const roundedTotalDebitFiat = roundFiatAmount(totalDebitFiat, amountCurrency);
 
     const amountScreen = document.getElementById('amountConfirmation');
     const verificationScreen = document.getElementById('addressVerification');
@@ -45,19 +46,28 @@ document.addEventListener('DOMContentLoaded', function() {
     // Function to populate amount elements from data attributes
     function populateAmountElements() {        
         // Set data attributes for original amounts
-        document.querySelectorAll('.amountFiat').forEach(el => {
-            el.setAttribute('data-amount-fiat', formattedAmountFiat);
-            el.textContent = formattedAmountFiat;
-        });
-        // Set data attributes for original amounts
-        document.querySelectorAll('.amountFiatRounded').forEach(el => {
-            el.setAttribute('data-amount-fiat-rounded', roundedAmountFiat);
-            el.textContent = roundedAmountFiat;
+        document.querySelectorAll('.paymentFiatRounded').forEach(el => {
+            el.setAttribute('data-payment-fiat-rounded', roundedPaymentFiat);
+            el.textContent = roundedPaymentFiat;
         });        
-        document.querySelectorAll('.amountSats').forEach(el => {
-            const satsText = formatSatoshiAmount(amountSats, data.useBip177);
-            el.setAttribute('data-amount-sats', satsText);
+        document.querySelectorAll('.paymentSats').forEach(el => {
+            const satsText = formatSatoshiAmount(paymentSats, data.useBip177);
+            el.setAttribute('data-payment-sats', satsText);
             el.textContent = satsText;
+        });
+        document.querySelectorAll('.minerFeeSats').forEach(el => {
+            const satsText = formatSatoshiAmount(minerFeeSats, data.useBip177);
+            el.setAttribute('data-miner-fee-sats', satsText);
+            el.textContent = satsText;
+        });
+        document.querySelectorAll('.totalDebitSats').forEach(el => {
+            const satsText = formatSatoshiAmount(totalDebitSats, data.useBip177);
+            el.setAttribute('data-total-debit-sats', satsText);
+            el.textContent = satsText;
+        });
+        document.querySelectorAll('.totalDebitFiatRounded').forEach(el => {
+            el.setAttribute('data-total-debit-fiat-rounded', roundedTotalDebitFiat);
+            el.textContent = roundedTotalDebitFiat;
         });
         document.querySelectorAll('.amountCurrency').forEach(el => {
             el.setAttribute('data-amount-currency', amountCurrency);

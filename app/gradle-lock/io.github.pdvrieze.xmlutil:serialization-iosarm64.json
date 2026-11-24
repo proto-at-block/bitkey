@@ -1,0 +1,23 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:serialization-iosarm64",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "serialization-iosArm64Main-0.91.3.klib": "103af5ff87e5e4255c87230d25d03bfa9d3d01b93d5e35262002a4fdb9dbf285"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "serialization-iosarm64-0.91.3-metadata.jar": "321705b172bd1e11ab76ca5b348049998a76fd371aef29986bb576fb1758ddd5"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

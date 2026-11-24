@@ -9,7 +9,6 @@ buildscript {
     classpath(libs.pluginClasspath.kotlin)
     classpath(libs.pluginClasspath.android)
     classpath(libs.pluginClasspath.detekt)
-    classpath(libs.pluginClasspath.kmp.kotest)
     classpath(libs.pluginClasspath.android.paparazzi)
     classpath(libs.pluginClasspath.google.services)
   }
@@ -42,10 +41,6 @@ subprojects {
       substitute(module("bitkey:test-code-eliminator"))
         .using(project(":gradle:test-code-eliminator"))
         .because("Kotlin compiler plugins are installed via maven coordinates, so we substitute those coordinates with the local module.")
-
-      substitute(module("io.kotest:kotest-framework-multiplatform-plugin-embeddable-compiler"))
-        .using(project(":gradle:kotest-compiler-plugin"))
-        .because("Kotest 6.0.0.M1 compiler plugin must be rebuilt against Kotlin 2.2 for iOS tests.")
     }
   }
 }

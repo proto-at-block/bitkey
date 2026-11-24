@@ -87,6 +87,10 @@ pub const V1_OUTCOME_KEY: &str = "outcome";
 pub(crate) const V2_OPERATION_KEY: &str = "operation";
 pub(crate) const V2_NETWORK_KEY: &str = "network";
 
+// Successful registration responses, including cached successes on replay.
+pub(crate) static CHANGE_COMMITMENT_REGISTRATION_SUCCESSES: Lazy<Counter<u64>> =
+    Lazy::new(|| FACTORY.u64_counter("change_commitment_registration_successes", None));
+
 #[cfg(test)]
 mod tests {
     use super::{

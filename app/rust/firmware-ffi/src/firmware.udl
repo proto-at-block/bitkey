@@ -57,6 +57,12 @@ interface WipeState {
   WipeStateResultState next(sequence<u8> response);
 };
 
+interface DeriveChangeCommitment {
+  constructor(u32 version, u32 range_start, u32 range_count, u32 leaf_version, string entity_id, string nonce, string token_binding);
+  [Throws=CommandError]
+  DeriveChangeCommitmentResultState next(sequence<u8> response);
+};
+
 interface SignActionProof {
   constructor(u32 version, string action, string? value, string bindings);
   [Throws=CommandError]
@@ -329,6 +335,38 @@ dictionary SweepXpub {
   sequence<u8> chaincode;
 };
 
+/// Batch sweep signing (W3): one command per wire message. Firmware without
+/// these commands is reported by BatchSweepGetStatus as Unsupported.
+interface BatchSweepGetStatus {
+  constructor();
+  [Throws=CommandError]
+  BatchSweepStatusState next(sequence<u8> response);
+};
+
+interface BatchSweepStart {
+  constructor(u32 old_account_index, SweepXpub app_xpub, SweepXpub server_xpub, u32 num_transactions, u32 payload_size, BtcDisplayUnit btc_display_unit);
+  [Throws=CommandError]
+  BatchSweepStartResultState next(sequence<u8> response);
+};
+
+interface BatchSweepTransfer {
+  constructor(u32 sequence_id, sequence<u8> chunk_data);
+  [Throws=CommandError]
+  BatchSweepTransferResultState next(sequence<u8> response);
+};
+
+interface BatchSweepFinalize {
+  constructor(sequence<u8> commitment_hash);
+  [Throws=CommandError]
+  BatchSweepFinalizeResultState next(sequence<u8> response);
+};
+
+interface BatchSweepGetSignatures {
+  constructor(u32 start_index, u32 count);
+  [Throws=CommandError]
+  BatchSweepSignaturesState next(sequence<u8> response);
+};
+
 interface LostAppRecovery {
   constructor(sequence<u8> sealed_ssek);
   [Throws=CommandError]
@@ -558,6 +596,8 @@ interface ConfirmedCommandResult {
   FullAccountCloudBackupRestoration();
   KeysetRepairUnsealSymmetricKey(sequence<u8> unsealed_key);
   KeysetRepairRotateHwKey(string spending_key_dpub, sequence<u8> access_token_signature);
+  DeriveChangeCommitment(sequence<u8> root, u32 range_start, u32 range_end, sequence<u8> signature);
+  BatchSweepApproved(u32 num_transactions);
 };
 
 [Enum]
@@ -688,6 +728,76 @@ interface SweepSignStreamStartResultState {
 [Enum]
 interface SweepSignStreamStartResult {
   Success();
+};
+
+[Enum]
+interface BatchSweepStatusState {
+  Data(sequence<u8> response);
+  Result(BatchSweepStatus value);
+};
+
+[Enum]
+interface BatchSweepStatus {
+  Unsupported();
+  Supported(BatchSweepRoundStatus status);
+};
+
+dictionary BatchSweepRoundStatus {
+  u32 protocol_version;
+  u32 max_transactions;
+  boolean batch_stored;
+  u32 num_transactions;
+  u32 next_sequence_id;
+  boolean approved;
+  u32 approval_ms_remaining;
+  u32 num_signed;
+  sequence<u8> round_hash;
+};
+
+[Enum]
+interface BatchSweepStartResultState {
+  Data(sequence<u8> response);
+  Result(BatchSweepStartResult value);
+};
+
+[Enum]
+interface BatchSweepStartResult {
+  Success();
+};
+
+[Enum]
+interface BatchSweepTransferResultState {
+  Data(sequence<u8> response);
+  Result(BatchSweepTransferResult value);
+};
+
+[Enum]
+interface BatchSweepTransferResult {
+  Success();
+  TransactionRejected(u32 tx_index);
+};
+
+[Enum]
+interface BatchSweepFinalizeResultState {
+  Data(sequence<u8> response);
+  Result(BatchSweepFinalizeResult value);
+};
+
+[Enum]
+interface BatchSweepFinalizeResult {
+  ConfirmationPending(sequence<u8> response_handle, sequence<u8> confirmation_handle);
+};
+
+[Enum]
+interface BatchSweepSignaturesState {
+  Data(sequence<u8> response);
+  Result(sequence<BatchSweepSignature> value);
+};
+
+dictionary BatchSweepSignature {
+  u32 tx_index;
+  sequence<u8> pubkey;
+  sequence<u8> signature;
 };
 
 [Enum]
@@ -1243,3 +1353,14 @@ typedef string PublicKey;
 
 [Custom]
 typedef string Signature;
+
+[Enum]
+interface DeriveChangeCommitmentResultState {
+  Data(sequence<u8> response);
+  Result(DeriveChangeCommitmentResult value);
+};
+
+[Enum]
+interface DeriveChangeCommitmentResult {
+  ConfirmationPending(sequence<u8> response_handle, sequence<u8> confirmation_handle);
+};

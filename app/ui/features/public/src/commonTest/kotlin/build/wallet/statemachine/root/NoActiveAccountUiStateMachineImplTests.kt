@@ -17,8 +17,6 @@ import build.wallet.bitkey.keybox.SoftwareAccountMock
 import build.wallet.cloud.backup.CloudBackupV2WithFullAccountMock
 import build.wallet.cloud.store.CloudAccountMock
 import build.wallet.coroutines.turbine.turbines
-import build.wallet.feature.FeatureFlagDaoFake
-import build.wallet.feature.flags.AgeRangeVerificationFeatureFlag
 import build.wallet.feature.setFlagValue
 import build.wallet.platform.config.AppVariant
 import build.wallet.platform.device.DeviceInfoProviderMock
@@ -48,6 +46,7 @@ import com.github.michaelbull.result.Ok
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.nulls.shouldNotBeNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.collections.immutable.toImmutableList
 
@@ -59,12 +58,6 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
   val accountService = AccountServiceFake()
   val deviceInfoProvider = DeviceInfoProviderMock()
   val metricTrackerService = MetricTrackerServiceFake()
-  val featureFlagDao = FeatureFlagDaoFake()
-  // Defaults to enabled for Development variant.
-  val ageRangeVerificationFeatureFlag = AgeRangeVerificationFeatureFlag(
-    featureFlagDao = featureFlagDao,
-    appVariant = AppVariant.Development
-  )
   val inAppBrowserNavigator = InAppBrowserNavigatorMock(turbines::create)
 
   val chooseAccountAccessUiStateMachine =
@@ -106,8 +99,6 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
     accountService.reset()
     deviceInfoProvider.reset()
     metricTrackerService.reset()
-    featureFlagDao.reset()
-    ageRangeVerificationFeatureFlag.reset()
     inAppBrowserNavigator.reset()
     Router.reset()
 
@@ -119,7 +110,6 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
       accountService = accountService,
       deviceInfoProvider = deviceInfoProvider,
       ageRangeVerificationService = ageRangeVerificationService,
-      ageRangeVerificationFeatureFlag = ageRangeVerificationFeatureFlag,
       appVariant = AppVariant.Development,
       metricTrackerService = metricTrackerService,
       inAppBrowserNavigator = inAppBrowserNavigator,
@@ -274,6 +264,7 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
     stateMachine.test(props) {
       awaitBodyMock<LostAppRecoveryUiProps> {
         activeRecovery.shouldBe(StillRecoveringInitiatedRecoveryMock)
+        onImportEmergencyExitKit.shouldBe(null)
       }
       awaitAnalyticsEvent()
     }
@@ -356,6 +347,23 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
         this.cloudBackups.shouldBe(cloudBackups)
         activeRecovery.shouldBe(null)
       }
+    }
+  }
+
+  test("cloud restore failure opens EEK import and cancellation returns to getting started") {
+    stateMachine.test(props) {
+      awaitBody<LoadingSuccessBodyModel>()
+      awaitBodyMock<ChooseAccountAccessUiProps> { onStartRecovery() }
+      awaitAnalyticsEvent()
+      awaitBodyMock<AccessCloudBackupUiProps> {
+        onStartCloudRecovery(CloudAccountMock("test-account"), listOf(CloudBackupV2WithFullAccountMock))
+      }
+      awaitBodyMock<LostAppRecoveryUiProps> {
+        onImportEmergencyExitKit.shouldNotBeNull().invoke()
+      }
+      awaitBodyMock<EmergencyExitKitRecoveryUiStateMachineProps> { onExit() }
+      awaitBody<LoadingSuccessBodyModel>()
+      awaitBodyMock<ChooseAccountAccessUiProps>()
     }
   }
 
@@ -578,7 +586,6 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
   }
 
   test("age verification metric is completed with Succeeded when verification allows") {
-    ageRangeVerificationFeatureFlag.setFlagValue(true)
     ageRangeVerificationService.result = AgeRangeVerificationResult.Allowed
 
     stateMachine.test(props) {
@@ -601,7 +608,6 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
   }
 
   test("no age verification metric is emitted when verification denies (privacy)") {
-    ageRangeVerificationFeatureFlag.setFlagValue(true)
     ageRangeVerificationService.result = AgeRangeVerificationResult.Denied
 
     stateMachine.test(props) {
@@ -615,22 +621,7 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
     }
   }
 
-  test("age verification metric is not tracked when feature flag is disabled") {
-    ageRangeVerificationFeatureFlag.setFlagValue(false)
-    ageRangeVerificationService.result = AgeRangeVerificationResult.Allowed
-
-    stateMachine.test(props) {
-      awaitBody<LoadingSuccessBodyModel>()
-      awaitBodyMock<ChooseAccountAccessUiProps>()
-      awaitAnalyticsEvent()
-
-      metricTrackerService.metrics.value.shouldBe(emptyList())
-      metricTrackerService.completedMetrics.shouldBe(emptyList())
-    }
-  }
-
   test("age verification metric is not tracked for Emergency app variant") {
-    ageRangeVerificationFeatureFlag.setFlagValue(true)
     ageRangeVerificationService.result = AgeRangeVerificationResult.Allowed
 
     val emergencyStateMachine = NoActiveAccountUiStateMachineImpl(
@@ -641,7 +632,6 @@ class NoActiveAccountUiStateMachineImplTests : FunSpec({
       accountService = accountService,
       deviceInfoProvider = deviceInfoProvider,
       ageRangeVerificationService = ageRangeVerificationService,
-      ageRangeVerificationFeatureFlag = ageRangeVerificationFeatureFlag,
       appVariant = AppVariant.Emergency,
       metricTrackerService = metricTrackerService,
       inAppBrowserNavigator = inAppBrowserNavigator,

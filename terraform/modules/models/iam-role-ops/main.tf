@@ -42,6 +42,28 @@ data "aws_iam_policy_document" "ops" {
     resources = ["*"]
   }
 
+  // Allow writing the SchemaBot spirit credentials (models/ods-spirit-credentials), whose secret is
+  // encrypted with a customer managed key rather than the default Secrets Manager key. Only
+  // through Secrets Manager, so this still does NOT allow reading them
+  statement {
+    effect = "Allow"
+    actions = [
+      "kms:Decrypt",
+      "kms:GenerateDataKey",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "ForAnyValue:StringEquals"
+      variable = "kms:ResourceAliases"
+      values   = ["alias/ods/rds/aurora-mysql"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.us-west-2.amazonaws.com"]
+    }
+  }
+
   // Allow to write to user balance histogram S3 bucket
   statement {
     effect = "Allow"
@@ -66,37 +88,39 @@ data "aws_iam_policy_document" "ops" {
     ]
   }
 
-  // Allow deploying services on ECS
+  // Keep incident observation and the ability to stop a task without deployment authority.
   statement {
     effect = "Allow"
-    actions = [
-      "ecs:DeregisterTaskDefinition",
+    actions = concat([
       "ecs:DescribeServices",
       "ecs:DescribeTaskDefinition",
       "ecs:DescribeTasks",
       "ecs:ListTasks",
       "ecs:ListTaskDefinitions",
+      "ecs:StopTask",
+      ], var.allow_deployment ? [
+      "ecs:DeregisterTaskDefinition",
       "ecs:RegisterTaskDefinition",
       "ecs:StartTask",
-      "ecs:StopTask",
       "ecs:UpdateService",
-      "iam:PassRole"
-    ]
+      "iam:PassRole",
+    ] : [])
     resources = ["*"]
   }
 
-  // Allow deploying to WSM (which is done by AWS CodeBuild)
+  // Retain visibility into historical WSM builds.
   statement {
     effect = "Allow"
-    actions = [
-      "codebuild:StartBuild",
+    actions = concat([
       "codebuild:BatchGetBuilds",
       "codebuild:BatchGetProjects",
+      ], var.allow_deployment ? [
+      "codebuild:StartBuild",
       "iam:PassRole",
       "codepipeline:StartPipelineExecution",
       "codepipeline:PutJobSuccessResult",
-      "codepipeline:PutJobFailureResult"
-    ]
+      "codepipeline:PutJobFailureResult",
+    ] : [])
     resources = ["*"]
   }
 

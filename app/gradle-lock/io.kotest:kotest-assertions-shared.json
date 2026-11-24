@@ -2,11 +2,11 @@
     "module-identifier": "io.kotest:kotest-assertions-shared",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-assertions-shared-metadata-6.0.0.M1.jar": "a46a66bc5340f7db41a7d45e8e6aa706ca42f4c00bc2616a89527fcbe3373bbc"
+                        "kotest-assertions-shared-metadata-6.2.6.jar": "8a1111abf4220e721f09f859d616d8902d55aebde01cc17f9521e6bd64cc76fd"
                     }
                 }
             ],

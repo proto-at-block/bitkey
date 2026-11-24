@@ -20,14 +20,30 @@ class LogWriterContextStoreImpl(
   private val firmwareDeviceInfoDao: FirmwareDeviceInfoDao,
   private val appCoroutineScope: CoroutineScope,
 ) : LogWriterContextStore {
-  private val context = MutableStateFlow(LogWriterContext())
+  private val sources = MutableStateFlow(Sources())
 
-  override fun get(): LogWriterContext =
-    context.value.copy(
+  override fun get(): LogWriterContext {
+    val (appInstallation, deviceInfo) = sources.value
+    val hardwareSerialNumber = appInstallation?.hardwareSerialNumber
+    // Only report battery readings taken from the device the installation is paired with, so
+    // they're never attributed to another device's serial.
+    val batteryDeviceInfo = deviceInfo?.takeIf {
+      hardwareSerialNumber != null && it.serial == hardwareSerialNumber
+    }
+    return LogWriterContext(
+      appInstallationId = appInstallation?.localId,
       // Fetched dynamically (not in syncContext) because session ID can change when the app
       // returns from being backgrounded for >5 minutes.
-      appSessionId = appSessionManager.getSessionId()
+      appSessionId = appSessionManager.getSessionId(),
+      hardwareSerialNumber = hardwareSerialNumber,
+      firmwareVersion = deviceInfo?.version,
+      hardwareBatteryLevel = batteryDeviceInfo?.batteryCharge,
+      hardwareBatteryVoltageMv = batteryDeviceInfo?.vCell,
+      hardwareBatteryCurrentMa = batteryDeviceInfo?.avgCurrentMa,
+      hardwareBatteryCycleCount = batteryDeviceInfo?.batteryCycleCount(),
+      hardwareInfoTimeRetrieved = batteryDeviceInfo?.timeRetrieved
     )
+  }
 
   override suspend fun syncContext() {
     // Initial one-shot sync so context is populated before Logger.configure() runs.
@@ -49,17 +65,15 @@ class LogWriterContextStoreImpl(
   }
 
   private fun applyAppInstallation(appInstallation: AppInstallation?) {
-    context.update {
-      it.copy(
-        appInstallationId = appInstallation?.localId,
-        hardwareSerialNumber = appInstallation?.hardwareSerialNumber
-      )
-    }
+    sources.update { it.copy(appInstallation = appInstallation) }
   }
 
   private fun applyFirmwareDeviceInfo(firmwareDeviceInfo: FirmwareDeviceInfo?) {
-    context.update {
-      it.copy(firmwareVersion = firmwareDeviceInfo?.version)
-    }
+    sources.update { it.copy(deviceInfo = firmwareDeviceInfo) }
   }
+
+  private data class Sources(
+    val appInstallation: AppInstallation? = null,
+    val deviceInfo: FirmwareDeviceInfo? = null,
+  )
 }

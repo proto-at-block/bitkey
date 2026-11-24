@@ -7,6 +7,10 @@ use bitcoin::{
     secp256k1::ecdsa::Signature,
     Network,
 };
+use chaincode_delegation::change_commitment::{
+    AppChangeCommitmentError, ChangeCommitmentCache, ChangeCommitmentKeyset, ChangeCommitmentState,
+    ChangeCommitmentWindow,
+};
 use chaincode_delegation::{
     migration_sweep_psbt_with_tweaks, psbt_with_tweaks, server_account_dpub, server_root_xpub,
     sweep_psbt_with_tweaks,

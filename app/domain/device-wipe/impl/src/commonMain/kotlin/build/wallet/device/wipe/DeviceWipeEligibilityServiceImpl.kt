@@ -32,12 +32,24 @@ import com.github.michaelbull.result.fold
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Confirmations required before a W3-upgrade sweep can make the old W1 automatically or manually
  * wipe-ready.
  */
 private const val REQUIRED_W3_UPGRADE_SWEEP_CONFIRMATIONS = 5L
+
+/**
+ * How long readiness checks stay valid before the final wipe tap.
+ *
+ * This covers presenting the NFC sheet, unlocking the device, and tapping. It is measured from the
+ * end of the readiness checks so a slow wallet sync cannot expire a preparation before the customer
+ * gets a chance to tap. Funds that arrive at the inactive keyset inside this window are not
+ * detected; rechecking would mean rerunning sweep generation inside the NFC session.
+ */
+private val INACTIVE_DEVICE_WIPE_PREPARATION_VALIDITY = 60.seconds
 
 /**
  * Logged-in device wipe safety implementation.
@@ -55,9 +67,9 @@ private const val REQUIRED_W3_UPGRADE_SWEEP_CONFIRMATIONS = 5L
  * transactions.
  *
  * When W3-upgrade sweep txids are recorded, every tracked transaction must meet
- * [REQUIRED_W3_UPGRADE_SWEEP_CONFIRMATIONS]. The final wipe command path reruns NFC identity
- * validation and the inactive-device safety gate immediately before issuing the destructive
- * command, so stale UI state cannot authorize a wipe by itself.
+ * [REQUIRED_W3_UPGRADE_SWEEP_CONFIRMATIONS]. The final wipe command path runs the inactive-device
+ * safety gate before opening CoreNFC, then verifies the exact NFC identity immediately before
+ * issuing the destructive command.
  */
 @BitkeyInject(AppScope::class)
 class DeviceWipeEligibilityServiceImpl(
@@ -66,6 +78,7 @@ class DeviceWipeEligibilityServiceImpl(
   private val bitcoinBlockchain: BitcoinBlockchain,
   private val sweepService: SweepService,
   private val w3UpgradeDeviceHistoryRepository: W3UpgradeDeviceHistoryRepository,
+  private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) : DeviceWipeEligibilityService {
   override suspend fun evaluateLoggedInDevice(
     account: FullAccount,
@@ -166,25 +179,48 @@ class DeviceWipeEligibilityServiceImpl(
     }
   }
 
-  override suspend fun validateInactiveDeviceForWipe(
+  override suspend fun prepareInactiveDeviceForWipe(
     account: FullAccount?,
-    session: NfcSession,
-    commands: NfcCommands,
     expectedDevice: InactiveHardwareDevice,
     bitcoinNetworkType: BitcoinNetworkType?,
+  ): Result<PreparedInactiveDeviceWipe, InactiveDeviceWipeValidationError> = coroutineBinding {
+    val fullAccount = ensureNotNull(account) {
+      InactiveDeviceWipeValidationError.DeviceCheckFailed
+    }
+    val network = ensureNotNull(bitcoinNetworkType) {
+      InactiveDeviceWipeValidationError.MissingBitcoinNetworkType
+    }
+
+    finalInactiveDeviceReadinessCheck(fullAccount, expectedDevice).bind()
+
+    PreparedInactiveDeviceWipe(
+      expectedDevice = expectedDevice,
+      bitcoinNetworkType = network,
+      preparedAt = timeSource.markNow()
+    )
+  }
+
+  override suspend fun validatePreparedInactiveDeviceForWipe(
+    preparation: PreparedInactiveDeviceWipe,
+    session: NfcSession,
+    commands: NfcCommands,
   ): Result<Unit, InactiveDeviceWipeValidationError> {
-    val fullAccount = account ?: return Err(InactiveDeviceWipeValidationError.DeviceCheckFailed)
+    if (preparation.preparedAt.elapsedNow() > INACTIVE_DEVICE_WIPE_PREPARATION_VALIDITY) {
+      return Err(InactiveDeviceWipeValidationError.PreparationExpired)
+    }
 
     return try {
       coroutineBinding {
-        commands.verifyHardwareType(session, expectedType = expectedDevice.hardwareType)
+        commands.verifyHardwareType(
+          session = session,
+          expectedType = preparation.expectedDevice.hardwareType
+        )
         validateExpectedInactiveDeviceIdentity(
           session = session,
           commands = commands,
-          expectedDevice = expectedDevice,
-          bitcoinNetworkType = bitcoinNetworkType
+          expectedDevice = preparation.expectedDevice,
+          bitcoinNetworkType = preparation.bitcoinNetworkType
         ).bind()
-        finalInactiveDeviceReadinessCheck(fullAccount, expectedDevice).bind()
       }
     } catch (e: NfcException.WrongHardwareType) {
       logWarn {

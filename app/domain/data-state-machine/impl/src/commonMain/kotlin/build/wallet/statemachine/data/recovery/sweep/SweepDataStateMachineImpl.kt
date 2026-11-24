@@ -9,18 +9,26 @@ import build.wallet.device.wipe.DeviceWipeEligibilityService
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.f8e.mobilepay.MobilePaySigningF8eClient
+import build.wallet.feature.FeatureFlagService
+import build.wallet.feature.flags.SweepPerCoinFeatureFlag
+import build.wallet.feature.isEnabled
 import build.wallet.keybox.wallet.AppSpendingWalletProvider
 import build.wallet.logging.logFailure
 import build.wallet.recovery.sweep.Sweep
 import build.wallet.recovery.sweep.SweepContext
 import build.wallet.recovery.sweep.SweepPsbt
 import build.wallet.recovery.sweep.SweepService
+import build.wallet.recovery.sweep.SweepSignaturePlan
+import build.wallet.recovery.sweep.round.SweepCoinNotMoved
+import build.wallet.recovery.sweep.round.SweepRoundRunner
+import build.wallet.recovery.sweep.round.SweepRunOutcome
 import build.wallet.statemachine.data.recovery.sweep.SweepData.*
 import build.wallet.statemachine.data.recovery.sweep.SweepDataStateMachineImpl.State.*
 import build.wallet.time.MinimumLoadingDuration
 import build.wallet.time.withMinimumDelay
 import com.github.michaelbull.result.*
 import com.github.michaelbull.result.coroutines.coroutineBinding
+import kotlinx.coroutines.flow.first
 
 @BitkeyInject(AppScope::class)
 class SweepDataStateMachineImpl(
@@ -30,12 +38,20 @@ class SweepDataStateMachineImpl(
   private val bitcoinWalletService: BitcoinWalletService,
   private val deviceWipeEligibilityService: DeviceWipeEligibilityService,
   private val minimumLoadingDuration: MinimumLoadingDuration,
+  private val sweepRoundRunner: SweepRoundRunner,
+  private val sweepPerCoinFeatureFlag: SweepPerCoinFeatureFlag,
+  private val featureFlagService: FeatureFlagService,
 ) : SweepDataStateMachine {
   private sealed interface State {
     data object GeneratingPsbtsState : State
 
+    /**
+     * @property runsInSavedRounds the sweep runs in saved rounds, and [sweep] is only an estimate
+     * for review. Its PSBTs are never signed.
+     */
     data class PsbtsGeneratedState(
       val sweep: Sweep,
+      val runsInSavedRounds: Boolean = false,
     ) : State
 
     /**
@@ -64,14 +80,18 @@ class SweepDataStateMachineImpl(
     data class SignAndBroadcastState(
       val allPsbts: Set<SweepPsbt>,
       val sweep: Sweep,
+      val runsInSavedRounds: Boolean = false,
     ) : State
 
     /**
      * Sweep signing is blocked until the user completes hardware verification out-of-band.
+     *
+     * @property afterDismissal where the sweep goes once the user dismisses verification. Saved
+     * rounds prepare the sweep again, so their estimate is never signed.
      */
     data class HardwareVerificationRequiredState(
-      val sweep: Sweep,
       val error: HardwareVerificationRequiredError,
+      val afterDismissal: State,
     ) : State
 
     /**
@@ -91,6 +111,12 @@ class SweepDataStateMachineImpl(
     data object SweepSuccessNoDataState : State
 
     /**
+     * Nothing new can move, but saved rounds have transactions to finish, so the runner finishes
+     * them before the sweep counts as done.
+     */
+    data object FinishingSavedRoundsState : State
+
+    /**
      * Failed to sign or broadcast sweep psbts.
      */
     data class SweepFailedState(
@@ -107,15 +133,16 @@ class SweepDataStateMachineImpl(
       GeneratingPsbtsState -> {
         LaunchedEffect("generate-psbts") {
           withMinimumDelay(minimumLoadingDuration.value) {
-            sweepService.prepareSweep(props.keybox, props.sweepContext)
+            prepareSweepForReview(props)
           }
-            .onSuccess { sweep ->
-              when (sweep) {
+            .onSuccess { prepared ->
+              when (prepared) {
+                PreparedSweep.FinishSavedRounds -> sweepState = FinishingSavedRoundsState
                 // If SweepService determines we have no funds remaining to sweep,
                 // either we have already successfully swept funds last session (in which case,
                 // hasAttemptedSweep will be true), or our previous wallet had no funds to begin
                 // with (hasAttemptedSweep == false).
-                null -> {
+                PreparedSweep.NothingToMove -> {
                   sweepService.markSweepHandled()
                   if (props.hasAttemptedSweep) {
                     sweepState = SweepSuccessNoDataState
@@ -129,7 +156,7 @@ class SweepDataStateMachineImpl(
                     }
                   }
                 }
-                else -> sweepState = PsbtsGeneratedState(sweep)
+                is PreparedSweep.Review -> sweepState = PsbtsGeneratedState(prepared.sweep, prepared.runsInSavedRounds)
               }
             }
             .onFailure { err -> sweepState = GeneratePsbtsFailedState(err) }
@@ -154,7 +181,7 @@ class SweepDataStateMachineImpl(
               if (state.sweep.psbtsRequiringHwSign.isEmpty()) {
                 // no psbts that need to be signed with hardware, all psbts are signable with app + f8e,
                 // ready to broadcast after signing
-                SignAndBroadcastState(state.sweep.unsignedPsbts, state.sweep)
+                SignAndBroadcastState(state.sweep.unsignedPsbts, state.sweep, state.runsInSavedRounds)
               } else {
                 AwaitingHardwareSignedSweepsState(sweep = state.sweep)
               }
@@ -184,8 +211,12 @@ class SweepDataStateMachineImpl(
               failure = {
                 sweepState = when (it) {
                   is HardwareVerificationRequiredError -> HardwareVerificationRequiredState(
-                    sweep = state.sweep,
-                    error = it
+                    error = it,
+                    afterDismissal = if (state.runsInSavedRounds) {
+                      GeneratingPsbtsState
+                    } else {
+                      PsbtsGeneratedState(state.sweep)
+                    }
                   )
                   else -> SweepFailedState(it)
                 }
@@ -213,7 +244,7 @@ class SweepDataStateMachineImpl(
       is HardwareVerificationRequiredState ->
         HardwareVerificationRequiredData(
           privilegedActionInstance = state.error.privilegedActionInstance,
-          dismiss = { sweepState = PsbtsGeneratedState(state.sweep) }
+          dismiss = { sweepState = state.afterDismissal }
         )
 
       /** Terminal state: Sweep succeeded */
@@ -227,6 +258,27 @@ class SweepDataStateMachineImpl(
 
       is SweepSuccessNoDataState ->
         SweepCompleteNoData(props.onSuccess)
+
+      is FinishingSavedRoundsState -> {
+        LaunchedEffect("finish-saved-rounds") {
+          props.onAttemptSweep()
+          runSavedRounds(props)
+            .onSuccess {
+              sweepService.markSweepHandled()
+              sweepState = SweepSuccessNoDataState
+            }
+            .onFailure {
+              sweepState = when (it) {
+                is HardwareVerificationRequiredError -> HardwareVerificationRequiredState(
+                  error = it,
+                  afterDismissal = GeneratingPsbtsState
+                )
+                else -> SweepFailedState(it)
+              }
+            }
+        }
+        SigningAndBroadcastingSweepsData
+      }
 
       /** Terminal state: Sweep failed */
       is SweepFailedState ->
@@ -267,10 +319,89 @@ class SweepDataStateMachineImpl(
   private suspend fun signAndBroadcastPsbts(
     props: SweepDataProps,
     state: SignAndBroadcastState,
-  ): Result<Set<String>, Throwable> =
-    Ok(state.allPsbts)
+  ): Result<Set<String>, Throwable> {
+    if (state.runsInSavedRounds) {
+      return runSavedRounds(props)
+    }
+    return Ok(state.allPsbts)
       .mapAll { signAndBroadcastPsbt(props, it) }
       .map { it.toSet() }
+  }
+
+  /**
+   * Prepares the sweep for review.
+   *
+   * A recovery that keeps coins separate, and that the app and server sign on their own, runs in
+   * saved rounds. The runner plans again from the chain and gives each coin its address, so review
+   * only needs an estimate, which doesn't reveal or register addresses. Revealing them here would
+   * push the addresses the rounds use further along the wallet, every time the sweep is prepared.
+   * When the estimate finds nothing to move, saved rounds can still have transactions to finish.
+   * Anything that needs the hardware is prepared and signed the way it is today.
+   *
+   * The flag is read once flags are initialized, as the generator reads it. Read too early, at
+   * launch, it could be off here and on in the generator, and saved rounds would be signed today's
+   * way.
+   */
+  private suspend fun prepareSweepForReview(props: SweepDataProps): Result<PreparedSweep, Error> =
+    coroutineBinding {
+      if (props.sweepContext is SweepContext.Recovery && keepsCoinsSeparate()) {
+        val estimate = sweepService.estimateSweepToActiveKeyset(props.keybox, props.sweepContext)
+        if (estimate.isOk) {
+          val sweep = estimate.value
+          if (sweep.unsignedPsbts.all { it.signaturePlan == SweepSignaturePlan.AppAndServer }) {
+            return@coroutineBinding PreparedSweep.Review(sweep, runsInSavedRounds = true)
+          }
+        } else {
+          when (val error = estimate.error) {
+            SweepService.SweepError.NoFundsToSweep ->
+              return@coroutineBinding if (sweepRoundRunner.hasUnfinishedRounds().bind()) {
+                PreparedSweep.FinishSavedRounds
+              } else {
+                PreparedSweep.NothingToMove
+              }
+            is SweepService.SweepError.SweepGenerationFailed -> Err(error.cause).bind()
+          }
+        }
+      }
+      val sweep = sweepService.prepareSweep(props.keybox, props.sweepContext).bind()
+      if (sweep == null) PreparedSweep.NothingToMove else PreparedSweep.Review(sweep, runsInSavedRounds = false)
+    }
+
+  private suspend fun keepsCoinsSeparate(): Boolean {
+    featureFlagService.flagsInitialized.first { it }
+    return sweepPerCoinFeatureFlag.isEnabled()
+  }
+
+  private sealed interface PreparedSweep {
+    data object NothingToMove : PreparedSweep
+
+    data object FinishSavedRounds : PreparedSweep
+
+    /**
+     * @property runsInSavedRounds [sweep] is only an estimate, and the runner moves the coins.
+     */
+    data class Review(
+      val sweep: Sweep,
+      val runsInSavedRounds: Boolean,
+    ) : PreparedSweep
+  }
+
+  /**
+   * Runs the sweep in rounds, planned again from the chain, so the PSBTs on the review screen are
+   * only its estimate. Today's screens show the outcome until the round screens land.
+   */
+  private suspend fun runSavedRounds(props: SweepDataProps): Result<Set<String>, Throwable> =
+    sweepRoundRunner.runSweep(props.keybox, props.sweepContext)
+      .flatMap { outcome ->
+        when (outcome) {
+          is SweepRunOutcome.Complete -> when {
+            // Coins are still on the old keys, so this can't show success. Retry starts a new run.
+            outcome.coinsNotMoved.isNotEmpty() -> Err(SweepCoinsNotMovedError(outcome.coinsNotMoved))
+            else -> Ok(outcome.broadcastTxids)
+          }
+          SweepRunOutcome.DestinationChanged -> Err(SweepDestinationChangedError())
+        }
+      }
 
   private suspend fun signAndBroadcastPsbt(
     props: SweepDataProps,
@@ -316,3 +447,18 @@ class SweepDataStateMachineImpl(
       broadcastDetail.transactionId
     }
 }
+
+/**
+ * Another device finished a recovery while this one was moving coins, so the server's active
+ * keyset isn't the one this sweep pays. The coins that haven't moved stay where they are, and that
+ * recovery's sweep moves them.
+ */
+internal class SweepDestinationChangedError : Error("The active keyset changed during the sweep")
+
+/**
+ * The run finished, but some coins were rejected, so they're still on the old keys. Today's failure
+ * screen shows this, with retry, until the round screens list [coinsNotMoved].
+ */
+internal class SweepCoinsNotMovedError(
+  val coinsNotMoved: List<SweepCoinNotMoved>,
+) : Error("The sweep finished with ${coinsNotMoved.size} coins not moved")

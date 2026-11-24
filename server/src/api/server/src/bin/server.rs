@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime, UtcOffset};
 use tracing::instrument;
 
 use database::ddb;
@@ -7,6 +8,7 @@ use http_server::config;
 use migration::repository::MigrationRepository;
 use migration::MigrationError;
 use types::notification::NotificationChannel;
+use workers::jobs::analytics_gap_backfill::BackfillWindow;
 use workers::jobs::user_metrics::service::AccountDataService;
 use workers::jobs::user_metrics::DefaultWalletProvider;
 
@@ -81,6 +83,24 @@ pub(crate) enum CronCommands {
         /// The nonce to decrypt with
         nonce: String,
     },
+    /// Re-sends account-created and Recovery Contact / beneficiary events lost in the
+    /// Jul 13 to Aug 13 2026 analytics gap, with their original timestamps. Dry run unless
+    /// `--send` is passed.
+    AnalyticsGapBackfill {
+        /// Start of the window, inclusive (RFC 3339, e.g. 2026-07-13T00:00:00Z)
+        #[arg(long, value_parser = parse_rfc3339)]
+        start: OffsetDateTime,
+        /// End of the window, exclusive (RFC 3339, e.g. 2026-08-14T00:00:00Z)
+        #[arg(long, value_parser = parse_rfc3339)]
+        end: OffsetDateTime,
+        /// Send the events to the analytics destination. Without this, only logs counts.
+        #[arg(long)]
+        send: bool,
+    },
+}
+
+fn parse_rfc3339(value: &str) -> Result<OffsetDateTime, time::error::Parse> {
+    OffsetDateTime::parse(value, &Rfc3339).map(|time| time.to_offset(UtcOffset::UTC))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -218,6 +238,26 @@ async fn main() -> Result<(), Error> {
             }
             CronCommands::DecryptOutput { ciphertext, nonce } => {
                 workers::jobs::user_metrics::decrypt_output::handler(ciphertext, nonce).await?;
+            }
+            CronCommands::AnalyticsGapBackfill { start, end, send } => {
+                let profile = None;
+                let bootstrap = server::create_bootstrap(profile).await?;
+                let tracker = if send {
+                    let analytics_config = config::extract::<analytics::routes::Config>(profile)
+                        .map_err(|e| Error::Service(Box::new(e)))?;
+                    Some(analytics_config.to_state().0)
+                } else {
+                    None
+                };
+
+                workers::jobs::analytics_gap_backfill::handler(
+                    &bootstrap.services.account_service,
+                    &bootstrap.services.consent_repository,
+                    &bootstrap.services.social_recovery_repository,
+                    tracker.as_ref(),
+                    BackfillWindow { start, end },
+                )
+                .await?;
             }
         },
     }

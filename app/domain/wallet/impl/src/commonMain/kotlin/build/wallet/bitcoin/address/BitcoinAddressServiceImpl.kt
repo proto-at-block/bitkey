@@ -99,7 +99,9 @@ class BitcoinAddressServiceImpl(
       val address = when (addressIndex) {
         BdkAddressIndex.LastUnused -> wallet.getLastUnusedAddress().bind()
         BdkAddressIndex.New -> wallet.getNewAddress().bind()
-        is BdkAddressIndex.Peek -> wallet.peekAddress(addressIndex.index).bind()
+        // Reveal rather than peek: BDK2's incremental sync only watches revealed addresses, so
+        // funds sent to a peeked-but-unrevealed address would never show up in the wallet.
+        is BdkAddressIndex.Peek -> wallet.revealAddress(addressIndex.index).bind()
       }
       addressCache.emit(AccountWithAddress(account = account, bitcoinAddress = address))
       address

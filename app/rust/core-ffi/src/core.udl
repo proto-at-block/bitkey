@@ -446,6 +446,46 @@ typedef string ExtendedPrivKey;
 [Custom]
 typedef string Fingerprint;
 
+// App-owned computation cache; callers pass current authenticated registration on every use.
+dictionary ChangeCommitmentKeyset {
+  string keyset_id;
+  DescriptorPublicKey app_account_dpub;
+  ExtendedPubKey server_root_xpub;
+  DescriptorPublicKey hw_dpub;
+};
+
+dictionary ChangeCommitmentWindow {
+  u32 range_start;
+  u32 range_end;
+  u8 leaf_version;
+  u32 max_window;
+};
+
+dictionary ChangeCommitmentState {
+  string root;
+  ChangeCommitmentWindow window;
+};
+
+[Error]
+interface AppChangeCommitmentError {
+  InvalidState(string reason);
+  OutOfWindow(u32 index, u32 range_start, u32 range_end);
+  RootMismatch();
+  InvalidOutput(string reason);
+  Derivation(string reason);
+};
+
+interface ChangeCommitmentCache {
+  constructor();
+  void clear();
+  [Throws=AppChangeCommitmentError]
+  string root(ChangeCommitmentKeyset keyset, ChangeCommitmentWindow window);
+  [Throws=AppChangeCommitmentError]
+  sequence<u32> change_indices(Psbt psbt, ChangeCommitmentKeyset keyset);
+  [Throws=AppChangeCommitmentError]
+  Psbt psbt_with_proofs(Psbt psbt, ChangeCommitmentKeyset keyset, ChangeCommitmentState state);
+};
+
 dictionary FeeBumpRequest {
   string original_txid;
   bytes original_tx;

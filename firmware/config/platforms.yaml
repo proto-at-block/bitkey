@@ -16,6 +16,15 @@ w3-core:
   crossfile: cross-files/w3-core.crossfile
   default: False
   jlink_gdb_chip: EFR32MG24BXXXF1536
+  pyocd:
+    target: EFR32MG24B010F1536IM48
+    address: 0x0FE08004  # DEVINFO.PART
+    mask: 0x3F3FFFFF
+    value: 0x011803F2
+    pack:
+      filename: SiliconLabs.GeckoPlatform_EFR32MG24_DFP.4.1.1.pack
+      url: https://www.silabs.com/documents/public/cmsis-packs/SiliconLabs.GeckoPlatform_EFR32MG24_DFP.4.1.1.pack
+      sha256: 348b6fe22b6645193da283f2887a809f9f1d34b556a0d94a7a4a4a5561bd2b38
   bootloader_required: true
   bootloader_image: loader
   partitions: w3a-core
@@ -25,6 +34,15 @@ w3-uxc:
   crossfile: cross-files/w3-uxc.crossfile
   default: False
   jlink_gdb_chip: STM32U585ZI
+  pyocd:
+    target: STM32U585ZITx
+    address: 0xE0044000  # DBGMCU.IDCODE
+    mask: 0x00000FFF
+    value: 0x00000482
+    pack:
+      filename: Keil.STM32U5xx_DFP.3.2.0.pack
+      url: https://www.keil.com/pack/Keil.STM32U5xx_DFP.3.2.0.pack
+      sha256: e320687fe534f2fe6902e9bcdee981315abea26c4ca547142af9b9439e958be6
   bootloader_required: true
   bootloader_image: loader
   partitions: w3a-uxc

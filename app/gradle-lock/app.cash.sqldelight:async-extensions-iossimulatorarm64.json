@@ -2,16 +2,16 @@
     "module-identifier": "app.cash.sqldelight:async-extensions-iossimulatorarm64",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "async-extensions.klib": "ee8550706f82dce5f051d1c10c03588fdde99061e17e4ee7eb56e3be01ffc5a2"
+                        "async-extensions-iosSimulatorArm64Main-2.3.2.klib": "9b8b54299bf497e719ec3f620db6387675c77aab223e2b1bbad69aefec6def86"
                     }
                 },
                 {
                     "artifacts": {
-                        "sqldelight-async-extensions-iossimulatorarm64-2.0.2-metadata.jar": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3"
+                        "sqldelight-async-extensions-iossimulatorarm64-2.3.2-metadata.jar": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3"
                     }
                 }
             ],

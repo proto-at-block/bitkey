@@ -31,6 +31,10 @@ use crate::tests::requests::Response;
 use crate::tests::{gen_services_with_overrides, TestContext};
 use crate::{Bootstrap, GenServiceOverrides};
 
+use experimentation::claims::ExperimentationClaims;
+use mobile_pay::routes::{prepare_sweep, PrepareSweepInput, SweepPreparation};
+use types::privileged_action::router::generic::PrivilegedActionResponse;
+
 const HARDWARE_VERIFICATION_ENABLED_FLAG: &str = "f8e-hardware-verification-enabled";
 const HARDWARE_VERIFICATION_REQUIRED_FLAG: &str = "f8e-hardware-verification-required";
 
@@ -357,5 +361,56 @@ async fn sweep_gated_when_kill_switch_unresolvable() {
         pending_verify_hardware_serial_count(&bootstrap, &account_id).await,
         1,
         "an unresolvable kill switch must fail closed and gate the sweep",
+    );
+}
+
+/// The hardware-serial gate runs in prepare. When it applies, prepare returns
+/// Pending (which holds nothing that can sign) and starts exactly one
+/// `VerifyHardwareSerial` action. Calls prepare directly, not the endpoint.
+#[tokio::test]
+async fn prepare_returns_pending_when_gated() {
+    let overrides = GenServiceOverrides::new().feature_flags(flag_overrides(true, true));
+    let (mut context, bootstrap) = gen_services_with_overrides(overrides).await;
+    let client = TestClient::new(bootstrap.router.clone()).await;
+
+    let (account_id, _active_k0) = onboard_enrolled_account(&mut context, &client).await;
+    let source_k1 = create_inactive_keyset(&client, &account_id).await;
+
+    let services = &bootstrap.services;
+    let experimentation_claims = ExperimentationClaims {
+        account_id: Some(account_id.to_string()),
+        app_installation_id: Some("test-app-installation-id".to_string()),
+        app_version: None,
+        firmware_version: None,
+        os_type: None,
+        os_version: None,
+        device_region: None,
+        hardware_type: None,
+    };
+    let preparation = prepare_sweep(PrepareSweepInput {
+        account_id: &account_id,
+        keyset_id: &source_k1,
+        account_service: &services.account_service,
+        privileged_action_service: &services.privileged_action_service,
+        feature_flags_service: &services.feature_flags_service,
+        experimentation_claims: &experimentation_claims,
+        wsm_client: services.wsm_client.clone(),
+        transaction_broadcaster: services.broadcaster.clone(),
+        screener_service: services.screener_service.clone(),
+    })
+    .await
+    .expect("prepare_sweep failed");
+
+    match preparation {
+        SweepPreparation::Pending(PrivilegedActionResponse::Pending(_)) => {}
+        SweepPreparation::Pending(PrivilegedActionResponse::Completed(_)) => {
+            panic!("expected a pending privileged action, got Completed")
+        }
+        SweepPreparation::Ready(_) => panic!("expected Pending, got a ready sweep"),
+    }
+    assert_eq!(
+        pending_verify_hardware_serial_count(&bootstrap, &account_id).await,
+        1,
+        "exactly one VerifyHardwareSerial instance should be pending",
     );
 }

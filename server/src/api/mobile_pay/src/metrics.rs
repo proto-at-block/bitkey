@@ -41,6 +41,20 @@ pub(crate) static MOBILE_PAY_OUTPUTS_BELONG_TO_SELF: Lazy<Counter<u64>> =
 pub(crate) static SWEEP_OUTPUTS_DONT_BELONG_TO_ACTIVE_KEYSET: Lazy<Counter<u64>> =
     Lazy::new(|| FACTORY.u64_counter("outputs_dont_belong_to_active_keyset", None));
 
+// Counts one result per PSBT of a `sign-transactions` page, tagged with its status and, for a
+// rejected PSBT, its code. Counted before the page-level destination check, so it includes
+// results that a 409 page later drops.
+pub(crate) static SIGN_TRANSACTIONS_RESULT: Lazy<Counter<u64>> =
+    Lazy::new(|| FACTORY.u64_counter("sign_transactions_result", None));
+
+// Commitment rejections carry no amounts, indexes, account IDs, or per-output labels.
+pub(crate) static CHANGE_COMMITMENT_REQUIRED: Lazy<Counter<u64>> =
+    Lazy::new(|| FACTORY.u64_counter("change_commitment_required", None));
+pub(crate) static CHANGE_PROOF_INVALID: Lazy<Counter<u64>> =
+    Lazy::new(|| FACTORY.u64_counter("change_proof_invalid", None));
+pub(crate) static CHANGE_INDEX_LIMIT_EXCEEDED: Lazy<Counter<u64>> =
+    Lazy::new(|| FACTORY.u64_counter("change_index_limit_exceeded", None));
+
 // Histograms
 
 // Measures the spread of how long it takes to cosign a transaction.
@@ -55,6 +69,10 @@ pub(crate) static TIME_TO_BROADCAST: Lazy<Histogram<u64>> =
 pub(crate) static TIME_TO_CHECK_SPENDING_RULES: Lazy<Histogram<u64>> =
     Lazy::new(|| FACTORY.u64_histogram("f8e_time_to_check_spending_rules", Some("ms")));
 
+// Measures how many PSBTs each `sign-transactions` page holds, after the cap and empty checks.
+pub(crate) static SIGN_TRANSACTIONS_PAGE_SIZE: Lazy<Histogram<u64>> =
+    Lazy::new(|| FACTORY.u64_histogram("sign_transactions_page_size", None));
+
 // Counts the number of successful server co-sign requests
 pub(crate) static COSIGN_SUCCESS: Lazy<Counter<u64>> =
     Lazy::new(|| FACTORY.u64_counter("cosign_success", None));
@@ -67,6 +85,8 @@ pub const KEYSET_TYPE_KEY: &str = "keyset_type";
 pub const LEGACY_VALUE: &str = "legacy";
 pub const PRIVATE_VALUE: &str = "private";
 pub const APP_ID_KEY: &str = "app_id";
+pub const STATUS_KEY: &str = "status";
+pub const CODE_KEY: &str = "code";
 
 pub(crate) async fn record_histogram_async<T, F, Fut>(
     metric: Histogram<u64>,

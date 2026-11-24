@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-serialization-compiler-plugin-embeddable-2.2.20.jar": "8d8f93620184ac876cba8d3dfda17c25d403f90d2469ca87acd7efa31d84799f"
+                        "kotlin-serialization-compiler-plugin-embeddable-2.4.21.jar": "63b381018a7d45221795d18301150fb80a1d00f30aae7be0550ab86f9ddd0ce8"
                     }
                 }
             ],

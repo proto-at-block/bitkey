@@ -1,5 +1,8 @@
 package build.wallet.statemachine.send
 
+import build.wallet.statemachine.ScreenStateMachineMock
+import build.wallet.statemachine.changecommitment.ChangeCommitmentAuthorizationUiStateMachine
+import build.wallet.statemachine.changecommitment.ChangeCommitmentAuthorizationUiProps
 import app.cash.turbine.test
 import bitkey.account.AccountConfigServiceFake
 import bitkey.verification.TxVerificationServiceFake
@@ -117,6 +120,9 @@ class TransferConfirmationUiStateMachineImplSellTests : FunSpec({
     feeOptionListUiStateMachine = feeOptionListUiStateMachine,
     bitcoinWalletService = bitcoinWalletService,
     mobilePayService = mobilePayService,
+    changeCommitmentAuthorizationUiStateMachine =
+      object : ChangeCommitmentAuthorizationUiStateMachine,
+      ScreenStateMachineMock<ChangeCommitmentAuthorizationUiProps>("send-change-authorization") {},
     appFunctionalityService = appFunctionalityService,
     accountConfigService = accountConfigService,
     txVerificationService = txVerificationService,
@@ -166,7 +172,7 @@ class TransferConfirmationUiStateMachineImplSellTests : FunSpec({
         state.shouldBe(LoadingSuccessBodyModel.State.Loading)
       }
 
-      mobilePayService.getDailySpendingLimitStatusCalls.awaitItem().shouldBe(sellProps.sendAmount)
+      mobilePayService.getDailySpendingLimitStatusCalls.awaitItem().shouldBe(appSignedPsbt.amountBtc + appSignedPsbt.fee.amount)
 
       awaitBody<LoadingSuccessBodyModel>()
 

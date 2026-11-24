@@ -70,12 +70,10 @@ fun StatusCard(
         modifier = Modifier.weight(1F),
         verticalArrangement = Arrangement.SpaceAround
       ) {
-        model.title?.let {
-          Label(
-            text = it,
-            type = LabelType.Body3Medium
-          )
-        }
+        Label(
+          text = model.title,
+          type = LabelType.Body3Medium
+        )
 
         model.subtitle?.let {
           Label(

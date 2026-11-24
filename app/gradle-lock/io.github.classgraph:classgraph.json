@@ -2,11 +2,11 @@
     "module-identifier": "io.github.classgraph:classgraph",
     "components": [
         {
-            "version": "4.8.175",
+            "version": "4.8.186",
             "variants": [
                 {
                     "artifacts": {
-                        "classgraph-4.8.175.jar": "47509308539a3e0da50053dafd6474542df210cea724fb1a783563018372089a"
+                        "classgraph-4.8.186.jar": "fde2862e4efd279dfe17f8e2b26329fec336999b0b507b0de5c637bca451a923"
                     }
                 }
             ],

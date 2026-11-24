@@ -2,11 +2,11 @@
     "module-identifier": "org.junit.platform:junit-platform-engine",
     "components": [
         {
-            "version": "1.8.2",
+            "version": "1.13.4",
             "variants": [
                 {
                     "artifacts": {
-                        "junit-platform-engine-1.8.2.jar": "0b7d000f8c3e8e5f7d6b819649936e7b9938314e87c8f983805218ea57567e59"
+                        "junit-platform-engine-1.13.4.jar": "390c5f77b84283a64b644f88251b397e0b0debb80bdcc50f899881aecff43a5a"
                     }
                 }
             ],

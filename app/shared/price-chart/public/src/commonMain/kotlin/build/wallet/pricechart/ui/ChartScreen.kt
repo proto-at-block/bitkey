@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,8 +26,13 @@ import build.wallet.ui.components.icon.Icon
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
 import build.wallet.ui.components.label.textStyle
+import build.wallet.ui.components.layout.AdaptiveLayout
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.layoutWidthClassFor
 import build.wallet.ui.components.tab.CircularTabRow
 import build.wallet.ui.components.toolbar.Toolbar
+import build.wallet.ui.compose.getScreenSize
 import build.wallet.ui.model.icon.IconSize
 import build.wallet.ui.theme.WalletTheme
 import build.wallet.ui.tokens.LabelType
@@ -37,9 +44,20 @@ internal fun ChartScreen(
   modifier: Modifier = Modifier,
   model: BitcoinPriceDetailsBodyModel,
 ) {
-  val showHistorySelector = model.type == ChartType.BTC_PRICE || model.isLoading || model.data.isNotEmpty()
+  // Checks the screen width directly, so the chart's timestamp shows from the first frame.
+  Box(modifier = modifier.fillMaxSize()) {
+    when (layoutWidthClassFor(getScreenSize().width)) {
+      LayoutWidthClass.Compact -> ChartScreenCompact(model = model)
+      LayoutWidthClass.Expanded -> ChartScreenTwoPane(model = model)
+    }
+  }
+}
+
+@Composable
+private fun ChartScreenCompact(model: BitcoinPriceDetailsBodyModel) {
+  val showHistorySelector = model.showHistorySelector
   Column(
-    modifier = modifier
+    modifier = Modifier
       .fillMaxSize()
       .padding(horizontal = 16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -80,6 +98,84 @@ internal fun ChartScreen(
     }
   }
 }
+
+/**
+ * Expanded-window chart layout: the selected point's summary sits at the top of the left pane.
+ * The right pane holds the chart type tabs at the top, the chart filling the space below them and
+ * the range selector at the bottom. The toolbar spans both.
+ */
+@Composable
+private fun ChartScreenTwoPane(model: BitcoinPriceDetailsBodyModel) {
+  Column(modifier = Modifier.fillMaxSize()) {
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = AdaptiveLayout.TwoPaneMaxWidth)
+        .padding(horizontal = AdaptiveLayout.OuterPadding)
+    ) {
+      Toolbar(
+        modifier = Modifier.fillMaxWidth(),
+        model = model.toolbarModel
+      )
+    }
+
+    TwoPaneRow(
+      modifier = Modifier.weight(1f),
+      start = {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+        ) {
+          when (model.type) {
+            ChartType.BALANCE -> BalanceHistorySummary(model = model, heroLockup = true)
+            ChartType.BTC_PRICE -> BitcoinPriceSummary(model = model, heroLockup = true)
+          }
+        }
+      },
+      end = {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            // The chart fills the space between the tabs and the range selector, so the selector
+            // rests the standard bottom margin above the edge without scrolling.
+            .padding(bottom = AdaptiveLayout.FooterBottomPadding),
+          horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+          CircularTabRow(
+            items = ChartType.entries.map { stringResource(it.label) }.toImmutableList(),
+            selectedItemIndex = model.type.ordinal,
+            onClick = { model.onChartTypeSelected(ChartType.entries[it]) }
+          )
+
+          Box(
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxWidth()
+              .padding(top = 16.dp)
+          ) {
+            when (model.type) {
+              ChartType.BALANCE -> BalanceHistoryChart(model = model, scrollEmptyState = true)
+              ChartType.BTC_PRICE -> BitcoinPriceChart(model = model)
+            }
+          }
+
+          if (model.showHistorySelector) {
+            Spacer(modifier = Modifier.height(24.dp))
+            ChartHistorySelector(
+              selectedHistory = model.range,
+              onChartHistorySelected = model.onChartRangeSelected
+            )
+          }
+        }
+      }
+    )
+  }
+}
+
+private val BitcoinPriceDetailsBodyModel.showHistorySelector: Boolean
+  get() = type == ChartType.BTC_PRICE || isLoading || data.isNotEmpty()
 
 @Composable
 internal fun LoadingErrorMessage() {

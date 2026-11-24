@@ -3,6 +3,7 @@ package build.wallet.integration.statemachine.inheritance
 import bitkey.account.HardwareType
 import build.wallet.analytics.events.screen.context.AuthKeyRotationEventTrackerScreenIdContext
 import build.wallet.analytics.events.screen.id.InactiveAppEventTrackerScreenId
+import build.wallet.feature.flags.setBdk2Enabled
 import build.wallet.integration.statemachine.inheritance.robots.*
 import build.wallet.integration.statemachine.recovery.cloud.screenDecideIfShouldRotate
 import build.wallet.money.BitcoinMoney
@@ -58,6 +59,44 @@ class InheritanceClaimE2eTests : FunSpec({
 
   testAcrossWalletModes("Complete Inheritance Claim") { apps ->
     completeInheritanceClaim(apps)
+  }
+
+  testAcrossWalletModes("Complete Inheritance Claim with BDK2", bdk2Enabled = true) { apps ->
+    completeInheritanceClaim(apps)
+  }
+
+  test("Retried Inheritance Claim includes funds received after an earlier attempt [BDK2]") {
+    val benefactorApp = launchNewApp(executeWorkers = false)
+    val beneficiaryApp = launchNewApp(cloudBackupStore = benefactorApp.cloudBackupStore)
+    benefactorApp.bdk2FeatureFlag.setBdk2Enabled(true)
+    beneficiaryApp.bdk2FeatureFlag.setBdk2Enabled(true)
+    val apps = setupInheritanceBetween(
+      benefactorApp = benefactorApp,
+      beneficiaryApp = beneficiaryApp
+    )
+    apps.benefactor.app.addSomeFunds(
+      amount = BitcoinMoney.sats(10_000L),
+      waitForConfirmation = true
+    )
+    apps.advanceThroughClaimStart()
+    apps.skipDelayPeriod()
+
+    // The first attempt syncs the claim's wallet, then the beneficiary backs out.
+    transferInheritance(apps, completeTransfer = false)
+
+    // Funds land on an address the benefactor's wallet reveals, which the claim's wallet has
+    // never seen.
+    apps.benefactor.app.addSomeFunds(
+      amount = BitcoinMoney.sats(10_000L),
+      waitForConfirmation = true
+    )
+
+    transferInheritance(apps, completeTransfer = true)
+
+    apps.beneficiary.app.waitForFunds { it.total.isPositive }
+    apps.benefactor.app.waitForFunds { it.total.value.isZero() }
+
+    apps.beneficiary.app.returnFundsToTreasury()
   }
 
   test("Complete Inheritance Claim [private -> legacy]") {
@@ -486,12 +525,17 @@ class InheritanceClaimE2eTests : FunSpec({
 
 private fun FunSpec.testAcrossWalletModes(
   name: String,
+  bdk2Enabled: Boolean = false,
   block: suspend TestScope.(InheritanceTestApps) -> Unit,
 ) {
   testWithTwoApps(
     name = name,
-    app1Factory = { mode -> launchBenefactorForMode(mode) },
-    app2Factory = { app1, mode -> launchBeneficiaryForMode(app1, mode) }
+    app1Factory = { mode ->
+      launchBenefactorForMode(mode).also { it.bdk2FeatureFlag.setBdk2Enabled(bdk2Enabled) }
+    },
+    app2Factory = { app1, mode ->
+      launchBeneficiaryForMode(app1, mode).also { it.bdk2FeatureFlag.setBdk2Enabled(bdk2Enabled) }
+    }
   ) { benefactorApp, beneficiaryApp ->
     val apps = setupInheritanceBetween(
       benefactorApp = benefactorApp,
@@ -526,6 +570,22 @@ private suspend fun TestScope.completeInheritanceClaim(apps: InheritanceTestApps
   apps.advanceThroughClaimStart()
   apps.skipDelayPeriod()
 
+  transferInheritance(apps, completeTransfer = true)
+
+  apps.beneficiary.app.waitForFunds { it.total.isPositive }
+  apps.benefactor.app.waitForFunds { it.total.value.isZero() }
+
+  apps.beneficiary.app.returnFundsToTreasury()
+}
+
+/**
+ * Opens the approved claim's transfer confirmation. Completes the transfer if [completeTransfer],
+ * otherwise backs out of the confirmation screen.
+ */
+private suspend fun TestScope.transferInheritance(
+  apps: InheritanceTestApps,
+  completeTransfer: Boolean,
+) {
   apps.beneficiary.app.inheritanceManagementUiStateMachine.test(
     turbineTimeout = 60.seconds,
     props = InheritanceManagementUiProps(
@@ -556,6 +616,13 @@ private suspend fun TestScope.completeInheritanceClaim(apps: InheritanceTestApps
       claimControls.shouldBeInstanceOf<ManageInheritanceContactBodyModel.ClaimControls.Complete>()
         .onClick()
     }
+    if (!completeTransfer) {
+      awaitUntilBody<InheritanceTransferConfirmationScreenModel> {
+        onBack()
+      }
+      cancelAndIgnoreRemainingEvents()
+      return@test
+    }
     awaitUntilBody<InheritanceTransferConfirmationScreenModel> {
       onTransfer()
     }
@@ -572,9 +639,4 @@ private suspend fun TestScope.completeInheritanceClaim(apps: InheritanceTestApps
     )
     cancelAndIgnoreRemainingEvents()
   }
-
-  apps.beneficiary.app.waitForFunds { it.total.isPositive }
-  apps.benefactor.app.waitForFunds { it.total.value.isZero() }
-
-  apps.beneficiary.app.returnFundsToTreasury()
 }

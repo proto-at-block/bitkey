@@ -34,7 +34,12 @@ class DatadogLogWriter(
       val current = UserProperties(
         appInstallationId = context.appInstallationId,
         hardwareSerialNumber = context.hardwareSerialNumber,
-        firmwareVersion = context.firmwareVersion
+        firmwareVersion = context.firmwareVersion,
+        hardwareBatteryLevel = context.hardwareBatteryLevel,
+        hardwareBatteryVoltageMv = context.hardwareBatteryVoltageMv,
+        hardwareBatteryCurrentMa = context.hardwareBatteryCurrentMa,
+        hardwareBatteryCycleCount = context.hardwareBatteryCycleCount,
+        hardwareInfoTimeRetrieved = context.hardwareInfoTimeRetrieved
       )
       if (current != lastUserProperties) {
         lastUserProperties = current
@@ -42,7 +47,12 @@ class DatadogLogWriter(
           mapOf(
             "app_installation_id" to current.appInstallationId,
             "hardware_serial_number" to current.hardwareSerialNumber,
-            "firmware_version" to current.firmwareVersion
+            "firmware_version" to current.firmwareVersion,
+            "hardware_battery_level" to current.hardwareBatteryLevel,
+            "hardware_battery_voltage_mv" to current.hardwareBatteryVoltageMv,
+            "hardware_battery_current_ma" to current.hardwareBatteryCurrentMa,
+            "hardware_battery_cycle_count" to current.hardwareBatteryCycleCount,
+            "hardware_info_time_retrieved" to current.hardwareInfoTimeRetrieved
           )
         )
       }
@@ -158,4 +168,9 @@ private data class UserProperties(
   val appInstallationId: String?,
   val hardwareSerialNumber: String?,
   val firmwareVersion: String?,
+  val hardwareBatteryLevel: Double?,
+  val hardwareBatteryVoltageMv: Long?,
+  val hardwareBatteryCurrentMa: Long?,
+  val hardwareBatteryCycleCount: Double?,
+  val hardwareInfoTimeRetrieved: Long?,
 )

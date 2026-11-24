@@ -1,0 +1,18 @@
+{
+    "module-identifier": "io.kotest:kotest-framework-engine-android",
+    "components": [
+        {
+            "version": "6.2.6",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotest-framework-engine.aar": "42b703b720f3781cf775cb41dcf0bd13694617dafbce856b327b4dcb98490e42"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

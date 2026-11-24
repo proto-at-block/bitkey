@@ -19,6 +19,9 @@ use bdk_wallet::{KeychainKind, PersistedWallet, Wallet as BdkWallet};
 use std::ops::DerefMut;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+/// The highest derivation index BIP32 allows for a non-hardened child.
+const BIP32_MAX_INDEX: u32 = (1 << 31) - 1;
+
 /// A Bitcoin wallet.
 ///
 /// The Wallet acts as a way of coherently interfacing with output descriptors and related transactions. Its main components are:
@@ -550,6 +553,38 @@ impl Wallet {
     /// start a blockchain sync with a spk based blockchain client.
     pub fn start_sync_with_revealed_spks(&self) -> Arc<SyncRequestBuilder> {
         let builder = self.get_wallet().start_sync_with_revealed_spks();
+        Arc::new(SyncRequestBuilder(Mutex::new(Some(builder))))
+    }
+
+    /// Create a partial [`SyncRequest`] for all revealed spks plus the next `lookahead`
+    /// unrevealed spks of every keychain.
+    ///
+    /// This lets an incremental sync find payments to addresses this wallet never revealed, for
+    /// example ones handed out by another wallet instance built from the same descriptors. When
+    /// the update pays one of these scripts, the wallet's indexer reveals that keychain up to the
+    /// paid index on its own, so later syncs and `reveal_next_address` move past it.
+    ///
+    /// `lookahead` is capped at the wallet's indexer lookahead (see the `lookahead` constructor
+    /// argument). The indexer ignores outputs to scripts it has not derived, so scanning further
+    /// would fetch transactions that `apply_update` then drops.
+    pub fn start_sync_with_revealed_spks_and_lookahead(
+        &self,
+        lookahead: u32,
+    ) -> Arc<SyncRequestBuilder> {
+        let wallet = self.get_wallet();
+        let lookahead = lookahead.min(wallet.spk_index().lookahead());
+        let mut builder = wallet.start_sync_with_revealed_spks();
+        for (keychain, _) in wallet.keychains() {
+            let next_index = wallet.next_derivation_index(keychain);
+            let end_index = next_index
+                .saturating_add(lookahead)
+                .min(BIP32_MAX_INDEX + 1);
+            let spks = (next_index..end_index).map(|index| {
+                let spk = wallet.peek_address(keychain, index).address.script_pubkey();
+                ((keychain, index), spk)
+            });
+            builder = builder.spks_with_indexes(spks);
+        }
         Arc::new(SyncRequestBuilder(Mutex::new(Some(builder))))
     }
 

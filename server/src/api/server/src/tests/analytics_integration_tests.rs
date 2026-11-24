@@ -47,6 +47,7 @@ async fn event_tracking_request_succeeds_with_valid_request_non_empty_events() {
             counter_id: String::from("counter_id"),
             counter_count: 0,
             fingerprint_scan_stats: None,
+            hardware_battery_info: None,
         }],
         server_events: vec![ServerEvent {
             event_time: String::from("test-time"),

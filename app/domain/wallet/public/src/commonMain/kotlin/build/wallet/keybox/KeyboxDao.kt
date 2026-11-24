@@ -4,6 +4,7 @@ import build.wallet.bitkey.app.AppAuthPublicKeys
 import build.wallet.bitkey.hardware.AppGlobalAuthKeyHwSignature
 import build.wallet.bitkey.hardware.HwAuthPublicKey
 import build.wallet.bitkey.keybox.Keybox
+import build.wallet.bitkey.spending.SpendingKeyset
 import com.github.michaelbull.result.Result
 import kotlinx.coroutines.flow.Flow
 
@@ -66,4 +67,13 @@ interface KeyboxDao {
    * Clear local [Keybox] state (active and inactive keyboxes and keysets).
    */
   suspend fun clear(): Result<Unit, Error>
+
+  /**
+   * Atomically updates server commitment metadata without changing keys or account activation.
+   * Returns false if the account/keyset changed while enrollment was in progress.
+   */
+  suspend fun updateChangeCommitmentMetadata(
+    keyboxId: String,
+    keyset: SpendingKeyset,
+  ): Result<Boolean, Error>
 }

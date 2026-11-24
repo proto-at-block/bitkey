@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-klib-commonizer-embeddable",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-klib-commonizer-embeddable-2.2.20.jar": "5de13b49bf1d44109915ea75b638966693695df40cd5b21e6e12aeeb67dc2924"
+                        "kotlin-klib-commonizer-embeddable-2.3.21.jar": "5412440027bf5a57df41b1208ad59ec5f7c7b612473a30e2899882c98fe071dd"
                     }
                 }
             ],

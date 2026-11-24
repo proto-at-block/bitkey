@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.SubcomposeLayout
+import build.wallet.ui.components.header.CustomHeaderContent
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
@@ -47,6 +53,7 @@ import build.wallet.statemachine.core.form.FooterRevealAware
 import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.form.FormHeaderModel
 import build.wallet.statemachine.core.form.FormMainContentModel
+import build.wallet.statemachine.core.form.FormScreenLayoutModel
 import build.wallet.statemachine.core.form.FormMainContentModel.*
 import build.wallet.statemachine.core.form.FormMainContentModel.Explainer.Statement
 import build.wallet.statemachine.core.form.FormPreFooterContentModel
@@ -54,6 +61,7 @@ import build.wallet.statemachine.core.form.FormWaitingRevealEasing
 import build.wallet.statemachine.core.form.KeepsScreenOn
 import build.wallet.statemachine.core.form.RenderContext.Screen
 import build.wallet.ui.app.moneyhome.card.Card
+import build.wallet.ui.app.qrcode.LocalQrScannerAnchor
 import build.wallet.ui.components.button.Button
 import build.wallet.ui.components.button.OrderedButtonPair
 import build.wallet.ui.components.callout.Callout
@@ -70,6 +78,8 @@ import build.wallet.ui.components.icon.IconImage
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
 import build.wallet.ui.components.label.buildAnnotatedString
+import build.wallet.ui.model.toolbar.inlineTitle
+import build.wallet.ui.model.toolbar.largeTitle
 import build.wallet.ui.components.layout.Divider
 import build.wallet.ui.components.list.ListGroup
 import build.wallet.ui.components.list.SettingsListComponent
@@ -82,6 +92,7 @@ import build.wallet.ui.components.video.VideoPlayer
 import build.wallet.ui.components.video.VideoPlayerHandler
 import build.wallet.ui.compose.getVideoResource
 import build.wallet.ui.compose.thenIf
+import build.wallet.ui.compose.thenIfNotNull
 import build.wallet.ui.data.DataGroup
 import build.wallet.ui.model.button.ButtonModel
 import build.wallet.ui.model.button.ButtonModel.Size.Footer
@@ -95,20 +106,69 @@ import build.wallet.ui.theme.WalletTheme
 import build.wallet.ui.tokens.LabelType
 import build.wallet.ui.tokens.painter
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration.Companion.milliseconds
 import bitkey.ui.features_public.generated.resources.Res as FeaturesRes
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun FormScreen(
   model: FormBodyModel,
   modifier: Modifier = Modifier,
 ) {
   val headerModel = model.header
+  val splitHeader = model.twoPaneSplitHeader()
+  val iconHeader = model.twoPaneIconHeader()
+  val leadCard = model.twoPaneLeadCard()
+  val blockHeader = model.twoPaneBlockHeader()
+  val showcase = model.twoPaneShowcase()
+  val showcaseHeader = showcase?.let { model.preFooterContentList.single() as HeaderBlock }?.header
+  val hasLargeTitle = model.formScreenLayout is FormScreenLayoutModel.LargeTitle &&
+    model.toolbar?.largeTitle != null
+  // Text-only forms, like explainers, put their text at the top of the left pane, across from the
+  // buttons.
+  val textOnlyHeader = blockHeader?.copy(alignment = FormHeaderModel.Alignment.LEADING)
+    ?: headerModel?.takeIf {
+      it.iconModel == null && it.customContent == null && !hasLargeTitle &&
+        model.mainContentList.all { content -> content is Spacer }
+    }
+  // A form titled only in its toolbar shows that title at the top of the left pane instead.
+  val promotedTitle = model.toolbar?.inlineTitle
+    ?.takeIf {
+      it.subtitle == null && headerModel == null && splitHeader == null && blockHeader == null &&
+        showcase == null && model.mainContentList.any { content -> content !is Spacer }
+    }
+    ?.title
 
   if (model is KeepsScreenOn) {
     KeepScreenOn()
+  }
+
+  val hasFooter = model.primaryButton != null || model.secondaryButton != null ||
+    model.preFooterContentList.isNotEmpty()
+
+  @Composable
+  fun ColumnScope.Footer(preFooterContentList: ImmutableList<FormPreFooterContentModel>) {
+    PreFooterContent(
+      preFooterContentList = preFooterContentList
+    )
+    AnimatedFooterContent(
+      // Models opt into the reveal animation by implementing [FooterRevealAware];
+      // everything else renders its footer directly.
+      visible = (model as? FooterRevealAware)?.footerRevealed ?: true,
+      reserveSpace = preFooterContentList.isEmpty(),
+      // Key the reveal decision to the current screen so behavior resets when the
+      // hosting state machine swaps in a different FormBodyModel.
+      modelKey = model.key
+    ) {
+      FooterContent(
+        primaryButton = model.primaryButton,
+        secondaryButton = model.secondaryButton,
+        tertiaryButton = model.tertiaryButton
+      )
+    }
   }
 
   FormScreen(
@@ -137,34 +197,188 @@ fun FormScreen(
     mainContent = {
       FormBodyMainContent(model = model)
     },
-    footerContent = when {
-      model.primaryButton != null || model.secondaryButton != null ||
-        model.preFooterContentList.isNotEmpty() -> {
+    hasMainContent = model.mainContentList.any { it !is Spacer } || iconHeader != null ||
+      textOnlyHeader != null,
+    twoPaneHeaderContent = when {
+      splitHeader != null -> {
+        { TwoPaneSplitHeaderVisual(splitHeader) }
+      }
+      showcase != null -> {
+        { Showcase(model = showcase) }
+      }
+      leadCard != null -> {
+        { BitkeyDevice(model = leadCard) }
+      }
+      textOnlyHeader != null -> {
+        { TwoPaneSplitHeaderText(textOnlyHeader) }
+      }
+      // Includes icon headers, which keep their phone lockup of icon above headline.
+      headerModel != null -> {
         {
-          PreFooterContent(
-            preFooterContentList = model.preFooterContentList
+          Header(
+            model = headerModel,
+            headlineLabelType = headerModel.headlineLabelType,
+            // A bare headline starts flush with the top of the pane so it lines up with the
+            // content in the other pane.
+            headlineTopSpacing = if (
+              !hasLargeTitle && headerModel.iconModel == null && headerModel.customContent == null
+            ) {
+              0.dp
+            } else {
+              16.dp
+            }
           )
-          AnimatedFooterContent(
-            // Models opt into the reveal animation by implementing [FooterRevealAware];
-            // everything else renders its footer directly.
-            visible = (model as? FooterRevealAware)?.footerRevealed ?: true,
-            reserveSpace = model.preFooterContentList.isEmpty(),
-            // Key the reveal decision to the current screen so behavior resets when the
-            // hosting state machine swaps in a different FormBodyModel.
-            modelKey = model.key
-          ) {
-            FooterContent(
-              primaryButton = model.primaryButton,
-              secondaryButton = model.secondaryButton,
-              tertiaryButton = model.tertiaryButton
-            )
-          }
         }
       }
       else -> null
+    },
+    twoPaneMainContent = when {
+      splitHeader != null -> {
+        { TwoPaneSplitHeaderText(splitHeader) }
+      }
+      showcaseHeader != null -> {
+        { TwoPaneSplitHeaderText(showcaseHeader) }
+      }
+      // The header is all there is, and it's on the left.
+      iconHeader != null || textOnlyHeader != null -> null
+      else -> {
+        {
+          FormBodyMainContent(
+            model = model,
+            // The pane's content starts at its top, across from the header, so leading space and
+            // dividers that set it apart from a header above it on phones are left out.
+            contentList = (leadCard?.let { model.mainContentList - it } ?: model.mainContentList)
+              .dropWhile { it is Spacer || it is Divider }
+          )
+        }
+      }
+    },
+    // A split header's visual centers on the left like a hero, and its text centers above the
+    // buttons; a showcase does the same.
+    twoPaneCenterHeader = splitHeader != null || showcase != null,
+    twoPaneCenterMainContent = splitHeader != null || showcase != null,
+    twoPaneTitle = promotedTitle,
+    twoPaneToolbarContent = {
+      model.toolbar?.let {
+        Toolbar(
+          model = if (promotedTitle != null) it.copy(title = null) else it,
+          designSystemChromeBackgroundColor = WalletTheme.colors.background
+        )
+      }
+    },
+    footerContent = if (hasFooter) {
+      { Footer(model.preFooterContentList) }
+    } else {
+      null
+    },
+    // A showcase's header moves into the right pane's content, above the buttons.
+    twoPaneFooterContent = if (hasFooter) {
+      { Footer(if (showcase != null) persistentListOf() else model.preFooterContentList) }
+    } else {
+      null
     }
   )
 }
+
+/**
+ * Forms whose only content is a single header block led by a visual, like "Review on your
+ * Bitkey", would leave one pane empty on expanded windows. Their header is split instead: the
+ * visual on the left, and the text on the right, both centered vertically and at their phone
+ * sizes, with the buttons at the bottom of the right pane.
+ */
+private fun FormBodyModel.twoPaneSplitHeader(): FormHeaderModel? {
+  if (header != null) return null
+  val headerBlock = mainContentList.filterNot { it is Spacer }.singleOrNull() as? HeaderBlock
+  return headerBlock?.header?.takeIf {
+    it.headline != null && (it.customContent != null || it.iconModel != null)
+  }
+}
+
+/**
+ * Forms with only an icon header, like errors and success screens. On expanded windows the header
+ * keeps its phone lockup, icon above headline, at the top of the left pane, across from the
+ * buttons.
+ */
+private fun FormBodyModel.twoPaneIconHeader(): FormHeaderModel? {
+  if (mainContentList.any { it !is Spacer }) return null
+  if (formScreenLayout is FormScreenLayoutModel.LargeTitle && toolbar?.largeTitle != null) return null
+  return header?.takeIf { it.iconModel != null && it.customContent == null && it.headline != null }
+}
+
+/**
+ * A large-title form led by the device card, like Bitkey device settings, shows the card under
+ * the title in the left pane on expanded windows, and the rest of its content on the right.
+ */
+private fun FormBodyModel.twoPaneLeadCard(): DeviceStatusCard? {
+  if (header != null) return null
+  if (formScreenLayout !is FormScreenLayoutModel.LargeTitle || toolbar?.largeTitle == null) return null
+  val content = mainContentList.filterNot { it is Spacer }
+  return (content.firstOrNull() as? DeviceStatusCard)?.takeIf { content.size > 1 }
+}
+
+/**
+ * Forms whose only content is a header block without a visual, like "Update 1 of 2 complete",
+ * show the header at the top of the right pane on expanded windows, above the buttons.
+ */
+private fun FormBodyModel.twoPaneBlockHeader(): FormHeaderModel? {
+  if (header != null) return null
+  val headerBlock = mainContentList.filterNot { it is Spacer }.singleOrNull() as? HeaderBlock
+  return headerBlock?.header?.takeIf {
+    it.headline != null && it.customContent == null && it.iconModel == null
+  }
+}
+
+/**
+ * Hero upsells, like the W3 upgrade, are a showcase visual with their header above the buttons.
+ * On expanded windows the visual centers in the left pane, and the header centers above the
+ * buttons in the right, like a split header.
+ */
+private fun FormBodyModel.twoPaneShowcase(): Showcase? {
+  if (header != null) return null
+  if (preFooterContentList.singleOrNull() !is HeaderBlock) return null
+  return mainContentList.filterNot { it is Spacer }.singleOrNull() as? Showcase
+}
+
+@Composable
+private fun TwoPaneSplitHeaderVisual(header: FormHeaderModel) {
+  Box(
+    modifier = Modifier.fillMaxWidth(),
+    contentAlignment = Alignment.Center
+  ) {
+    // Larger, since the visual has a pane to itself. Scaled in layout too, so its bounds match
+    // what's drawn and its bottom can line up with the text in the other pane.
+    Box(
+      modifier = Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val width = (placeable.width * TWO_PANE_SPLIT_HEADER_VISUAL_SCALE).roundToInt()
+        val height = (placeable.height * TWO_PANE_SPLIT_HEADER_VISUAL_SCALE).roundToInt()
+        layout(width, height) {
+          placeable.placeWithLayer(
+            x = (width - placeable.width) / 2,
+            y = (height - placeable.height) / 2
+          ) {
+            scaleX = TWO_PANE_SPLIT_HEADER_VISUAL_SCALE
+            scaleY = TWO_PANE_SPLIT_HEADER_VISUAL_SCALE
+          }
+        }
+      }
+    ) {
+      header.customContent?.let { CustomHeaderContent(model = it) }
+        ?: header.iconModel?.let { IconImage(model = it) }
+    }
+  }
+}
+
+@Composable
+private fun TwoPaneSplitHeaderText(header: FormHeaderModel) {
+  Header(
+    model = header.copy(iconModel = null, customContent = null, bottomContent = null),
+    headlineLabelType = header.headlineLabelType,
+    headlineTopSpacing = 0.dp
+  )
+}
+
+private const val TWO_PANE_SPLIT_HEADER_VISUAL_SCALE = 1.4f
 
 internal fun resolveHeaderToMainContentSpacing(
   model: FormBodyModel,
@@ -176,9 +390,13 @@ internal fun resolveHeaderToMainContentSpacing(
     else -> 16
   }
 
+@Suppress("UnstableCollections")
 @Composable
-internal fun ColumnScope.FormBodyMainContent(model: FormBodyModel) {
-  model.mainContentList.forEachIndexed { index, mainContent ->
+internal fun ColumnScope.FormBodyMainContent(
+  model: FormBodyModel,
+  contentList: List<FormMainContentModel> = model.mainContentList,
+) {
+  contentList.forEachIndexed { index, mainContent ->
     when (mainContent) {
       is Spacer ->
         Spacer(
@@ -217,7 +435,7 @@ internal fun ColumnScope.FormBodyMainContent(model: FormBodyModel) {
       is SettingsList -> SettingsListComponent(model = mainContent)
       is CollapsibleAddress -> CollapsibleAddressSection(model = mainContent)
     }
-    if (index < model.mainContentList.lastIndex) {
+    if (index < contentList.lastIndex) {
       Spacer(modifier = Modifier.height(16.dp))
     }
   }
@@ -327,6 +545,7 @@ private fun PreFooterContent(preFooterContentList: ImmutableList<FormPreFooterCo
       is FormMainContentModel.CollapsibleAddress -> CollapsibleAddressSection(
         model = content
       )
+      is FormMainContentModel.CustomContent -> content.item.render(Modifier)
       is FormMainContentModel.HeaderBlock -> {
         Header(
           model = content.header,
@@ -542,6 +761,7 @@ private fun rememberShowcaseVideoVisibility(
 }
 
 @Composable
+@ReadOnlyComposable
 private fun showcaseVideoResourcePath(video: Showcase.Content.VideoContent.Video): String =
   when (video) {
     Showcase.Content.VideoContent.Video.BITKEY_ROTATE -> {
@@ -708,8 +928,13 @@ private fun TextArea(model: TextArea) {
 
 @Composable
 private fun AddressTextField(model: AddressInput) {
+  val onAnchorPositioned = LocalQrScannerAnchor.current
   TextField(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier
+      .fillMaxWidth()
+      .thenIfNotNull(onAnchorPositioned) { report ->
+        Modifier.onGloballyPositioned { report(it.boundsInRoot()) }
+      },
     model = model.fieldModel,
     labelType = LabelType.Body2Mono,
     textFieldOverflowCharacteristic = Multiline,
@@ -767,5 +992,6 @@ fun ButtonModel.toFooterButton() =
     treatment = treatment,
     leadingIcon = leadingIcon,
     size = Footer,
-    onClick = onClick
+    onClick = onClick,
+    animateContentChanges = animateContentChanges
   )

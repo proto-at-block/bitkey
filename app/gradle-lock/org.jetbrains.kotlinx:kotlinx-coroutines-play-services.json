@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlinx:kotlinx-coroutines-play-services",
     "components": [
         {
-            "version": "1.9.0",
+            "version": "1.10.2",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlinx-coroutines-play-services-1.9.0.jar": "4cb6b6321df1664b99fee756de63f6af65ccb4f68936f26cf76c211dea1b23ae"
+                        "kotlinx-coroutines-play-services-1.10.2.jar": "a84469d683cffc4427270b7144c62047d2a71ece703e063a4880c8dcc42caf72"
                     }
                 }
             ],

@@ -7,6 +7,7 @@ from typing import Optional
 
 from bitkey import fw_version, util
 from bitkey.gdb import JLinkGdbServer
+from bitkey.cmsis_dap import PyOcdGdbServer
 from bitkey.meson import (MesonBuild, Target)
 
 from .lib.paths import (CONFIG_DIR, COMMANDER_BIN)
@@ -105,9 +106,17 @@ def erase(c, platform: str | None = None, jlink: str | None = None, force: bool 
     "no-backup": "Skip backup",
     "no-bootloader": "Skip auto-flashing bootloader",
     "jlink": "J-Link serial number to use",
+    "serial": "CMSIS-DAP probe selector (cmsis-dap:<full serial>)",
 })
-def flash(c, target=None, image=None, platform=None, erase=False, force=False, no_backup=False, no_bootloader=False, jlink=None):
+def flash(c, target=None, image=None, platform=None, erase=False, force=False, no_backup=False, no_bootloader=False, jlink=None, serial=None):
     """Flashes the firmware"""
+    if serial is not None:
+        if jlink is not None or not serial.startswith('cmsis-dap:'):
+            raise click.ClickException(
+                'Use --serial=cmsis-dap:<serial> or --jlink, not both')
+        if not no_backup or erase:
+            raise click.ClickException(
+                'CMSIS-DAP requires --no-backup and does not support --erase')
     if not no_backup:
         do_backup(c, None, jlink_serial=jlink)
 
@@ -119,12 +128,21 @@ def flash(c, target=None, image=None, platform=None, erase=False, force=False, n
     elf = mb.target_path(mb.target.elf)
     chip = mb.platform["jlink_gdb_chip"]
 
+    def flash_server():
+        if serial is not None:
+            config = mb.platform.get('pyocd')
+            if config is None:
+                raise click.ClickException(
+                    f'CMSIS-DAP is not configured for {platform}')
+            return PyOcdGdbServer(config, serial.removeprefix('cmsis-dap:'), CONFIG_DIR)
+        return JLinkGdbServer(chip, GDB_FLASH_CONFIG, jlink_serial=jlink)
+
     # Print message if specific J-Link selected
     if jlink:
         click.echo(click.style(f"Using J-Link with S/N: {jlink}", fg='green'))
 
     if image:
-        with JLinkGdbServer(chip, GDB_FLASH_CONFIG, jlink_serial=jlink) as gdb:
+        with flash_server() as gdb:
             if not gdb.flash(Path(image)):
                 raise click.ClickException(
                     f"Failed to flash {Path(image).name}")
@@ -137,7 +155,7 @@ def flash(c, target=None, image=None, platform=None, erase=False, force=False, n
             click.echo(click.style(
                 "  To hide this warning, add the following line to invoke.json\n  \"ignore_local_fw_version\": true", fg='yellow'))
 
-    with JLinkGdbServer(chip, GDB_FLASH_CONFIG, jlink_serial=jlink) as gdb:
+    with flash_server() as gdb:
         if erase:
             if not force and not click.confirm(click.style("[WARNING] Erasing flash will delete the "
                                                            "fingerprint sensor key, bricking this unit!\nYou must first backup your filesystem. "

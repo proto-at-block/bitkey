@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.runtime:runtime-retain-android",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-retain.aar": "fd03f002bd47edf80902e62cafb660bc1d93800fc6a7c9bcc16e620e46c4b86f"
+                        "runtime-retain.aar": "28447d90a4a0b47653c1188ae272ffa6784ca0845fff1927bf4afdcf096c13af"
                     }
                 }
             ],

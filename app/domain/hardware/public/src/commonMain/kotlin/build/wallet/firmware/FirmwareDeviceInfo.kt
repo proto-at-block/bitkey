@@ -73,10 +73,12 @@ data class McuInfo(
  * @swType Firmware build variant.
  * @hwRevision Hardware variant (e.g. dvt, evt).
  * @activeSlot Active firmware slot (A or B).
- * @batteryCharge Battery charge level in millipercent (e.g. 80.45%)
+ * @batteryCharge Battery state of charge in whole percent (the Rust layer truncates the firmware's
+ *   millipercent value). W1 firmware 1.0.65 and below under-reports; see [batteryChargeForUninitializedModelGauge].
  * @vCell Battery voltage in millivolts.
  * @avgCurrentMa Average current draw in milliamps.
- * @batteryCycles Number of battery cycles.
+ * @batteryCycles Raw fuel gauge cycle counter (the MAX17262 Cycles register), in hundredths of a
+ *   charge cycle. Use [batteryCycleCount] for the number of cycles.
  * @secureBootConfig Secure boot configuration.
  * @timeRetrieved Time this information was retrieved in Unix epoch seconds.
  * @bioMatchStats Fingerprint match statistics. This field SHOULD NOT be persisted. It should only be used for telemetry.
@@ -215,6 +217,13 @@ data class FirmwareDeviceInfo(
     }
     return charge.coerceAtMost(100.0).toInt()
   }
+
+  /**
+   * Charge cycles counted by the fuel gauge. The gauge counts in hundredths of a cycle, so a raw
+   * [batteryCycles] of 400 is 4 cycles. Not a lifetime count: firmware resets it to 0 whenever the
+   * fuel gauge power-on resets (e.g. after the battery fully drains).
+   */
+  fun batteryCycleCount(): Double = batteryCycles / 100.0
 
   fun mcuInfo(): String = mcuInfo.joinToString("/") { "${it.mcuRole}:${it.firmwareVersion}" }
 }

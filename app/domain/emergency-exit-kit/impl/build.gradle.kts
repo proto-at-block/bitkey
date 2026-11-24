@@ -59,7 +59,7 @@ kotlin {
       }
     }
 
-    val androidInstrumentedTest by getting {
+    val androidDeviceTest by getting {
       dependencies {
         implementation(libs.jvm.test.junit)
         implementation(libs.android.test.junit)
@@ -109,9 +109,5 @@ kotlin {
 }
 
 buildLogic {
-  android {
-    buildFeatures {
-      androidResources = true
-    }
-  }
+  androidResources()
 }

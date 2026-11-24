@@ -2,11 +2,11 @@
     "module-identifier": "org.gradle.kotlin:gradle-kotlin-dsl-plugins",
     "components": [
         {
-            "version": "6.4.1",
+            "version": "6.6.4",
             "variants": [
                 {
                     "artifacts": {
-                        "gradle-kotlin-dsl-plugins-6.4.1.jar": "268959938f1c1bc3b555e22285d20455da0f3ab080684b927c1bcae554d914d3"
+                        "gradle-kotlin-dsl-plugins-6.6.4.jar": "2d7e76a0df263fdce7ef450c78936217812eed548e8dfc2b6d237d2db50e56d4"
                     }
                 }
             ],

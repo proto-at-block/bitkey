@@ -3,6 +3,7 @@
 package build.wallet.ui.app.moneyhome
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.tooling.preview.Preview
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.*
 import build.wallet.bitkey.relationships.ProtectedCustomer
@@ -97,6 +98,8 @@ fun MoneyHomeScreenFull(
   largeBalance: Boolean = false,
   isBuyButtonEnabled: Boolean = false,
   isSellButtonEnabled: Boolean = false,
+  isBuyVisible: Boolean = true,
+  isSellVisible: Boolean = true,
   useSatsForRecentActivity: Boolean = false,
   usePendingActivity: Boolean = false,
   useLatePendingActivity: Boolean = false,
@@ -130,7 +133,9 @@ fun MoneyHomeScreenFull(
         coachmark = null,
         buttonsModel = moneyMovementButtonsModel(
           isBuyButtonEnabled = isBuyButtonEnabled,
-          isSellButtonEnabled = isSellButtonEnabled
+          isSellButtonEnabled = isSellButtonEnabled,
+          isBuyVisible = isBuyVisible,
+          isSellVisible = isSellVisible
         ),
         onRefresh = {},
         isRefreshing = false,
@@ -303,16 +308,25 @@ private fun previewPartnerTransactionItemModel(
 private fun moneyMovementButtonsModel(
   isBuyButtonEnabled: Boolean,
   isSellButtonEnabled: Boolean,
+  isBuyVisible: Boolean,
+  isSellVisible: Boolean,
 ) = MoneyHomeButtonsModel.MoneyMovementButtonsModel(
-  addButton =
+  addButton = if (isBuyVisible) {
     MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
       enabled = isBuyButtonEnabled,
       onClick = {}
-    ),
-  sellButton = MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
-    enabled = isSellButtonEnabled,
-    onClick = {}
-  ),
+    )
+  } else {
+    null
+  },
+  sellButton = if (isSellVisible) {
+    MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
+      enabled = isSellButtonEnabled,
+      onClick = {}
+    )
+  } else {
+    null
+  },
   sendButton =
     MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
       enabled = true,
@@ -346,6 +360,7 @@ fun MoneyHomeScreenFullWithBuyAndSellEnabledPreview() {
 }
 
 @Composable
+@NonRestartableComposable
 fun MoneyHomeScreenFullWithBuyAndSellEnabled() {
   MoneyHomeScreenFull(
     isBuyButtonEnabled = true,
@@ -355,6 +370,7 @@ fun MoneyHomeScreenFullWithBuyAndSellEnabled() {
 }
 
 @Composable
+@NonRestartableComposable
 fun MoneyHomeScreenFullWithPendingActivity() {
   MoneyHomeScreenFull(
     usePendingActivity = true
@@ -362,6 +378,7 @@ fun MoneyHomeScreenFullWithPendingActivity() {
 }
 
 @Composable
+@NonRestartableComposable
 fun MoneyHomeScreenFullWithLatePendingActivity() {
   MoneyHomeScreenFull(
     useLatePendingActivity = true

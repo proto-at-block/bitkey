@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.ui:ui-geometry-iosarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "ui-geometry-iosArm64Main-1.11.1.klib": "8e300dc7a5341865a3690cbe82d4247a78147eb3614df29f72319e88fa0eaae1"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "ui-geometry-iosarm64-1.11.1-metadata.jar": "c0e0a1c8d1f6ad6cf53a0317533712dbc0e38d1ceea57b5c9dda0ff4e43c2a9b"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

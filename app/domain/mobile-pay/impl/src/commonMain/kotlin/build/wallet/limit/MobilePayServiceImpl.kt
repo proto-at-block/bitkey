@@ -9,24 +9,38 @@ import build.wallet.account.getAccount
 import build.wallet.analytics.events.EventTracker
 import build.wallet.analytics.v1.Action.ACTION_APP_MOBILE_TRANSACTIONS_DISABLED
 import build.wallet.analytics.v1.Action.ACTION_APP_MOBILE_TRANSACTIONS_ENABLED
+import build.wallet.bdk.bindings.BdkOutPoint
+import build.wallet.bitcoin.balance.unfrozenBalance
+import build.wallet.bitcoin.metadata.FrozenOutPointsReader
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.transactions.BitcoinWalletService
 import build.wallet.bitcoin.transactions.Psbt
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.chaincode.delegation.ChaincodeDelegationTweakService
+import build.wallet.changecommitment.ChangeCommitmentAuthorizer
+import build.wallet.changecommitment.ChangeCommitmentEnrollmentError
+import build.wallet.changecommitment.ChangeCommitmentEnrollmentService
+import build.wallet.changecommitment.ChangeCommitmentSigningService
 import build.wallet.coroutines.flow.tickerFlow
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
+import build.wallet.ensure
 import build.wallet.f8e.auth.PrivilegedActionProof
 import build.wallet.f8e.mobilepay.MobilePaySigningF8eClient
 import build.wallet.f8e.mobilepay.MobilePaySpendingLimitF8eClient
+import build.wallet.feature.flags.Bdk2FeatureFlag
+import build.wallet.feature.flags.ChangeCommitmentEnrollmentFeatureFlag
+import build.wallet.feature.flags.ChangeCommitmentSigningFeatureFlag
+import build.wallet.feature.isEnabled
+import build.wallet.ktor.result.HttpError
 import build.wallet.limit.DailySpendingLimitStatus.MobilePayAvailable
 import build.wallet.limit.DailySpendingLimitStatus.RequiresHardware
 import build.wallet.limit.MobilePayData.*
 import build.wallet.limit.MobilePayStatus.MobilePayDisabled
 import build.wallet.limit.MobilePayStatus.MobilePayEnabled
+import build.wallet.logging.LogLevel
 import build.wallet.logging.logFailure
-import build.wallet.logging.logNetworkFailure
+import build.wallet.logging.logWarn
 import build.wallet.money.BitcoinMoney
 import build.wallet.money.FiatMoney
 import build.wallet.money.currency.BTC
@@ -37,16 +51,24 @@ import build.wallet.money.exchange.ExchangeRate
 import build.wallet.money.exchange.ExchangeRateService
 import build.wallet.platform.app.AppSessionManager
 import build.wallet.platform.settings.Locale
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.michaelbull.result.get
+import com.github.michaelbull.result.onFailure
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 @BitkeyInject(AppScope::class)
 class MobilePayServiceImpl(
+  private val changeCommitmentEnrollmentService: ChangeCommitmentEnrollmentService,
+  private val changeCommitmentSigningService: ChangeCommitmentSigningService,
+  private val changeCommitmentSigningFeatureFlag: ChangeCommitmentSigningFeatureFlag,
+  private val changeCommitmentEnrollmentFeatureFlag: ChangeCommitmentEnrollmentFeatureFlag,
   private val eventTracker: EventTracker,
   private val spendingLimitDao: SpendingLimitDao,
   private val spendingLimitF8eClient: MobilePaySpendingLimitF8eClient,
@@ -60,8 +82,17 @@ class MobilePayServiceImpl(
   private val mobilePaySyncFrequency: MobilePaySyncFrequency,
   private val exchangeRateService: ExchangeRateService,
   private val chaincodeDelegationTweakService: ChaincodeDelegationTweakService,
+  private val frozenOutPointsReader: FrozenOutPointsReader,
+  private val bdk2FeatureFlag: Bdk2FeatureFlag,
 ) : MobilePayService, MobilePayBalanceSyncWorker {
+
   override val mobilePayData = MutableStateFlow<MobilePayData?>(null)
+
+  /**
+   * The active account's frozen outpoints, kept current so that the Send Max check can read them
+   * without suspending. Null until they've been read, and while they can't be.
+   */
+  private val frozenOutPoints = MutableStateFlow<Set<BdkOutPoint>?>(null)
 
   override suspend fun executeWork() {
     coroutineScope {
@@ -86,6 +117,25 @@ class MobilePayServiceImpl(
           }.collect(mobilePayData)
       }
 
+      launch {
+        frozenOutPointsReader.frozenOutPointsUpdates()
+          // Keep a reader failure from cancelling the other Mobile Pay collectors in this scope,
+          // and collect again so the cache recovers. The reader reports read failures as values,
+          // so this only handles an unexpected exception.
+          .retryWhen { error, attempt ->
+            logWarn(throwable = error) { "Frozen outpoints for Mobile Pay stopped updating" }
+            frozenOutPoints.value = null
+            // Doubles from 1s up to about 4 minutes.
+            delay(1.seconds * (1 shl attempt.coerceAtMost(8).toInt()))
+            true
+          }
+          .collect { result ->
+            frozenOutPoints.value = result
+              .logFailure(logLevel = LogLevel.Warn) { "Unable to read frozen outpoints for Mobile Pay" }
+              .get()
+          }
+      }
+
       // periodically sync mobile pay status from f8e
       launch {
         bitcoinWalletService.transactionsData().collectLatest { transactions ->
@@ -108,9 +158,28 @@ class MobilePayServiceImpl(
   override suspend fun signPsbtWithMobilePay(
     psbt: Psbt,
     grant: TxVerificationApproval?,
+    authorizeChangeCommitment: ChangeCommitmentAuthorizer?,
   ): Result<Psbt, Error> =
     coroutineBinding {
       val account = accountService.getAccount<FullAccount>().bind()
+      val signingEnabled = changeCommitmentSigningFeatureFlag.isEnabled()
+      val enrollmentEnabled = changeCommitmentEnrollmentFeatureFlag.isEnabled()
+      val keyset = account.keybox.activeSpendingKeyset
+
+      // ChangeCommitmentSigningService reserves change itself, just before each F8e request.
+      if (signingEnabled && keyset.isPrivateWallet) {
+        return@coroutineBinding if (
+          enrollmentEnabled || keyset.f8eSpendingKeyset.changeCommitment != null
+        ) {
+          changeCommitmentSigningService.sign(
+            account, psbt, grant,
+            authorize = authorizeChangeCommitment.takeIf { enrollmentEnabled }
+          ).bind()
+        } else {
+          // Bound proof recovery to one additional attempt, without prompting for hardware.
+          changeCommitmentSigningService.signWithoutCommitment(account, psbt, grant).bind()
+        }
+      }
       val psbtToSign = if (account.keybox.activeSpendingKeyset.isPrivateWallet) {
         chaincodeDelegationTweakService
           .psbtWithTweaks(psbt)
@@ -119,10 +188,20 @@ class MobilePayServiceImpl(
         psbt
       }
 
+      // F8e publishes the transaction when it signs it, so reserve its change first: if the app
+      // never learns the outcome, the next send must not reuse that change address. Reserving
+      // here rather than earlier means a failure before the request costs no change index.
+      // Tweaking only adds signing metadata, so [psbt] has the same outputs as the PSBT F8e
+      // signs. The signed transaction isn't recorded in the wallet here, because its signatures
+      // come from F8e unverified; the app's own broadcast records it once Electrum accepts it.
+      bitcoinWalletService.spendingWallet().value
+        ?.reserveChange(psbt = psbt)
+        ?.logFailure(logLevel = LogLevel.Warn) { "Failed to reserve Mobile Pay change" }
+
       mobilePaySigningF8eClient.signWithSpecificKeyset(
         f8eEnvironment = account.config.f8eEnvironment,
         fullAccountId = account.accountId,
-        keysetId = account.keybox.activeSpendingKeyset.f8eSpendingKeyset.keysetId,
+        keysetId = keyset.f8eSpendingKeyset.keysetId,
         psbt = psbtToSign,
         grant = grant
       ).bind()
@@ -154,10 +233,15 @@ class MobilePayServiceImpl(
     val amount = when (transactionAmount) {
       is BitcoinTransactionSendAmount.ExactAmount -> transactionAmount.money
       BitcoinTransactionSendAmount.SendAll -> {
-        when (val data = bitcoinWalletService.transactionsData().value) {
-          null -> return RequiresHardware
-          else -> data.balance.total
-        }
+        val data = bitcoinWalletService.transactionsData().value ?: return RequiresHardware
+        // Send Max leaves frozen coins behind on BDK 2, so only the unfrozen balance moves. Legacy
+        // BDK spends frozen coins too. Until freezes have been read, or if they can't be, check the
+        // whole balance, which can only ask for hardware more often than needed. The unfrozen
+        // balance can in theory ask for less: if a coin is unfrozen before the cache catches up,
+        // or frozen after the PSBT is built, more moves than was checked. F8e enforces the limit
+        // when it signs, so it rejects the Mobile Pay signature in that case.
+        val frozen = frozenOutPoints.value.takeIf { bdk2FeatureFlag.isEnabled() }
+        if (frozen == null) data.balance.total else data.unfrozenBalance(frozen).total
       }
     }
 
@@ -184,6 +268,9 @@ class MobilePayServiceImpl(
   ): Result<Unit, Error> {
     return coroutineBinding {
       val account = accountService.getAccount<FullAccount>().bind()
+      ensure(!changeCommitmentEnrollmentService.requiresEnrollment(account.keybox).first().bind()) {
+        ChangeCommitmentEnrollmentError.EnrollmentRequired
+      }
       spendingLimitF8eClient
         .setSpendingLimit(
           fullAccountId = account.accountId,
@@ -192,7 +279,14 @@ class MobilePayServiceImpl(
           proof = proof,
           locale = locale
         )
-        .logNetworkFailure { "Unable to save limit to the backend" }
+        .onFailure { error ->
+          Err(error).logFailure(
+            logLevel = when (error) {
+              is HttpError.NetworkError -> LogLevel.Info
+              else -> LogLevel.Error
+            }
+          ) { "Unable to save limit to the backend" }
+        }
         .bind()
 
       // save new active limit to local database

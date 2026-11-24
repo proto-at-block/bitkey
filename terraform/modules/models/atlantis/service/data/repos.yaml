@@ -80,7 +80,7 @@ workflows:
         - init:
             extra_args: ["-backend-config", "tfvars/development/backends.tfvars"]
         - plan:
-            extra_args: ["-var-file", "tfvars/development/development.tfvars", "-var-file", "tfvars/development/backends.tfvars", "-var", "'is_localstack=false'"]
+            extra_args: ["-var-file", "tfvars/development/development.tfvars", "-var-file", "tfvars/development/backends.tfvars"]
     apply:
       steps:
         - apply
@@ -91,7 +91,7 @@ workflows:
         - init:
             extra_args: ["-backend-config", "tfvars/staging/backends.tfvars"]
         - plan:
-            extra_args: ["-var-file", "tfvars/staging/staging.tfvars", "-var-file", "tfvars/staging/backends.tfvars", "-var", "'is_localstack=false'"]
+            extra_args: ["-var-file", "tfvars/staging/staging.tfvars", "-var-file", "tfvars/staging/backends.tfvars"]
     apply:
       steps:
         - apply
@@ -102,7 +102,7 @@ workflows:
         - init:
             extra_args: ["-backend-config", "tfvars/production/backends.tfvars"]
         - plan:
-            extra_args: ["-var-file", "tfvars/production/production.tfvars", "-var-file", "tfvars/production/backends.tfvars", "-var", "'is_localstack=false'"]
+            extra_args: ["-var-file", "tfvars/production/production.tfvars", "-var-file", "tfvars/production/backends.tfvars"]
     apply:
       steps:
         - apply

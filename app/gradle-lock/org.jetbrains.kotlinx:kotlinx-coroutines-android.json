@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
     "components": [
         {
-            "version": "1.9.0",
+            "version": "1.10.2",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlinx-coroutines-android-1.9.0.jar": "bd783acd2f9738845d58380f46f45b5cde95d0cb03027d56725338b26bfc4d72"
+                        "kotlinx-coroutines-android-1.10.2.jar": "e713f1f874244115a07571065cffa0f24f5e78300e9720fea16de3af1d75fd41"
                     }
                 }
             ],

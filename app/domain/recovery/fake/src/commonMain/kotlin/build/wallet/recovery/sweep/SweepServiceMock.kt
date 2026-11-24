@@ -17,6 +17,7 @@ class SweepServiceMock : SweepService {
   var estimateSweepToActiveKeysetHandler: ((SweepContext) -> Result<Sweep, SweepError>)? = null
 
   val estimateSweepToActiveKeysetCalls = mutableListOf<SweepContext>()
+  val prepareSweepCalls = mutableListOf<SweepContext>()
 
   override val sweepRequired = MutableStateFlow(false)
 
@@ -30,6 +31,7 @@ class SweepServiceMock : SweepService {
     keybox: Keybox,
     sweepContext: SweepContext,
   ): Result<Sweep?, Error> {
+    prepareSweepCalls.add(sweepContext)
     return prepareSweepResult
   }
 
@@ -55,6 +57,7 @@ class SweepServiceMock : SweepService {
     estimateSweepWithMockDestinationResult = Err(NoFundsToSweep)
     estimateSweepToActiveKeysetHandler = null
     estimateSweepToActiveKeysetCalls.clear()
+    prepareSweepCalls.clear()
     sweepRequired.value = false
   }
 }

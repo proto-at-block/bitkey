@@ -240,6 +240,22 @@ message display_params_privileged_action_confirm_action {
   display_privileged_action_type action_type = 1;
 }
 
+// Optional progress for the confirmed W3 commitment command. NONE preserves
+// existing privileged-action behavior; READY means the signed result exists.
+enum display_commitment_phase {
+  DISPLAY_COMMITMENT_NONE = 0;
+  DISPLAY_COMMITMENT_PREPARING = 1;
+  DISPLAY_COMMITMENT_DERIVING = 2;
+  DISPLAY_COMMITMENT_FINALIZING = 3;
+  DISPLAY_COMMITMENT_READY = 4;
+  DISPLAY_COMMITMENT_FAILED = 5;
+}
+message display_commitment_progress {
+  display_commitment_phase phase = 1;
+  uint32 completed = 2;
+  uint32 total = 3;
+}
+
 // Main privileged action message
 message display_params_privileged_action {
   string title = 1 [(nanopb).max_size = 32];
@@ -255,6 +271,11 @@ message display_params_privileged_action {
 
   // SAP combined action ID; maps to sap_action_t enum for display title lookup.
   uint32 sap_action = 6;
+
+  // W3 commitment confirmation instance; echoed only after its hold completes.
+  bytes confirmation_token = 7 [(nanopb).max_size = 16];
+  // Updates apply only to the matching confirmation_token, never a new screen.
+  display_commitment_progress commitment_progress = 8;
 }
 
 // Generic confirmation screen parameters.
@@ -415,4 +436,7 @@ message display_action {
 
   // Optional action-specific data (e.g., fingerprint index, menu item, brightness value).
   uint32 data = 2;
+
+  // Absent on older UXC firmware and all existing confirmation flows.
+  bytes confirmation_token = 3 [(nanopb).max_size = 16];
 }

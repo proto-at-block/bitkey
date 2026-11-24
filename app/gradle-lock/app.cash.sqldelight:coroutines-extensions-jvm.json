@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:coroutines-extensions-jvm",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "sqldelight-coroutines-extensions-jvm-2.0.2.jar": "013a74927667e19be23667d67ed8eceb1dcf403f1abfa78d6a60ad263e24c2db"
+                        "sqldelight-coroutines-extensions-jvm-2.3.2.jar": "ad0f3966c7a6ec88f2ca580dc8c5b85b0ed3988699658cbf99f0fb449e0e107d"
                     }
                 }
             ],

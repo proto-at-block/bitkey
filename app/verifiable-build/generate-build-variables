@@ -28,12 +28,14 @@ emergency_apk_hash = sys.argv[3]
 emergency_apk_version = sys.argv[4]
 emergency_apk_url = sys.argv[5]
 
-bugsnag_uuid = uuid.UUID(bytes=commit_hash_bytes(commit_hash) + flavor_byte(flavor), version=4)
+# Identifies this build in crash reporting (Bugsnag and Datadog), so they can match it to its R8
+# mapping. Derived from the commit and build type so a rebuild produces the same binary.
+build_id = uuid.UUID(bytes=commit_hash_bytes(commit_hash) + flavor_byte(flavor), version=4)
 
 print(
     "{\n"
     f'  "buildType": "{flavor}",\n'
-    f'  "bugsnagId": "{bugsnag_uuid}",\n'
+    f'  "buildId": "{build_id}",\n'
     f'  "emergencyApkHash": "{emergency_apk_hash}",\n'
     f'  "emergencyApkVersion": "{emergency_apk_version}",\n'
     f'  "emergencyApkUrl": "{emergency_apk_url}"\n'

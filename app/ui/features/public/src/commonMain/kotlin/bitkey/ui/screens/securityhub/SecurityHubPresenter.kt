@@ -24,6 +24,7 @@ import build.wallet.LoadableValue.LoadedValue
 import build.wallet.analytics.events.screen.context.NfcEventTrackerScreenIdContext
 import build.wallet.availability.AppFunctionalityService
 import build.wallet.availability.AppFunctionalityStatus
+import build.wallet.availability.BitcoinNetworkUnreachable
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.bitkey.relationships.EndorsedTrustedContact
 import build.wallet.bitkey.relationships.Invitation
@@ -240,7 +241,7 @@ class SecurityHubPresenter(
     )
 
     val securityHubBodyModel = SecurityHubBodyModel(
-      isOffline = functionalityStatus is AppFunctionalityStatus.LimitedFunctionality,
+      isOffline = functionalityStatus.isOffline,
       atRiskRecommendations = securityActionsWithRecommendations.atRiskRecommendations.toImmutableList(),
       recommendations = securityActionsWithRecommendations.recommendations.toImmutableList(),
       cardsModel = cardsModel,
@@ -450,6 +451,10 @@ private fun <T> LoadableValue<T>.loadedValueOrNull(): T? =
     is LoadedValue -> value
   }
 
+// Security actions don't need the Bitcoin network, so a Bitcoin-only outage doesn't count.
+private val AppFunctionalityStatus.isOffline: Boolean
+  get() = this is AppFunctionalityStatus.LimitedFunctionality && cause !is BitcoinNetworkUnreachable
+
 private fun SecurityActionsWithRecommendations?.shouldShowAllSetState(
   functionalityStatus: AppFunctionalityStatus,
   isHardwareRecoveryStatusCardLoaded: Boolean,
@@ -458,7 +463,7 @@ private fun SecurityActionsWithRecommendations?.shouldShowAllSetState(
   cardsModel: CardListModel,
 ): Boolean {
   return this != null &&
-    functionalityStatus !is AppFunctionalityStatus.LimitedFunctionality &&
+    !functionalityStatus.isOffline &&
     isHardwareRecoveryStatusCardLoaded &&
     isFingerprintResetStatusCardLoaded &&
     areRecoveryContactCardsLoaded &&

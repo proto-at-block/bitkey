@@ -33,4 +33,9 @@ interface GettingStartedTaskDao {
    * Clears all tasks
    */
   suspend fun clearTasks(): Result<Unit, Error>
+
+  /**
+   * Clears the tasks that are complete, keeping incomplete ones.
+   */
+  suspend fun clearCompletedTasks(): Result<Unit, Error>
 }

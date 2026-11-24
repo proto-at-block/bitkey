@@ -1,13 +1,11 @@
 use crate::OutPoint;
 
 use bdk_electrum::electrum_client::Error as BdkElectrumError;
-use bdk_esplora::esplora_client::Error as BdkEsploraError;
 use bdk_wallet::bitcoin::address::ParseError as BdkParseError;
 use bdk_wallet::bitcoin::address::{FromScriptError as BdkFromScriptError, ParseError};
 use bdk_wallet::bitcoin::amount::ParseAmountError as BdkParseAmountError;
 use bdk_wallet::bitcoin::bip32::Error as BdkBip32Error;
 use bdk_wallet::bitcoin::consensus::encode::Error as BdkEncodeError;
-use bdk_wallet::bitcoin::hashes::hex::HexToArrayError as BdkHexToArrayError;
 use bdk_wallet::bitcoin::hex::DisplayHex;
 use bdk_wallet::bitcoin::psbt::Error as BdkPsbtError;
 use bdk_wallet::bitcoin::psbt::ExtractTxError as BdkExtractTxError;
@@ -207,6 +205,15 @@ pub enum CreateTxError {
 
     #[error("foreign utxo error: {error_message}")]
     ForeignUtxo { error_message: String },
+
+    #[error("transaction not found in the wallet: {txid}")]
+    TransactionNotFound { txid: String },
+
+    #[error("transaction already confirmed: {txid}")]
+    TransactionConfirmed { txid: String },
+
+    #[error("transaction is not replaceable: {txid}")]
+    IrreplaceableTransaction { txid: String },
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -327,51 +334,6 @@ pub enum ElectrumError {
 
     #[error("the request has already been consumed")]
     RequestAlreadyConsumed,
-}
-
-#[derive(Debug, thiserror::Error, uniffi::Error)]
-pub enum EsploraError {
-    #[error("minreq error: {error_message}")]
-    Minreq { error_message: String },
-
-    #[error("http error with status code {status} and message {error_message}")]
-    HttpResponse { status: u16, error_message: String },
-
-    #[error("parsing error: {error_message}")]
-    Parsing { error_message: String },
-
-    #[error("invalid status code, unable to convert to u16: {error_message}")]
-    StatusCode { error_message: String },
-
-    #[error("bitcoin encoding error: {error_message}")]
-    BitcoinEncoding { error_message: String },
-
-    #[error("invalid hex data returned: {error_message}")]
-    HexToArray { error_message: String },
-
-    #[error("invalid hex data returned: {error_message}")]
-    HexToBytes { error_message: String },
-
-    #[error("transaction not found")]
-    TransactionNotFound,
-
-    #[error("header height {height} not found")]
-    HeaderHeightNotFound { height: u32 },
-
-    #[error("header hash not found")]
-    HeaderHashNotFound,
-
-    #[error("invalid http header name: {name}")]
-    InvalidHttpHeaderName { name: String },
-
-    #[error("invalid http header value: {value}")]
-    InvalidHttpHeaderValue { value: String },
-
-    #[error("the request has already been consumed")]
-    RequestAlreadyConsumed,
-
-    #[error("the server sent an invalid response")]
-    InvalidResponse,
 }
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -1065,15 +1027,17 @@ impl From<BuildFeeBumpError> for CreateTxError {
             BuildFeeBumpError::UnknownUtxo(outpoint) => CreateTxError::UnknownUtxo {
                 outpoint: outpoint.to_string(),
             },
-            BuildFeeBumpError::TransactionNotFound(txid) => CreateTxError::UnknownUtxo {
-                outpoint: txid.to_string(),
+            BuildFeeBumpError::TransactionNotFound(txid) => CreateTxError::TransactionNotFound {
+                txid: txid.to_string(),
             },
-            BuildFeeBumpError::TransactionConfirmed(txid) => CreateTxError::UnknownUtxo {
-                outpoint: txid.to_string(),
+            BuildFeeBumpError::TransactionConfirmed(txid) => CreateTxError::TransactionConfirmed {
+                txid: txid.to_string(),
             },
-            BuildFeeBumpError::IrreplaceableTransaction(txid) => CreateTxError::UnknownUtxo {
-                outpoint: txid.to_string(),
-            },
+            BuildFeeBumpError::IrreplaceableTransaction(txid) => {
+                CreateTxError::IrreplaceableTransaction {
+                    txid: txid.to_string(),
+                }
+            }
             BuildFeeBumpError::FeeRateUnavailable => CreateTxError::FeeRateTooLow {
                 required: "unavailable".to_string(),
             },
@@ -1138,96 +1102,6 @@ impl From<BdkBip32Error> for DescriptorKeyError {
     fn from(error: BdkBip32Error) -> DescriptorKeyError {
         DescriptorKeyError::Bip32 {
             error_message: format!("BIP32 derivation error: {error:?}"),
-        }
-    }
-}
-
-impl From<BdkEsploraError> for EsploraError {
-    fn from(error: BdkEsploraError) -> Self {
-        match error {
-            BdkEsploraError::Minreq(e) => EsploraError::Minreq {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::HttpResponse { status, message } => EsploraError::HttpResponse {
-                status,
-                error_message: message,
-            },
-            BdkEsploraError::Parsing(e) => EsploraError::Parsing {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::StatusCode(e) => EsploraError::StatusCode {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::BitcoinEncoding(e) => EsploraError::BitcoinEncoding {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::HexToArray(e) => EsploraError::HexToArray {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::HexToBytes(e) => EsploraError::HexToBytes {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::TransactionNotFound(_) => EsploraError::TransactionNotFound,
-            BdkEsploraError::HeaderHeightNotFound(height) => {
-                EsploraError::HeaderHeightNotFound { height }
-            }
-            BdkEsploraError::HeaderHashNotFound(_) => EsploraError::HeaderHashNotFound,
-            BdkEsploraError::InvalidHttpHeaderName(name) => {
-                EsploraError::InvalidHttpHeaderName { name }
-            }
-            BdkEsploraError::InvalidHttpHeaderValue(value) => {
-                EsploraError::InvalidHttpHeaderValue { value }
-            }
-            BdkEsploraError::InvalidResponse => EsploraError::InvalidResponse,
-        }
-    }
-}
-
-impl From<Box<BdkEsploraError>> for EsploraError {
-    fn from(error: Box<BdkEsploraError>) -> Self {
-        match *error {
-            BdkEsploraError::Minreq(e) => EsploraError::Minreq {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::HttpResponse { status, message } => EsploraError::HttpResponse {
-                status,
-                error_message: message,
-            },
-            BdkEsploraError::Parsing(e) => EsploraError::Parsing {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::StatusCode(e) => EsploraError::StatusCode {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::BitcoinEncoding(e) => EsploraError::BitcoinEncoding {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::HexToArray(e) => EsploraError::HexToArray {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::HexToBytes(e) => EsploraError::HexToBytes {
-                error_message: e.to_string(),
-            },
-            BdkEsploraError::TransactionNotFound(_) => EsploraError::TransactionNotFound,
-            BdkEsploraError::HeaderHeightNotFound(height) => {
-                EsploraError::HeaderHeightNotFound { height }
-            }
-            BdkEsploraError::HeaderHashNotFound(_) => EsploraError::HeaderHashNotFound,
-            BdkEsploraError::InvalidHttpHeaderName(name) => {
-                EsploraError::InvalidHttpHeaderName { name }
-            }
-            BdkEsploraError::InvalidHttpHeaderValue(value) => {
-                EsploraError::InvalidHttpHeaderValue { value }
-            }
-            BdkEsploraError::InvalidResponse => EsploraError::InvalidResponse,
-        }
-    }
-}
-
-impl From<BdkHexToArrayError> for EsploraError {
-    fn from(error: BdkHexToArrayError) -> Self {
-        EsploraError::Parsing {
-            error_message: error.to_string(),
         }
     }
 }

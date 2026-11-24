@@ -74,6 +74,7 @@ fun AnimatedHeroAmount(
   centerContent: Boolean = false,
   onSwapClick: (() -> Unit)? = null,
   isLoading: Boolean = false,
+  onContextLineInfoClick: (() -> Unit)? = null,
 ) {
   val shouldUseStartAlignment = !centerContent
   val primaryTreatment = if (disabled) Disabled else Primary
@@ -88,6 +89,7 @@ fun AnimatedHeroAmount(
     centerContent = centerContent,
     onSwapClick = onSwapClick,
     isLoading = isLoading,
+    onContextLineInfoClick = onContextLineInfoClick,
     topContent = {
       Box(
         modifier = Modifier

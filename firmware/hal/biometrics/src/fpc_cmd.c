@@ -21,6 +21,9 @@ static struct {
 
 static void fpc_cmd_register(void);
 static void fpc_cmd_handler(int argc, char** argv);
+static secure_bool_t allow_finger_press(void) {
+  return SECURE_TRUE;
+}
 
 static void fpc_cmd_register(void) {
   fpc_cmd_args.test = ARG_LIT_OPT('t', "test", "runs the fpc sensor test suite");
@@ -60,7 +63,7 @@ NO_OPTIMIZE static void fpc_cmd_handler(int argc, char** argv) {
   } else if (fpc_cmd_args.enroll->header.found) {
     (void)bio_wait_for_finger_blocking(BIO_FINGER_DOWN);
     bio_enroll_stats_t stats;
-    bio_enroll_finger(fpc_cmd_args.enroll->value, "test", &stats);
+    bio_enroll_finger(fpc_cmd_args.enroll->value, "test", &stats, allow_finger_press);
   } else if (fpc_cmd_args.match->header.found) {
     secure_bool_t match = SECURE_FALSE;
     bio_template_id_t id = 0;

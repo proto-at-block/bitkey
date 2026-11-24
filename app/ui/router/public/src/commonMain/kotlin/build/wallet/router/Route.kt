@@ -94,8 +94,8 @@ sealed class Route {
                   eventId = parsedUrl.parameters[QueryParamKeys.EVENT_ID]
                 )
               Context.SCREEN ->
-                parsedUrl.parameters[NotificationPayloadKeys.NAVIGATE_TO_SCREEN_ID]?.let {
-                  NavigationScreenId.fromValue(it.toInt())?.let { screenId ->
+                parsedUrl.parameters[NotificationPayloadKeys.NAVIGATE_TO_SCREEN_ID]?.toIntOrNull()?.let {
+                  NavigationScreenId.fromValue(it)?.let { screenId ->
                     NavigationDeeplink(screen = screenId)
                   }
                 }

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-gradle-plugin-idea",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-gradle-plugin-idea-2.2.20.jar": "ec969c5f0b099f823846232238f9bd64f3d3741e62ea9050ad2e432fad79d0a0"
+                        "kotlin-gradle-plugin-idea-2.4.21.jar": "086734484c7edf19a620ab1a617d097c40e03bc52602e77840ea5ebd6380e514"
                     }
                 }
             ],

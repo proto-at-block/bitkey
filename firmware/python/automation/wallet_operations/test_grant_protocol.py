@@ -48,7 +48,9 @@ class TestClassGrantProtocol:
 
         Validates application authentication public key provisioning and grant
         requests. When ``check_grant`` is ``True``, grant verification is done
-        with both app and WIK signatures.
+        with both app and WIK signatures. W3 does not support finalizing the
+        grant, so on W3 the test expects finalize to answer
+        ``FEATURE_NOT_SUPPORTED``.
 
         :param wallet: the Wallet instance under test.
         :param secure_channel: authenticated secure channel.
@@ -133,6 +135,11 @@ class TestClassGrantProtocol:
         logger.info("=== Finalizing Grant ===")
         proto_rsp = wallet.fingerprint_reset_finalize(grant)
         logger.info(f"Finalize response status: {proto_rsp.status}")
+        if wallet.product == "w3":
+            # W3 Core has no grant finalization, so this fails if it is ever added.
+            assert proto_rsp.status == wallet_pb.FEATURE_NOT_SUPPORTED, \
+                f"Expected W3 grant finalization to be unsupported, got {proto_rsp.status}"
+            return
         assert proto_rsp.status == wallet_pb.SUCCESS, "Grant finalization failed!"
 
         logger.info("Fingerprint reset completed successfully!")

@@ -1,6 +1,5 @@
 package build.wallet.statemachine.send.fee
 
-import build.wallet.bitcoin.balance.BitcoinBalance
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority
 import build.wallet.money.BitcoinMoney
 import build.wallet.money.currency.FiatCurrency
@@ -14,7 +13,8 @@ interface FeeOptionUiStateMachine : StateMachine<FeeOptionProps, FeeOption>
 /**
  * Fee option props
  *
- * @property bitcoinBalance The user's wallet balance.
+ * @property spendableAmount The funds the transaction can spend: the wallet balance, or the
+ *   selected UTXOs' total when the customer picked coins.
  * @property feeAmount The amount of fees a user would be expected to pay for this option.
  * @property transactionAmount The amount that the user is trying to send (without fees).
  * @property selected Whether the user has selected this fee option.
@@ -25,7 +25,7 @@ interface FeeOptionUiStateMachine : StateMachine<FeeOptionProps, FeeOption>
  * @constructor Create empty Fee option props
  */
 data class FeeOptionProps(
-  val bitcoinBalance: BitcoinBalance,
+  val spendableAmount: BitcoinMoney,
   val feeAmount: BitcoinMoney,
   val transactionAmount: BitcoinMoney,
   val selected: Boolean,

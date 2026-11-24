@@ -60,6 +60,10 @@ internal abstract class GenerateKotlinRustBindingsTask : DefaultTask() {
 
       args("--language", "kotlin")
 
+      // Formatting with ktlint adds minutes on large bindings and doesn't change
+      // what compiles. Lint tasks skip `_build`, where these are generated.
+      args("--no-format")
+
       args("--out-dir", output.absolutePath)
     }
   }

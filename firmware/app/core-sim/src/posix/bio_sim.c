@@ -231,6 +231,8 @@ bool bio_wait_for_finger_blocking(bio_gesture_t gesture) {
     pthread_cond_wait(&state.finger_event, &state.lock);
   }
 
+  // Consume the cancel, as the hardware HAL does.
+  state.cancel_requested = false;
   LOG("bio_wait_for_finger_blocking: cancelled");
   pthread_mutex_unlock(&state.lock);
   return false;
@@ -328,8 +330,17 @@ bool bio_storage_label_retrieve(bio_template_id_t id, char label[BIO_LABEL_MAX_L
   return true;
 }
 
+// Ends the enrollment without storing a template.
+static bool enroll_end(const char* why) {
+  pthread_mutex_lock(&state.lock);
+  LOG("bio_enroll_finger: %s", why);
+  state.enrolling = false;
+  pthread_mutex_unlock(&state.lock);
+  return false;
+}
+
 bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
-                       bio_enroll_stats_t* stats) {
+                       bio_enroll_stats_t* stats, bio_enroll_finger_press_cb_t on_finger_press) {
   if (id >= TEMPLATE_MAX_COUNT) {
     LOG("bio_enroll_finger: invalid id=%d", id);
     return false;
@@ -357,6 +368,10 @@ bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
     stats->pass_count = 1;  // First sample already counted
   }
 
+  if (on_finger_press() != SECURE_TRUE) {
+    return enroll_end("stopped by press callback");
+  }
+
   // Send progress for first sample (the wake-up touch)
   {
     uint32_t samples_remaining = (1 < samples_needed) ? (samples_needed - 1) : 0;
@@ -375,21 +390,24 @@ bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
   }
 
   // Wait for finger UP from the initial touch
-  bio_wait_for_finger_blocking(BIO_FINGER_UP);
+  if (!bio_wait_for_finger_blocking(BIO_FINGER_UP)) {
+    return enroll_end("cancelled");
+  }
 
   // Enrollment loop - wait for remaining finger touches
   while (true) {
     // Wait for finger down
-    bio_wait_for_finger_blocking(BIO_FINGER_DOWN);
+    if (!bio_wait_for_finger_blocking(BIO_FINGER_DOWN)) {
+      return enroll_end("cancelled");
+    }
 
     pthread_mutex_lock(&state.lock);
 
-    // Check for cancellation
+    // A cancel can arrive after the wait returns.
     if (state.cancel_requested) {
-      LOG("bio_enroll_finger: cancelled");
-      state.enrolling = false;
+      state.cancel_requested = false;
       pthread_mutex_unlock(&state.lock);
-      return false;
+      return enroll_end("cancelled");
     }
 
     // Simulate successful sample capture (always pass in simulation)
@@ -415,6 +433,10 @@ bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
     };
 
     pthread_mutex_unlock(&state.lock);
+
+    if (on_finger_press() != SECURE_TRUE) {
+      return enroll_end("stopped by press callback");
+    }
 
     // Send progress event
     display_controller_handle_ui_event(UI_EVENT_ENROLLMENT_PROGRESS_GOOD, &progress,
@@ -447,16 +469,9 @@ bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
     }
 
     // Wait for finger up before next sample
-    bio_wait_for_finger_blocking(BIO_FINGER_UP);
-
-    pthread_mutex_lock(&state.lock);
-    if (state.cancel_requested) {
-      LOG("bio_enroll_finger: cancelled during finger up wait");
-      state.enrolling = false;
-      pthread_mutex_unlock(&state.lock);
-      return false;
+    if (!bio_wait_for_finger_blocking(BIO_FINGER_UP)) {
+      return enroll_end("cancelled");
     }
-    pthread_mutex_unlock(&state.lock);
   }
 }
 

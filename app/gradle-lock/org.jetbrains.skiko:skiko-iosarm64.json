@@ -2,17 +2,17 @@
     "module-identifier": "org.jetbrains.skiko:skiko-iosarm64",
     "components": [
         {
-            "version": "0.9.37.3",
+            "version": "0.144.6",
             "variants": [
                 {
                     "artifacts": {
-                        "skiko-cinterop-uikit.klib": "11ba43b5673e4d213c6c8fa882573b386cc2839e922808d68ae6bc7a0aa4c489",
-                        "skiko.klib": "7cfe49b8e680334073be595b2b7310de5fa71c25b2a51a69ef5616bc7f8c3c6a"
+                        "skiko-iosArm64Cinterop-uikitMain-0.144.6.klib": "e2a0ed8ca4f0c1da55a2e9766817d28b562131e6abb7bc2752171a19402921b1",
+                        "skiko-iosArm64Main-0.144.6.klib": "209eb867c204382b55ff292d4c5b04b046ff24f98142541f0d92fc91844e08fc"
                     }
                 },
                 {
                     "artifacts": {
-                        "skiko-iosarm64-0.9.37.3-metadata.jar": "b1e44b6a171f48d0bfcce7b8bb8c574820129c0c95486638c09fab028b573c67"
+                        "skiko-iosarm64-0.144.6-metadata.jar": "e08d746f1b85cce01d9a18db6877efd3474ecb329be48a4de060d3c6fc54e7ff"
                     }
                 }
             ],

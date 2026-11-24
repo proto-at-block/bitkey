@@ -2,11 +2,11 @@
     "module-identifier": "org.junit.platform:junit-platform-suite-api",
     "components": [
         {
-            "version": "1.8.2",
+            "version": "1.13.4",
             "variants": [
                 {
                     "artifacts": {
-                        "junit-platform-suite-api-1.8.2.jar": "94ef343b05b875bb2e4ef94a7cc62e610e1b9cd78247e2b2ec43ed618a1ed0a7"
+                        "junit-platform-suite-api-1.13.4.jar": "9a05bf77e128371f5b3e25ffc89f7af467a9f68dd365fdfced469ebcf533abc9"
                     }
                 }
             ],

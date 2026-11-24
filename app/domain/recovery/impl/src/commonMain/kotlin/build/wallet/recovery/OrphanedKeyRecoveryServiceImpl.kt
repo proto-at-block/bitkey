@@ -43,6 +43,7 @@ import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.mapError
 import com.github.michaelbull.result.onFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
 @BitkeyInject(AppScope::class)
@@ -391,8 +392,13 @@ class OrphanedKeyRecoveryServiceImpl(
       .get()
       ?.let { wallet ->
         try {
-          wallet.sync()
+          // A full scan, not a sync: the keyset's addresses were handed out by its spending
+          // wallet, so a BDK2 sync of this reused watching wallet would miss newer deposits.
+          // The balance is only published after a successful scan, so don't wait for it otherwise.
+          if (wallet.fullScan().isErr) return@let null
           wallet.balance().first()
+        } catch (e: CancellationException) {
+          throw e
         } catch (e: Exception) {
           // Balance fetching is best-effort for orphaned key recovery display
           logWarn {

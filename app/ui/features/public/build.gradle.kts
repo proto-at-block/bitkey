@@ -200,6 +200,9 @@ testCodeEliminator {
 }
 
 buildLogic {
+  // Packages `androidMain/assets` and Compose resources.
+  androidResources()
+
   ksp {
     val androidUiProject = project(projects.android.uiAppPublic.path)
     val xcFrameworkProject = project(projects.shared.xcFramework.path)

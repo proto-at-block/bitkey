@@ -39,7 +39,13 @@ public class DatadogLogWriter: Shared.Kermit_coreLogWriter {
         let current = UserProperties(
             appInstallationId: context.appInstallationId,
             hardwareSerialNumber: context.hardwareSerialNumber,
-            firmwareVersion: context.firmwareVersion
+            firmwareVersion: context.firmwareVersion,
+            // Kotlin boxed numbers bridge as NSNumber subclasses, which aren't Encodable.
+            hardwareBatteryLevel: context.hardwareBatteryLevel?.doubleValue,
+            hardwareBatteryVoltageMv: context.hardwareBatteryVoltageMv?.int64Value,
+            hardwareBatteryCurrentMa: context.hardwareBatteryCurrentMa?.int64Value,
+            hardwareBatteryCycleCount: context.hardwareBatteryCycleCount?.doubleValue,
+            hardwareInfoTimeRetrieved: context.hardwareInfoTimeRetrieved?.int64Value
         )
         if current != lastUserProperties {
             lastUserProperties = current
@@ -47,6 +53,11 @@ public class DatadogLogWriter: Shared.Kermit_coreLogWriter {
                 "app_installation_id": current.appInstallationId,
                 "hardware_serial_number": current.hardwareSerialNumber,
                 "firmware_version": current.firmwareVersion,
+                "hardware_battery_level": current.hardwareBatteryLevel,
+                "hardware_battery_voltage_mv": current.hardwareBatteryVoltageMv,
+                "hardware_battery_current_ma": current.hardwareBatteryCurrentMa,
+                "hardware_battery_cycle_count": current.hardwareBatteryCycleCount,
+                "hardware_info_time_retrieved": current.hardwareInfoTimeRetrieved,
             ])
         }
     }
@@ -152,6 +163,11 @@ private struct UserProperties: Equatable {
     let appInstallationId: String?
     let hardwareSerialNumber: String?
     let firmwareVersion: String?
+    let hardwareBatteryLevel: Double?
+    let hardwareBatteryVoltageMv: Int64?
+    let hardwareBatteryCurrentMa: Int64?
+    let hardwareBatteryCycleCount: Double?
+    let hardwareInfoTimeRetrieved: Int64?
 }
 
 extension Shared.Kermit_coreSeverity {

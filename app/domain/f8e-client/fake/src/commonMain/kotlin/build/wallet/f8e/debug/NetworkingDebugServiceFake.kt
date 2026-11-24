@@ -22,7 +22,18 @@ class NetworkingDebugServiceFake : NetworkingDebugService {
     return Ok(Unit)
   }
 
+  override suspend fun setFailElectrumConnections(value: Boolean): Result<Unit, Error> {
+    configState.update {
+      it.copy(failElectrumConnections = value)
+    }
+    return Ok(Unit)
+  }
+
   override suspend fun launchSync() {
     // noop
+  }
+
+  fun reset() {
+    configState.value = NetworkingDebugConfig(failF8eRequests = false)
   }
 }

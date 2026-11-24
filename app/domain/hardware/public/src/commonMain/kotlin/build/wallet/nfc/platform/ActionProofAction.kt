@@ -35,6 +35,7 @@ enum class ActionProofAction {
   VERIFY_RECOVERY_VERIFICATION_CODE,
   ROTATE_APP_AUTH_KEYS,
   SET_DELAY_NOTIFY_PERIOD,
+  REGISTER_CHANGE_COMMITMENT,
   ;
 
   /** Converts to the canonical PascalCase string for the firmware protocol. */
@@ -68,6 +69,7 @@ enum class ActionProofAction {
       VERIFY_RECOVERY_VERIFICATION_CODE -> "VerifyRecoveryVerificationCode"
       ROTATE_APP_AUTH_KEYS -> "RotateAppAuthKeys"
       SET_DELAY_NOTIFY_PERIOD -> "SetDelayNotifyPeriod"
+      REGISTER_CHANGE_COMMITMENT -> "RegisterChangeCommitment"
     }
 
   companion object {
@@ -102,6 +104,7 @@ enum class ActionProofAction {
         Action.VERIFY_RECOVERY_VERIFICATION_CODE -> VERIFY_RECOVERY_VERIFICATION_CODE
         Action.ROTATE_APP_AUTH_KEYS -> ROTATE_APP_AUTH_KEYS
         Action.SET_DELAY_NOTIFY_PERIOD -> SET_DELAY_NOTIFY_PERIOD
+        Action.REGISTER_CHANGE_COMMITMENT -> REGISTER_CHANGE_COMMITMENT
       }
   }
 }

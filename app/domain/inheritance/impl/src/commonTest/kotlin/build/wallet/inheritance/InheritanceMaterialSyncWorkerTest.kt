@@ -9,7 +9,7 @@ import build.wallet.db.DbQueryError
 import build.wallet.keybox.KeyboxDaoMock
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
-import io.kotest.core.coroutines.backgroundScope
+import io.kotest.engine.coroutines.backgroundScope
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.core.test.testCoroutineScheduler
 import io.kotest.matchers.shouldBe
@@ -126,18 +126,21 @@ class InheritanceMaterialSyncWorkerTest : FunSpec({
         EndorsedTrustedContactFake1
       )
     )
-    inheritanceService.syncCalls.awaitItem()
-
+    // Run each sync before awaiting it. If awaitItem() has to wait, runTest keeps running the
+    // worker in the background and skipping ahead in virtual time, so the number of retries
+    // seen depends on how fast the machine is.
     testCoroutineScheduler.runCurrent()
+    inheritanceService.syncCalls.awaitItem()
+    inheritanceService.syncCalls.expectNoEvents()
+
+    // advanceTimeBy() stops just short of the next tick; runCurrent() runs it.
+    testCoroutineScheduler.advanceTimeBy(syncFrequency)
+    testCoroutineScheduler.runCurrent()
+    inheritanceService.syncCalls.awaitItem()
     inheritanceService.syncCalls.expectNoEvents()
 
     testCoroutineScheduler.advanceTimeBy(syncFrequency)
-    inheritanceService.syncCalls.awaitItem()
-
     testCoroutineScheduler.runCurrent()
-    inheritanceService.syncCalls.expectNoEvents()
-
-    testCoroutineScheduler.advanceTimeBy(syncFrequency)
     inheritanceService.syncCalls.awaitItem()
   }
 })

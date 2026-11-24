@@ -10,6 +10,7 @@
 #include <string.h>
 
 static fwpb_display_command last_command;
+static bool screen_send_fails;
 static uint32_t ui_execute_command_call_count = 0;
 static secure_bool_t stub_onboarding_complete = SECURE_FALSE;
 static uint32_t fingerprint_delete_call_count;
@@ -100,7 +101,8 @@ fwpb_display_result ui_execute_command(const fwpb_display_command* cmd) {
     ui_execute_command_call_count++;
   }
 
-  return fwpb_display_result_DISPLAY_RESULT_SUCCESS;
+  return screen_send_fails ? fwpb_display_result_DISPLAY_RESULT_ERROR
+                           : fwpb_display_result_DISPLAY_RESULT_SUCCESS;
 }
 
 secure_bool_t onboarding_complete(void) {
@@ -749,4 +751,15 @@ Test(display_controller, repeated_ready_replays_current_screen) {
   cr_assert_eq(ui_execute_command_call_count, command_count_before + 1);
   cr_assert_eq(last_command.which_command, fwpb_display_command_show_screen_tag);
   cr_assert_eq(last_command.command.show_screen.which_params, fwpb_display_show_screen_scan_tag);
+}
+
+Test(display_controller, screen_update_reports_transport_failure) {
+  screen_send_fails = false;
+  boot_controller();
+  cr_assert(display_controller_show_screen(&controller, fwpb_display_show_screen_power_off_tag,
+                                           fwpb_display_transition_DISPLAY_TRANSITION_NONE, 0));
+  screen_send_fails = true;
+  cr_assert_not(display_controller_show_screen(&controller, fwpb_display_show_screen_power_off_tag,
+                                               fwpb_display_transition_DISPLAY_TRANSITION_NONE, 0));
+  screen_send_fails = false;
 }

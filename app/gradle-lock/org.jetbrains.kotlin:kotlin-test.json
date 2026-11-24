@@ -2,16 +2,16 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-test",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-test-2.2.20-all.jar": "b681fa192b6c62b03c69b0a73f81deb1daf2191cfc0ce8925444932f548d38b4"
+                        "kotlin-test-2.4.21-all.jar": "51d2160793bdd145390829a5ba0dceb45f5e02924be4aac671c3912e4afc8c92"
                     }
                 },
                 {
                     "artifacts": {
-                        "kotlin-test-2.2.20.jar": "0054c51c672512a918440703e35ea946a8e7a210872f2196dbd6b9f2959198b0"
+                        "kotlin-test-2.4.21.jar": "4b43f419bf41a9ede07094652db97b5034984a8cdc642f3c5b2bfd4767f6e365"
                     }
                 }
             ],

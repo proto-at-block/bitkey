@@ -51,4 +51,5 @@ repo_root=$(git rev-parse --show-toplevel)
 source "$repo_root/script/setup-sccache.sh" rust/app
 
 echo "Run KMP iOS Tests... "
-gradle --project-dir=app --continue --no-daemon iosTest
+# Maven Central rate-limits the Mac workers' shared IP; see the init script.
+gradle --project-dir=app --init-script "$repo_root/.buildkite/mobuild/artifactory.init.gradle" --continue --no-daemon iosTest

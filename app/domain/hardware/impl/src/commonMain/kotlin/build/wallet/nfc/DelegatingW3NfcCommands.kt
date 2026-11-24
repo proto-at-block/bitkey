@@ -258,6 +258,19 @@ internal abstract class DelegatingW3NfcCommands : W3NfcCommands {
     handles: ConfirmationHandles,
   ) = delegatedCommands(session).getConfirmationResult(session, handles)
 
+  override suspend fun deriveChangeCommitment(
+    session: NfcSession,
+    version: UInt,
+    rangeStart: UInt,
+    rangeCount: UInt,
+    leafVersion: UInt,
+    entityId: String,
+    nonce: String,
+    tokenBinding: String,
+  ) = delegatedW3Commands(session).deriveChangeCommitment(
+    session, version, rangeStart, rangeCount, leafVersion, entityId, nonce, tokenBinding
+  )
+
   override suspend fun signActionProof(
     session: NfcSession,
     version: UInt,
@@ -360,6 +373,40 @@ internal abstract class DelegatingW3NfcCommands : W3NfcCommands {
     sealedCseks = sealedCseks,
     onCsekUnsealed = onCsekUnsealed
   )
+
+  override suspend fun batchSweepGetStatus(session: NfcSession) =
+    delegatedW3Commands(session).batchSweepGetStatus(session)
+
+  override suspend fun batchSweepStart(
+    session: NfcSession,
+    sweepContext: SweepSigningContext,
+    numTransactions: UInt,
+    payloadSize: UInt,
+    displayPreference: HwDisplayPreference?,
+  ) = delegatedW3Commands(session).batchSweepStart(
+    session = session,
+    sweepContext = sweepContext,
+    numTransactions = numTransactions,
+    payloadSize = payloadSize,
+    displayPreference = displayPreference
+  )
+
+  override suspend fun batchSweepTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    chunkData: ByteString,
+  ) = delegatedW3Commands(session).batchSweepTransfer(session, sequenceId, chunkData)
+
+  override suspend fun batchSweepFinalize(
+    session: NfcSession,
+    commitmentHash: ByteString,
+  ) = delegatedW3Commands(session).batchSweepFinalize(session, commitmentHash)
+
+  override suspend fun batchSweepGetSignatures(
+    session: NfcSession,
+    startIndex: UInt,
+    count: UInt,
+  ) = delegatedW3Commands(session).batchSweepGetSignatures(session, startIndex, count)
 
   override suspend fun getAddress(
     session: NfcSession,

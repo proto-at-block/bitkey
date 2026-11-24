@@ -12,6 +12,7 @@ kotlin {
     commonMain {
       dependencies {
         implementation(libs.kmp.kotlin.serialization.core)
+        api(libs.kmp.kotlin.result)
         api(libs.kmp.kotlin.datetime)
         api(projects.libs.moneyPublic)
       }

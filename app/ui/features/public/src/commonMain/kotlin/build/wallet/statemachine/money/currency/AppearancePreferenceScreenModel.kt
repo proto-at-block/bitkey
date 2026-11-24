@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,9 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,10 +46,16 @@ import build.wallet.statemachine.core.BodyModel
 import build.wallet.statemachine.core.form.FormHeaderModel
 import build.wallet.statemachine.core.form.FormMainContentModel
 import build.wallet.ui.components.toolbar.collapsibleToolbarTopPadding
+import build.wallet.ui.components.toolbar.toolbarRowInVerticalBar
 import build.wallet.ui.components.card.CardContainer
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
+import build.wallet.ui.app.core.form.FormScreenLargeTitleBlock
+import build.wallet.ui.components.layout.AdaptiveLayout
 import build.wallet.ui.components.layout.Divider
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.layoutWidthClass
 import build.wallet.ui.components.list.ListItem
 import build.wallet.ui.components.tab.CircularTabRow
 import build.wallet.ui.components.toolbar.Toolbar
@@ -74,6 +84,11 @@ class AppearancePreferenceBodyModel(
   val onSectionSelected: (AppearanceSection) -> Unit,
   val themePreferenceString: String,
   val onThemePreferenceClick: () -> Unit,
+  val showHomeActionToggles: Boolean = true,
+  val isBuyVisible: Boolean = true,
+  val onBuyVisibilityChanged: (Boolean) -> Unit = {},
+  val isSellVisible: Boolean = true,
+  val onSellVisibilityChanged: (Boolean) -> Unit = {},
   val fiatCurrencyPreferenceString: String,
   val onFiatCurrencyPreferenceClick: () -> Unit,
   val bitcoinDisplayPreferenceString: String,
@@ -114,19 +129,24 @@ class AppearancePreferenceBodyModel(
       }
     }
 
-    Box(
+    BoxWithConstraints(
       modifier = modifier
         .fillMaxSize()
         .background(WalletTheme.colors.background)
         .imePadding()
     ) {
+      if (layoutWidthClass == LayoutWidthClass.Expanded) {
+        AppearancePreferenceTwoPane(title = title)
+        return@BoxWithConstraints
+      }
+
       Column(
         modifier = Modifier
           .fillMaxSize()
           .verticalScroll(scrollState)
           .padding(horizontal = APPEARANCE_HORIZONTAL_PADDING)
       ) {
-        Spacer(modifier = Modifier.height(appearanceToolbarReservedHeight()))
+        Spacer(modifier = Modifier.height(appearanceToolbarReservedHeight(toolbar)))
 
         Label(
           modifier = Modifier
@@ -151,34 +171,7 @@ class AppearancePreferenceBodyModel(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        CircularTabRow(
-          items = AppearanceSection.entries.map { stringResource(it.label) }.toImmutableList(),
-          selectedItemIndex = selectedSection.ordinal,
-          onClick = { index -> onSectionSelected(AppearanceSection.entries[index]) }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        AnimatedContent(
-          targetState = selectedSection,
-          modifier = Modifier.fillMaxWidth(),
-          transitionSpec = {
-            fadeIn(tween(200, delayMillis = 90))
-              .togetherWith(fadeOut(tween(90)))
-          }
-        ) { section ->
-          Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            appearanceSectionModels(section).forEach { listGroupModel ->
-              AppearancePreferenceDesignSystemListGroup(
-                model = listGroupModel,
-                modifier = Modifier.fillMaxWidth()
-              )
-            }
-          }
-        }
+        AppearanceSectionTabsAndSettings()
 
         Spacer(modifier = Modifier.height(24.dp))
       }
@@ -187,6 +180,94 @@ class AppearancePreferenceBodyModel(
         title = title,
         collapseProgress = { collapseProgress }
       )
+    }
+  }
+
+  /**
+   * Expanded-window layout: the title and subline on the left, and the Home preview, section tabs
+   * and their settings on the right, top aligned with the title.
+   */
+  @Composable
+  private fun AppearancePreferenceTwoPane(title: String) {
+    Column(modifier = Modifier.fillMaxSize()) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .wrapContentWidth(Alignment.CenterHorizontally)
+          .widthIn(max = AdaptiveLayout.TwoPaneMaxWidth)
+          .padding(horizontal = AdaptiveLayout.OuterPadding)
+      ) {
+        Toolbar(model = toolbar.copy(title = null))
+      }
+      TwoPaneRow(
+        modifier = Modifier.weight(1f),
+        start = {
+          Column(
+            modifier = Modifier
+              .fillMaxSize()
+              .verticalScroll(rememberScrollState())
+              .padding(bottom = AdaptiveLayout.FooterBottomPadding)
+          ) {
+            FormScreenLargeTitleBlock(eyebrow = null, title = title)
+            header.sublineModel?.let { sublineModel ->
+              Label(
+                modifier = Modifier.padding(top = 8.dp),
+                model = sublineModel,
+                type = LabelType.Body2Regular,
+                treatment = LabelTreatment.Secondary
+              )
+            }
+          }
+        }
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            // Lines the preview up with the top of the title.
+            .padding(top = APPEARANCE_LARGE_TITLE_TOP_SPACING)
+            // Inside the scroll, so the list runs to the bottom edge and rests this far above it.
+            .padding(bottom = AdaptiveLayout.FooterBottomPadding)
+        ) {
+          moneyHomeHero.render(modifier = Modifier.fillMaxWidth())
+          Spacer(modifier = Modifier.height(16.dp))
+          AppearanceSectionTabsAndSettings()
+        }
+      }
+    }
+  }
+
+  /** The section tabs and the selected section's settings, for both layouts. */
+  @Suppress("MultipleEmitters")
+  @Composable
+  private fun AppearanceSectionTabsAndSettings() {
+    CircularTabRow(
+      items = AppearanceSection.entries.map { stringResource(it.label) }.toImmutableList(),
+      selectedItemIndex = selectedSection.ordinal,
+      onClick = { index -> onSectionSelected(AppearanceSection.entries[index]) }
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    AnimatedContent(
+      targetState = selectedSection,
+      modifier = Modifier.fillMaxWidth(),
+      transitionSpec = {
+        fadeIn(tween(200, delayMillis = 90))
+          .togetherWith(fadeOut(tween(90)))
+      }
+    ) { section ->
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        appearanceSectionModels(section).forEach { listGroupModel ->
+          AppearancePreferenceDesignSystemListGroup(
+            model = listGroupModel,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+      }
     }
   }
 
@@ -243,12 +324,13 @@ class AppearancePreferenceBodyModel(
     collapseProgress: () -> Float,
   ) {
     val topPadding = collapsibleToolbarTopPadding()
+    val rowHeight = appearanceToolbarRowHeight(toolbar)
     Box(
       modifier = Modifier
         .fillMaxWidth()
         .height(
           topPadding +
-            APPEARANCE_TOOLBAR_HEIGHT +
+            rowHeight +
             APPEARANCE_TOOLBAR_BOTTOM_PADDING +
             APPEARANCE_TOOLBAR_BOTTOM_GRADIENT_HEIGHT
         )
@@ -256,7 +338,7 @@ class AppearancePreferenceBodyModel(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(topPadding + APPEARANCE_TOOLBAR_HEIGHT + APPEARANCE_TOOLBAR_BOTTOM_PADDING)
+          .height(topPadding + rowHeight + APPEARANCE_TOOLBAR_BOTTOM_PADDING)
           .background(WalletTheme.colors.background)
       ) {
         Box(
@@ -267,8 +349,9 @@ class AppearancePreferenceBodyModel(
               end = APPEARANCE_HORIZONTAL_PADDING
             )
             .fillMaxWidth()
-            .height(APPEARANCE_TOOLBAR_HEIGHT)
+            .height(rowHeight)
         ) {
+          // Composed even without a row, so its buttons still show in the vertical bar.
           Toolbar(
             model = ToolbarModel(
               leadingAccessory = toolbar.leadingAccessory,
@@ -278,18 +361,20 @@ class AppearancePreferenceBodyModel(
             showDesignSystemChrome = false
           )
 
-          Label(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(
-                start = if (toolbar.leadingAccessory != null) APPEARANCE_INLINE_TITLE_START_PADDING else 0.dp,
-                end = APPEARANCE_INLINE_TITLE_END_PADDING
-              )
-              .align(Alignment.CenterStart)
-              .graphicsLayer { alpha = collapseProgress() },
-            text = title,
-            type = LabelType.Title2
-          )
+          if (rowHeight > 0.dp) {
+            Label(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                  start = if (toolbar.leadingAccessory != null) APPEARANCE_INLINE_TITLE_START_PADDING else 0.dp,
+                  end = APPEARANCE_INLINE_TITLE_END_PADDING
+                )
+                .align(Alignment.CenterStart)
+                .graphicsLayer { alpha = collapseProgress() },
+              text = title,
+              type = LabelType.Title2
+            )
+          }
         }
       }
 
@@ -313,12 +398,16 @@ class AppearancePreferenceBodyModel(
 
   private fun appearanceSectionModels(section: AppearanceSection): List<ListGroupModel> {
     return when (section) {
-      AppearanceSection.DISPLAY -> listOf(
+      AppearanceSection.DISPLAY ->
         displaySectionContent(
           themePreferenceString = themePreferenceString,
-          onThemePreferenceClick = onThemePreferenceClick
-        ).listGroupModel
-      )
+          onThemePreferenceClick = onThemePreferenceClick,
+          showHomeActionToggles = showHomeActionToggles,
+          isBuyVisible = isBuyVisible,
+          onBuyVisibilityChanged = onBuyVisibilityChanged,
+          isSellVisible = isSellVisible,
+          onSellVisibilityChanged = onSellVisibilityChanged
+        ).map(FormMainContentModel.ListGroup::listGroupModel)
       AppearanceSection.CURRENCY ->
         currencySectionContent(
           fiatCurrencyPreferenceString = fiatCurrencyPreferenceString,
@@ -342,6 +431,7 @@ class AppearancePreferenceBodyModel(
 }
 
 @Composable
+@ReadOnlyComposable
 private fun appearanceDividerColor(): Color {
   return if (LocalTheme.current == Theme.DARK) {
     WalletTheme.colors.foreground30
@@ -369,21 +459,61 @@ private fun ListItemModel.designSystemAppearanceItemModel(): ListItemModel {
 private fun displaySectionContent(
   themePreferenceString: String,
   onThemePreferenceClick: () -> Unit,
-): FormMainContentModel.ListGroup {
-  return FormMainContentModel.ListGroup(
-    listGroupModel = ListGroupModel(
-      items = immutableListOf(
-        ListItemModel(
-          title = "Theme",
-          sideText = themePreferenceString,
-          sideTextTint = ListItemSideTextTint.SECONDARY,
-          trailingAccessory = ListItemAccessory.drillIcon(tint = IconTint.On30),
-          onClick = onThemePreferenceClick
+  showHomeActionToggles: Boolean,
+  isBuyVisible: Boolean,
+  onBuyVisibilityChanged: (Boolean) -> Unit,
+  isSellVisible: Boolean,
+  onSellVisibilityChanged: (Boolean) -> Unit,
+): List<FormMainContentModel.ListGroup> {
+  return buildList {
+    add(
+      FormMainContentModel.ListGroup(
+        listGroupModel = ListGroupModel(
+          items = immutableListOf(
+            ListItemModel(
+              title = "Theme",
+              sideText = themePreferenceString,
+              sideTextTint = ListItemSideTextTint.SECONDARY,
+              trailingAccessory = ListItemAccessory.drillIcon(tint = IconTint.On30),
+              onClick = onThemePreferenceClick
+            )
+          ),
+          style = ListGroupStyle.CARD_GROUP_DIVIDER
         )
-      ),
-      style = ListGroupStyle.CARD_GROUP_DIVIDER
+      )
     )
-  )
+    if (showHomeActionToggles) {
+      add(
+        FormMainContentModel.ListGroup(
+          listGroupModel = ListGroupModel(
+            items = immutableListOf(
+              ListItemModel(
+                title = "Hide Buy on home screen",
+                trailingAccessory = ListItemAccessory.SwitchAccessory(
+                  model = SwitchModel(
+                    checked = !isBuyVisible,
+                    onCheckedChange = { hidden -> onBuyVisibilityChanged(!hidden) },
+                    testTag = "appearance-display-hide-buy-toggle"
+                  )
+                )
+              ),
+              ListItemModel(
+                title = "Hide Sell on home screen",
+                trailingAccessory = ListItemAccessory.SwitchAccessory(
+                  model = SwitchModel(
+                    checked = !isSellVisible,
+                    onCheckedChange = { hidden -> onSellVisibilityChanged(!hidden) },
+                    testTag = "appearance-display-hide-sell-toggle"
+                  )
+                )
+              )
+            ),
+            style = ListGroupStyle.CARD_GROUP_DIVIDER
+          )
+        )
+      )
+    }
+  }
 }
 
 private fun currencySectionContent(
@@ -453,7 +583,7 @@ private fun privacySectionContent(
     listGroupModel = ListGroupModel(
       items = immutableListOf(
         ListItemModel(
-          title = "Hide balance on home screen",
+          title = "Obscure balance on home screen",
           trailingAccessory = ListItemAccessory.SwitchAccessory(
             model = SwitchModel(
               checked = isHideBalanceEnabled,
@@ -468,6 +598,14 @@ private fun privacySectionContent(
     )
   )
 }
+
+@Snapshot
+val SnapshotHost.appearancePreferenceDisplaySelectedBuyAndSellHidden
+  get() = appearancePreferenceSnapshotModel(
+    selectedSection = AppearanceSection.DISPLAY,
+    isBuyVisible = false,
+    isSellVisible = false
+  )
 
 @Snapshot
 val SnapshotHost.appearancePreferenceCurrencySelectedPriceGraphOn
@@ -487,18 +625,23 @@ private fun appearancePreferenceSnapshotModel(
   selectedSection: AppearanceSection,
   isBitcoinPriceCardEnabled: Boolean = false,
   isHideBalanceEnabled: Boolean = false,
+  isBuyVisible: Boolean = true,
+  isSellVisible: Boolean = true,
 ) = AppearancePreferenceBodyModel(
   onBack = {},
   moneyHomeHero = MoneyHomeHeroModel(
     "$0", "0 sats",
     isHidden = isHideBalanceEnabled,
     isPriceGraphEnabled = isBitcoinPriceCardEnabled,
-    selectedSection = selectedSection
+    selectedSection = selectedSection,
+    actions = moneyHomeHeroActions(isBuyVisible = isBuyVisible, isSellVisible = isSellVisible)
   ),
   selectedSection = selectedSection,
   onSectionSelected = {},
   themePreferenceString = "System",
   onThemePreferenceClick = {},
+  isBuyVisible = isBuyVisible,
+  isSellVisible = isSellVisible,
   fiatCurrencyPreferenceString = "USD",
   onFiatCurrencyPreferenceClick = {},
   bitcoinDisplayPreferenceString = "sats",
@@ -517,11 +660,20 @@ private val APPEARANCE_TOOLBAR_BOTTOM_PADDING: Dp = 8.dp
 private val APPEARANCE_TOOLBAR_BOTTOM_GRADIENT_HEIGHT: Dp = 20.dp
 
 @Composable
-private fun appearanceToolbarReservedHeight(): Dp =
+private fun appearanceToolbarReservedHeight(toolbar: ToolbarModel): Dp =
   collapsibleToolbarTopPadding() +
-    APPEARANCE_TOOLBAR_HEIGHT +
+    appearanceToolbarRowHeight(toolbar) +
     APPEARANCE_TOOLBAR_BOTTOM_PADDING +
     APPEARANCE_TOOLBAR_BOTTOM_GRADIENT_HEIGHT
+
+/**
+ * The row holding the toolbar's buttons and the collapsed inline title. Left out beside the folded
+ * iPhone Duo's vertical bar once the buttons move there (see [toolbarRowInVerticalBar]).
+ */
+@Composable
+private fun appearanceToolbarRowHeight(toolbar: ToolbarModel): Dp =
+  if (toolbarRowInVerticalBar(toolbar.copy(title = null))) 0.dp else APPEARANCE_TOOLBAR_HEIGHT
+
 private val APPEARANCE_LARGE_TITLE_TOP_SPACING: Dp = 24.dp
 private val APPEARANCE_INLINE_TITLE_START_PADDING: Dp = 56.dp
 private val APPEARANCE_INLINE_TITLE_END_PADDING: Dp = 56.dp

@@ -1,0 +1,24 @@
+{
+    "module-identifier": "org.jetbrains.compose.ui:ui-uikit-iosarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "ui-uikit-iosArm64Cinterop-utilsMain-1.11.1.klib": "f049a7d96b9af8fbf1e3770c148c580e805840a137a126207ca9fe37076596fd",
+                        "ui-uikit-iosArm64Main-1.11.1.klib": "a20db2610b3c9b42b87cb1e015d9866ad06b3c02fbaef0e46b4f1ea5dd9fad5f"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "ui-uikit-iosarm64-1.11.1-metadata.jar": "6278cacfd3935bf226a40a8c591846cdcb61adf3b062b7c371c6464452a896b7"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

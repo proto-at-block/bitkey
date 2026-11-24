@@ -7,6 +7,7 @@ import build.wallet.bitkey.app.AppSpendingPublicKey
 import build.wallet.bitkey.f8e.F8eSpendingKeyset
 import build.wallet.bitkey.f8e.F8eSpendingPublicKey
 import build.wallet.bitkey.f8e.FullAccountId
+import build.wallet.bitkey.f8e.ChangeCommitment
 import build.wallet.bitkey.hardware.HwSpendingPublicKey
 import build.wallet.bitkey.spending.SpendingKeyset
 import build.wallet.cloud.backup.csek.SealedSsek
@@ -22,9 +23,7 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * Retrieves all spending keysets for a given account from the f8e server.
- * This API is intended for non-private (legacy/public-descriptor) wallets.
- * Private multisig wallets may return a different payload shape, but this client
- * is primarily used to enumerate server-known keysets for standard, non-private wallet accounts.
+ * Supports legacy descriptors and private keysets, including optional commitment metadata.
  */
 interface ListKeysetsF8eClient {
   suspend fun listKeysets(
@@ -104,7 +103,20 @@ data class PrivateMultisigRemoteKeyset(
   val hardwarePublicKey: String,
   @SerialName("server_pub")
   val serverPublicKey: String,
-) : RemoteKeyset
+  @SerialName("change_commitment")
+  val changeCommitment: ChangeCommitment? = null,
+) : RemoteKeyset {
+
+  /** Refresh metadata without replacing locally held derivation material. */
+  fun updateMetadata(keyset: SpendingKeyset): SpendingKeyset {
+    require(keyset.f8eSpendingKeyset.keysetId == keysetId) { "Keyset ID mismatch" }
+    return keyset.copy(
+      f8eSpendingKeyset = keyset.f8eSpendingKeyset.copy(
+        changeCommitment = changeCommitment
+      )
+    )
+  }
+}
 
 private object RemoteKeysetSerializer : JsonContentPolymorphicSerializer<RemoteKeyset>(RemoteKeyset::class) {
   override fun selectDeserializer(element: JsonElement) =

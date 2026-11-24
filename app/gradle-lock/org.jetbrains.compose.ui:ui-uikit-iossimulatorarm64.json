@@ -1,0 +1,24 @@
+{
+    "module-identifier": "org.jetbrains.compose.ui:ui-uikit-iossimulatorarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "ui-uikit-iosSimulatorArm64Cinterop-utilsMain-1.11.1.klib": "4e0cb312ea576c780c3117834889ed3651802d3d2a5b4c55cfd64f5b33f71aa6",
+                        "ui-uikit-iosSimulatorArm64Main-1.11.1.klib": "ea0c8fbb9a7e9e9ae0a36f40c8cffe45027a697195ad56a5e166d7441616dc74"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "ui-uikit-iossimulatorarm64-1.11.1-metadata.jar": "6278cacfd3935bf226a40a8c591846cdcb61adf3b062b7c371c6464452a896b7"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

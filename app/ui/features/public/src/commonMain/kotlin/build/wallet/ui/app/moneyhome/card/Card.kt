@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import build.wallet.statemachine.moneyhome.card.CardModel
@@ -103,6 +104,7 @@ fun BitcoinPriceCardContainer(
 }
 
 @Composable
+@NonRestartableComposable
 fun StatusCardContainer(
   modifier: Modifier = Modifier,
   model: CardModel.Status,

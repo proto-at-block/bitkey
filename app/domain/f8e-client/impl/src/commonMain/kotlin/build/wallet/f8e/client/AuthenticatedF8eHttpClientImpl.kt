@@ -16,7 +16,7 @@ import kotlinx.coroutines.async
 @BitkeyInject(AppScope::class)
 class AuthenticatedF8eHttpClientImpl(
   appCoroutineScope: CoroutineScope,
-  private val authenticatedF8eHttpClientFactory: AuthenticatedF8eHttpClientFactory,
+  authenticatedF8eHttpClientFactory: AuthenticatedF8eHttpClientFactory,
 ) : AuthenticatedF8eHttpClient {
   private val httpClient = appCoroutineScope.async(Dispatchers.IO, start = LAZY) {
     authenticatedF8eHttpClientFactory.createClient()

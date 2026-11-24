@@ -12,13 +12,18 @@ class SmartBarUiStateMachineImpl : SmartBarUiStateMachine {
   @Composable
   override fun model(props: SmartBarUiProps): SmartBarModel? {
     return when (props.transferAmountState) {
-      AmountEqualOrAboveBalanceUiState -> SmartBarModel(
-        title = LabelModel.StringWithStyledSubstringModel.from(
-          string = "Send Max (balance minus fees)",
-          substringToColor = mapOf("(balance minus fees)" to ON60)
-        ),
-        onClick = props.onSendMaxClick
-      )
+      AmountEqualOrAboveBalanceUiState -> {
+        // Send Max leaves locked coins out, so it sends the unlocked balance.
+        val explanation =
+          if (props.hasLockedCoins) "(unlocked balance minus fees)" else "(balance minus fees)"
+        SmartBarModel(
+          title = LabelModel.StringWithStyledSubstringModel.from(
+            string = "Send Max $explanation",
+            substringToColor = mapOf(explanation to ON60)
+          ),
+          onClick = props.onSendMaxClick
+        )
+      }
       else -> null
     }
   }

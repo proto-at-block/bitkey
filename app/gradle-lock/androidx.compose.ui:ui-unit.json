@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.ui:ui-unit",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-unit-metadata-1.10.0.jar": "54e052bdd08ce99266917ef427070221ff067c2b10b2299518ed337185f36da8"
+                        "ui-unit-metadata-1.11.2.jar": "ff05810f33af8c6a86779e3d8ad85ce853ce71ee46a00c4fb0e0286bd8b4be3b"
                     }
                 }
             ],

@@ -2,16 +2,28 @@
     "module-identifier": "com.android.tools.build:aapt2-proto",
     "components": [
         {
-            "version": "8.10.1-12782657",
+            "version": "9.0.0-14304508",
             "variants": [
                 {
                     "artifacts": {
-                        "aapt2-proto-8.10.1-12782657.jar": "542852b381e0b6f7886e2de0baa3680ec60c6209c34e1cb90645a689b6122dd4"
+                        "aapt2-proto-9.0.0-14304508.jar": "2335bab7fd8269ee98d3843410c4a5553d31dd71f9a22f49b21a676d3139c882"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
+                "build-classpath"
+            ]
+        },
+        {
+            "version": "9.5.1-16666295",
+            "variants": [
+                {
+                    "artifacts": {
+                        "aapt2-proto-9.5.1-16666295.jar": "b1831a9100faeb46aa353bac5b144518baea6eb69162658969e22e629f5f8f54"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
                 "gradle-plugins[bitkey]"
             ]
         }

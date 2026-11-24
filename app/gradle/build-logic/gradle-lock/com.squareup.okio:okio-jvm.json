@@ -1,0 +1,18 @@
+{
+    "module-identifier": "com.squareup.okio:okio-jvm",
+    "components": [
+        {
+            "version": "3.6.0",
+            "variants": [
+                {
+                    "artifacts": {
+                        "okio-jvm-3.6.0.jar": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

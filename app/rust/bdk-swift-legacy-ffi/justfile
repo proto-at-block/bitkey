@@ -1,0 +1,35 @@
+default:
+  just --list
+
+# Rebuild the existing Swift package archives without changing its headers or Swift API.
+vendor-framework:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  . ../../bin/activate-hermit
+
+  repo_root="$(cd ../../../ && pwd)"
+  mkdir -p "$repo_root/app/rust/_build/rust"
+  install -m 755 ../remap-rustc-paths.sh "$repo_root/app/rust/_build/rust/remap-rustc-paths.sh"
+  export BDK_REMAP_ROOT="$repo_root"
+  export RUSTC_WRAPPER="$repo_root/app/rust/_build/rust/remap-rustc-paths.sh"
+
+  if [ "$(uname -s)" != Darwin ]; then
+    echo "Rebuilding the legacy Swift framework requires macOS and Xcode" >&2
+    exit 1
+  fi
+
+  export IPHONEOS_DEPLOYMENT_TARGET=15.0
+  target_dir="${CARGO_TARGET_DIR:-../_build/rust/vendor-legacy-target}"
+  export CARGO_TARGET_DIR="$target_dir"
+  targets=(aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios)
+  rustup target add "${targets[@]}"
+  for target in "${targets[@]}"; do
+    cargo build --locked -p bdk-swift-legacy-ffi --profile release-smaller --target "$target"
+  done
+
+  framework=../../third_party/spm/bdk-swift-legacy/Artifacts/bdkFFILegacy.xcframework
+  cp "$target_dir/aarch64-apple-ios/release-smaller/libbdkffi_legacy.a" "$framework/ios-arm64/libbdkffi_legacy.a"
+  lipo -create \
+    "$target_dir/aarch64-apple-ios-sim/release-smaller/libbdkffi_legacy.a" \
+    "$target_dir/x86_64-apple-ios/release-smaller/libbdkffi_legacy.a" \
+    -output "$framework/ios-arm64_x86_64-simulator/libbdkffi_legacy.a"

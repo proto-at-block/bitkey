@@ -61,7 +61,7 @@ class UtxoConsolidationUiStateMachineImpl(
     return when (val currentState = state) {
       is PreparingUtxoConsolidation -> {
         LaunchedEffect("prepare-utxo-consolidation-$preparationCount") {
-          utxoConsolidationService.prepareUtxoConsolidation()
+          utxoConsolidationService.prepareUtxoConsolidation(props.context)
             .onSuccess { consolidationParamsList ->
               // TODO(W-9710): implement support for different consolidation types
               val consolidationParams = consolidationParamsList.single()

@@ -1,4 +1,5 @@
 use std::{collections::BTreeMap, error::Error, fmt::Display};
+pub mod change_commitment;
 pub mod common;
 
 use bitcoin::{

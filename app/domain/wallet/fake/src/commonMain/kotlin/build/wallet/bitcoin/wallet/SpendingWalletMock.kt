@@ -12,6 +12,7 @@ import build.wallet.bitcoin.address.someBitcoinAddress
 import build.wallet.bitcoin.balance.BitcoinBalance
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeePolicy
+import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.bitcoin.transactions.BitcoinTransaction
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.transactions.Psbt
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.datetime.Instant
 import kotlin.time.Duration
 
 class SpendingWalletMock(
@@ -43,10 +45,30 @@ class SpendingWalletMock(
     unspentOutputsFlow.value = emptyList()
   }
 
+  var syncResult: Result<Unit, Error> = Ok(Unit)
+
   override suspend fun sync(): Result<Unit, Error> {
     syncCalls.add(Unit)
+    return syncResult
+  }
+
+  /** Recorded in [syncCalls] as [WideLookaheadSync], so tests can tell it apart from [sync]. */
+  override suspend fun syncWithWideLookahead(): Result<Unit, Error> {
+    syncCalls.add(WideLookaheadSync)
     return Ok(Unit)
   }
+
+  var fullScanResult: Result<Unit, Error> = Ok(Unit)
+
+  /** Recorded in [syncCalls] as [FullScan], so tests can tell it apart from an ordinary sync. */
+  override suspend fun fullScan(): Result<Unit, Error> {
+    syncCalls.add(FullScan)
+    return fullScanResult
+  }
+
+  data object FullScan
+
+  data object WideLookaheadSync
 
   override fun launchPeriodicSync(
     scope: CoroutineScope,
@@ -65,8 +87,11 @@ class SpendingWalletMock(
   var newAddressInfoResult: Result<BitcoinAddressInfo, Error> =
     Ok(BitcoinAddressInfo(address = someBitcoinAddress, index = 0u))
 
+  /** Answers the next calls to [getNewAddressInfo] in order, before [newAddressInfoResult]. */
+  val newAddressInfoResults = mutableListOf<Result<BitcoinAddressInfo, Error>>()
+
   override suspend fun getNewAddressInfo(): Result<BitcoinAddressInfo, Error> {
-    return newAddressInfoResult
+    return newAddressInfoResults.removeFirstOrNull() ?: newAddressInfoResult
   }
 
   var peekAddressResult: Result<BitcoinAddress, Error> = Ok(someBitcoinAddress)
@@ -118,9 +143,31 @@ class SpendingWalletMock(
     return Ok(psbt.copy(base64 = "${psbt.base64} ${signature(identifier)}"))
   }
 
+  val reservedChange = mutableListOf<Psbt>()
+
+  override suspend fun reserveChange(psbt: Psbt): Result<Unit, Error> {
+    reservedChange += psbt
+    return Ok(Unit)
+  }
+
+  val recordedBroadcasts = mutableListOf<Psbt>()
+
+  override suspend fun recordBroadcastTransaction(
+    psbt: Psbt,
+    broadcastTime: Instant,
+  ): Result<Unit, Error> {
+    recordedBroadcasts += psbt
+    return Ok(Unit)
+  }
+
   fun reset() {
+    syncResult = Ok(Unit)
+    fullScanResult = Ok(Unit)
+    reservedChange.clear()
+    recordedBroadcasts.clear()
     newAddressResult = Ok(someBitcoinAddress)
     newAddressInfoResult = Ok(BitcoinAddressInfo(address = someBitcoinAddress, index = 0u))
+    newAddressInfoResults.clear()
     peekAddressResult = Ok(someBitcoinAddress)
     revealAddressResult = Ok(someBitcoinAddress)
     balanceFlow.value = null
@@ -129,15 +176,30 @@ class SpendingWalletMock(
     signPsbtResult = null
     createSignedPsbtResult = null
     createSignedPsbtResults.clear()
+    createSignedPsbtResultsByFeeRate.clear()
     lastCreateSignedPsbtConstructionType = null
     createPsbtResult = null
     createPsbtResults.clear()
+    createPsbtResultsByFeePolicy.clear()
+    lastCreatePsbtCoinSelectionStrategy = null
+    createPsbtCoinSelectionStrategies.clear()
+    createPsbtResultsByCoinSelectionStrategy.clear()
     isMineResult = Ok(false)
   }
 
   var createPsbtResult: Result<Psbt, Throwable>? = null
+  var lastCreatePsbtCoinSelectionStrategy: CoinSelectionStrategy? = null
+
+  /** Every strategy [createPsbt] was called with, in order. */
+  val createPsbtCoinSelectionStrategies = mutableListOf<CoinSelectionStrategy>()
+
+  /** Takes precedence over the other [createPsbt] results. */
+  val createPsbtResultsByCoinSelectionStrategy =
+    mutableMapOf<CoinSelectionStrategy, Result<Psbt, Throwable>>()
   val createPsbtResults =
     mutableMapOf<BitcoinAddress, Result<Psbt, Throwable>>()
+  val createPsbtResultsByFeePolicy =
+    mutableMapOf<FeePolicy, Result<Psbt, Throwable>>()
 
   override suspend fun createPsbt(
     recipientAddress: BitcoinAddress,
@@ -145,6 +207,10 @@ class SpendingWalletMock(
     feePolicy: FeePolicy,
     coinSelectionStrategy: CoinSelectionStrategy,
   ): Result<Psbt, Throwable> {
+    lastCreatePsbtCoinSelectionStrategy = coinSelectionStrategy
+    createPsbtCoinSelectionStrategies += coinSelectionStrategy
+    createPsbtResultsByCoinSelectionStrategy[coinSelectionStrategy]?.let { return it }
+    createPsbtResultsByFeePolicy[feePolicy]?.let { return it }
     createPsbtResult?.let { return it }
     createPsbtResults[recipientAddress]?.let { return it }
     val feeAmount = when (feePolicy) {
@@ -167,6 +233,8 @@ class SpendingWalletMock(
   var createSignedPsbtResult: Result<Psbt, Throwable>? = null
   val createSignedPsbtResults =
     mutableMapOf<BitcoinAddress, Result<Psbt, Throwable>>()
+  val createSignedPsbtResultsByFeeRate =
+    mutableMapOf<FeeRate, Result<Psbt, Throwable>>()
   var lastCreateSignedPsbtConstructionType: SpendingWallet.PsbtConstructionMethod? = null
 
   override suspend fun createSignedPsbt(
@@ -177,6 +245,9 @@ class SpendingWalletMock(
 
     if (constructionType is SpendingWallet.PsbtConstructionMethod.Regular) {
       createSignedPsbtResults[constructionType.recipientAddress]?.let { return it }
+      (constructionType.feePolicy as? FeePolicy.Rate)?.let { policy ->
+        createSignedPsbtResultsByFeeRate[policy.feeRate]?.let { return it }
+      }
     }
 
     val feeAmount = if (constructionType is SpendingWallet.PsbtConstructionMethod.Regular) {

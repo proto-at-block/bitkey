@@ -4,4 +4,4 @@ This module contains [Ktor client](https://ktor.io/) for fromagerie (`f8e`) serv
 
 Endpoints use JSON schemas for content negotiation.
 
-Definitions of endpoints can be found in [Swagger UI](https://api.dev.wallet.build/docs/swagger-ui/).
+OpenAPI definitions of endpoints are listed at [`/docs`](https://api.dev.wallet.build/docs).

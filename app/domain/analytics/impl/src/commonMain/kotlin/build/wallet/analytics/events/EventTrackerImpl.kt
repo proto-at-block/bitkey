@@ -7,11 +7,13 @@ import build.wallet.account.analytics.AppInstallation
 import build.wallet.account.analytics.AppInstallationDao
 import build.wallet.analytics.events.screen.EventTrackerCountInfo
 import build.wallet.analytics.events.screen.EventTrackerFingerprintScanStatsInfo
+import build.wallet.analytics.events.screen.EventTrackerHardwareBatteryInfo
 import build.wallet.analytics.events.screen.EventTrackerScreenInfo
 import build.wallet.analytics.v1.Action
 import build.wallet.analytics.v1.Action.*
 import build.wallet.analytics.v1.Event
 import build.wallet.analytics.v1.FingerprintScanStats
+import build.wallet.analytics.v1.HardwareBatteryInfo
 import build.wallet.bitkey.account.Account
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.di.AppScope
@@ -31,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
 
 @BitkeyInject(AppScope::class)
 class EventTrackerImpl(
@@ -53,7 +56,11 @@ class EventTrackerImpl(
   private val analyticsTrackingPreference: AnalyticsTrackingPreference,
 ) : EventTracker {
   private sealed interface ActionType {
-    data class Generic(val action: Action, val screenId: String?) : ActionType
+    data class Generic(
+      val action: Action,
+      val screenId: String?,
+      val eventTime: Instant?,
+    ) : ActionType
 
     data class ScreenView(val screenInfo: EventTrackerScreenInfo) : ActionType
 
@@ -62,14 +69,19 @@ class EventTrackerImpl(
     data class FingerprintScanStats(
       val fingerprintScanStatsInfo: EventTrackerFingerprintScanStatsInfo,
     ) : ActionType
+
+    data class HardwareBattery(
+      val batteryInfo: EventTrackerHardwareBatteryInfo,
+    ) : ActionType
   }
 
   override fun track(
     action: Action,
     context: EventTrackerContext?,
+    eventTime: Instant?,
   ) {
     track(
-      ActionType.Generic(action, context?.name)
+      ActionType.Generic(action, context?.name, eventTime)
     )
   }
 
@@ -94,12 +106,17 @@ class EventTrackerImpl(
     track(ActionType.FingerprintScanStats(eventTrackerFingerprintScanStatsInfo))
   }
 
+  override fun track(eventTrackerHardwareBatteryInfo: EventTrackerHardwareBatteryInfo) {
+    track(ActionType.HardwareBattery(eventTrackerHardwareBatteryInfo))
+  }
+
   private fun track(actionType: ActionType) {
     val action = when (actionType) {
       is ActionType.Generic -> actionType.action
       is ActionType.ScreenView -> ACTION_APP_SCREEN_IMPRESSION
       is ActionType.Count -> ACTION_APP_COUNT
       is ActionType.FingerprintScanStats -> ACTION_HW_FINGERPRINT_SCAN_STATS
+      is ActionType.HardwareBattery -> ACTION_HW_BATTERY_INFO
     }
 
     val screenId = when (actionType) {
@@ -107,6 +124,7 @@ class EventTrackerImpl(
       is ActionType.ScreenView -> actionType.screenInfo.screenId
       is ActionType.Count -> null
       is ActionType.FingerprintScanStats -> null
+      is ActionType.HardwareBattery -> null
     }
 
     val countId = when (actionType) {
@@ -114,6 +132,7 @@ class EventTrackerImpl(
       is ActionType.ScreenView -> null
       is ActionType.Count -> actionType.countInfo.counterId
       is ActionType.FingerprintScanStats -> null
+      is ActionType.HardwareBattery -> null
     }
 
     val count = when (actionType) {
@@ -121,6 +140,7 @@ class EventTrackerImpl(
       is ActionType.ScreenView -> 0
       is ActionType.Count -> actionType.countInfo.count
       is ActionType.FingerprintScanStats -> 0
+      is ActionType.HardwareBattery -> 0
     }
 
     val fingerprintScanStats = when (actionType) {
@@ -128,9 +148,31 @@ class EventTrackerImpl(
       is ActionType.ScreenView -> null
       is ActionType.Count -> null
       is ActionType.FingerprintScanStats -> actionType.fingerprintScanStatsInfo.stats
+      is ActionType.HardwareBattery -> null
     }
 
-    createAndLogEvent(action, screenId, countId, count, fingerprintScanStats)
+    val hardwareBatteryInfo = when (actionType) {
+      is ActionType.HardwareBattery -> actionType.batteryInfo.batteryInfo
+      else -> null
+    }
+
+    val eventTime = when (actionType) {
+      is ActionType.Generic -> actionType.eventTime
+      is ActionType.ScreenView -> null
+      is ActionType.Count -> null
+      is ActionType.FingerprintScanStats -> null
+      is ActionType.HardwareBattery -> null
+    }
+
+    createAndLogEvent(
+      action,
+      screenId,
+      countId,
+      count,
+      fingerprintScanStats,
+      hardwareBatteryInfo,
+      eventTime
+    )
   }
 
   private fun createAndLogEvent(
@@ -139,6 +181,8 @@ class EventTrackerImpl(
     countId: String?,
     count: Int,
     fingerprintScanStats: FingerprintScanStats?,
+    hardwareBatteryInfo: HardwareBatteryInfo?,
+    eventTime: Instant?,
   ) {
     appCoroutineScope.launch {
       val account = getCurrentAccount()
@@ -170,7 +214,7 @@ class EventTrackerImpl(
 
       val event =
         Event(
-          event_time = clock.now().toString(),
+          event_time = (eventTime ?: clock.now()).toString(),
           session_id = appSessionManager.getSessionId(),
           account_id = accountId,
           action = action,
@@ -186,7 +230,8 @@ class EventTrackerImpl(
           app_installation_id = appInstallationId,
           fiat_currency_preference = fiatCurrencyPreference.textCode.code,
           bitcoin_display_preference = bitcoinDisplayUnit.name,
-          fingerprint_scan_stats = fingerprintScanStats
+          fingerprint_scan_stats = fingerprintScanStats,
+          hardware_battery_info = hardwareBatteryInfo
         )
 
       // Always add the event to the local store

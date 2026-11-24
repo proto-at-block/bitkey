@@ -13,6 +13,7 @@ import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.filter
 import io.kotest.property.arbitrary.merge
 import io.kotest.property.arbitrary.of
+import io.kotest.property.arbitrary.orNull
 import io.kotest.property.arbitrary.string
 import io.kotest.property.arbitrary.withEdgecases
 import io.kotest.property.checkAll
@@ -877,7 +878,7 @@ class SupportTicketFormValidatorImplTests : DescribeSpec({
           Arb.of(
             listOf(' ', '\t', '\n', '\r').map { Codepoint(it.code) }
           )
-      ).withEdgecases(null, "")
+      ).withEdgecases("").orNull()
 
     val Arb.Companion.validText: Arb<String> get() =
       Arb.string(

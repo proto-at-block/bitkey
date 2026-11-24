@@ -10,6 +10,6 @@ import io.kotest.core.extensions.Extension
 internal inline fun <reified T : Extension> TestConfiguration.extensionLazy(
   createExtension: () -> T,
 ): T {
-  val existingExtension = registeredExtensions().filterIsInstance<T>().singleOrNull()
+  val existingExtension = extensions().filterIsInstance<T>().singleOrNull()
   return existingExtension ?: extension(createExtension())
 }

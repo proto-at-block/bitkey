@@ -2,17 +2,16 @@
     "module-identifier": "io.github.java-diff-utils:java-diff-utils",
     "components": [
         {
-            "version": "4.12",
+            "version": "4.16",
             "variants": [
                 {
                     "artifacts": {
-                        "java-diff-utils-4.12.jar": "9990a2039778f6b4cc94790141c2868864eacee0620c6c459451121a901cd5b5"
+                        "java-diff-utils-4.16.jar": "620403030d676a4a27f780a3acec7438dee1b1651a1c804fa6bb11bb07399a6f"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "kotlin-compiler"
+                "build-classpath"
             ]
         }
     ]

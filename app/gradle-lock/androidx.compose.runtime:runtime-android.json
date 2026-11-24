@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.runtime:runtime-android",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime.aar": "612d36c21865a0008e889a2515c088cbd3b2210891f23acfe458abb63030d92a"
+                        "runtime.aar": "57331c640ad33f1f61e0d76d4e0abd637b45dafab37467d50758ec1fd47bb2f4"
                     }
                 }
             ],

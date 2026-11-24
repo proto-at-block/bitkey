@@ -41,6 +41,7 @@ private class LightStyleDictionaryIcons : StyleDictionaryIcons {
       ArrowRight -> Res.drawable.market_arrow_right
       ArrowUp -> Res.drawable.market_arrow_up
       ArrowUpRight -> Res.drawable.small_icon_arrow_up_right
+      ArrowsUpDown -> Res.drawable.market_up_down
       BitcoinStroked -> Res.drawable.market_bitcoin
       Bitkey -> Res.drawable.market_bitkey_fill
       BitkeySend -> Res.drawable.market_bitkey_arrow_up
@@ -138,6 +139,7 @@ private class LightStyleDictionaryIcons : StyleDictionaryIcons {
       EllipsisHorizontal -> Res.drawable.market_ellipsis_horizontal
       FileUpload -> Res.drawable.market_file_upload
       XCircleFill -> Res.drawable.market_x_circle_fill
+      Globe -> Res.drawable.market_globe
     }
 }
 

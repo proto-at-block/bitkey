@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.ui:ui-util-android",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-util.aar": "75259f110f0dc1272977e02e4eb591e71ebbdee136e0b21d76c9fd326372c909"
+                        "ui-util.aar": "06ccfaf7c8bc1c5f6ea263233c47d585b5a5e51afba29c3d2149596f54622597"
                     }
                 }
             ],

@@ -98,7 +98,7 @@ class AccessCloudBackupUiStateMachineImpl(
           CloudSignInFailedScreenModel(
             onContactSupport = {
               state = ShowingCustomerSupportUiState(
-                urlString = "https://support.bitkey.world/hc/en-us"
+                urlString = "https://support.bitkey.world/hc"
               )
             },
             onBack = props.onExit,

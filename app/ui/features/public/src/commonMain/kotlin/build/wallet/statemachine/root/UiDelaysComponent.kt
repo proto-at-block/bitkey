@@ -41,4 +41,7 @@ interface UiDelaysComponent {
   @Provides
   fun provideRemainingRecoveryDelayWordsUpdateFrequency() =
     RemainingRecoveryDelayWordsUpdateFrequency()
+
+  @Provides
+  fun provideChainTipRefreshInterval() = ChainTipRefreshInterval()
 }

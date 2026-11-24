@@ -2,16 +2,16 @@
     "module-identifier": "org.jetbrains.compose.components:components-resources-iosSimulatorArm64",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "library-iosSimulatorArm64Main-1.10.0-rc02.klib": "7ae3b375dda942513c9dcd61204b467d3a82ca064a58e4560ae2d909efaa1425"
+                        "library-iosSimulatorArm64Main-1.11.1.klib": "391cac60ccb0ef562c7e885bcbdf9267473d26fec24d538e3a3484e162b58b60"
                     }
                 },
                 {
                     "artifacts": {
-                        "library-iossimulatorarm64-1.10.0-rc02-metadata.jar": "60c05136956525ff474677f914698eaedacbcbcf78caf47d45c650a6474a3fae"
+                        "library-iossimulatorarm64-1.11.1-metadata.jar": "7274ae0c2e463248986403f784d6a468fc3d99188d8210610eb0712dee6f7e48"
                     }
                 }
             ],

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.desktop:desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "desktop-metadata-1.10.0-rc02.jar": "089e24417bf9f6c34eec5720eebb2cbcc82ea2855ecef90133eb17e1079d5868"
+                        "desktop-metadata-1.11.1.jar": "b85e1550ccd2cf8ebe53bf081ccbfb3d69af61a5f355b8fcb11b2e8a7f7aa214"
                     }
                 }
             ],

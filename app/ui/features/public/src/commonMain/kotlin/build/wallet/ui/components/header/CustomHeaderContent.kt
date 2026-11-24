@@ -349,7 +349,7 @@ private fun ScanAnimation() {
 
         val activated = BooleanArray(count)
         val dotSizes = FloatArray(count) { SCAN_DOT_SIZE_RESTING }
-        val dotColorTs = FloatArray(count) { 0f }
+        val dotColorTs = FloatArray(count)
 
         if (proximity > 0f) {
           activateSpokeDots(dots, proximity, activated, dotSizes, dotColorTs)

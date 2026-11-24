@@ -1,0 +1,64 @@
+// Mac CI only. Maven Central rate-limits the Mac workers' shared egress (HTTP 429), so resolve
+// Maven Central and the Gradle Plugin Portal through Block Artifactory instead. Repositories are
+// rewritten in place, so their order, and that of private repositories, is kept.
+import org.gradle.api.artifacts.dsl.RepositoryHandler
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+def mavenCentralMirror = 'https://global.block-artifacts.com/artifactory/maven-central/'
+def pluginPortalMirror = 'https://global.block-artifacts.com/artifactory/gradle-plugins/'
+
+def mirrors = [
+    'https://repo.maven.apache.org/maven2': mavenCentralMirror,
+    'https://repo1.maven.org/maven2': mavenCentralMirror,
+    'https://plugins.gradle.org/m2': pluginPortalMirror,
+]
+
+// Plugin requests that fall back to the portal without a pluginManagement block.
+if (System.getProperty('org.gradle.internal.plugins.portal.url.override') == null) {
+    System.setProperty('org.gradle.internal.plugins.portal.url.override', pluginPortalMirror)
+}
+
+// Artifactory's maven-central remote doesn't serve the Kotlin/Native compiler archive (the POM
+// resolves, the archive 404s). Fetch only that module from JetBrains' GitHub releases, through
+// Artifactory's github remote.
+def addKotlinNativeDistribution = { RepositoryHandler repositories ->
+    repositories.exclusiveContent {
+        forRepository {
+            repositories.ivy {
+                name = 'KotlinNativeDistribution'
+                url = 'https://global.block-artifacts.com/artifactory/github/JetBrains/kotlin/releases/download/'
+                patternLayout {
+                    artifact('v[revision]/[artifact]-[revision]-[classifier].[ext]')
+                }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule('org.jetbrains.kotlin', 'kotlin-native-prebuilt') }
+    }
+}
+
+def mirrorRepositories = { RepositoryHandler repositories, boolean resolvesKotlinNative ->
+    def kotlinNativeAdded = false
+    repositories.withType(MavenArtifactRepository).all { repository ->
+        def mirror = mirrors[repository.url.toString().replaceAll('/+$', '')]
+        if (mirror == null) {
+            return
+        }
+        repository.url = mirror
+        if (resolvesKotlinNative && mirror == mavenCentralMirror && !kotlinNativeAdded) {
+            kotlinNativeAdded = true
+            addKotlinNativeDistribution(repositories)
+        }
+    }
+}
+
+gradle.beforeSettings { settings ->
+    mirrorRepositories(settings.pluginManagement.repositories, false)
+    mirrorRepositories(settings.buildscript.repositories, false)
+    mirrorRepositories(settings.dependencyResolutionManagement.repositories, true)
+}
+
+gradle.allprojects { project ->
+    mirrorRepositories(project.buildscript.repositories, false)
+    mirrorRepositories(project.repositories, true)
+}

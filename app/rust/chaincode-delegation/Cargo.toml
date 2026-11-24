@@ -11,5 +11,9 @@ workspace = true
 
 [dependencies]
 bitcoin = { workspace = true }
-crypto = { workspace = true }
+crypto = { workspace = true, features = ["chaincode_delegation"] }
 miniscript = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -24,6 +24,12 @@ class NetworkReachabilityProviderFake : NetworkReachabilityProvider {
     return f8eEnvironmentReachabilityFlow
   }
 
+  val bitcoinNetworkReachabilityFlow = MutableStateFlow(NetworkReachability.REACHABLE)
+
+  override fun bitcoinNetworkReachabilityFlow(): StateFlow<NetworkReachability> {
+    return bitcoinNetworkReachabilityFlow
+  }
+
   override suspend fun updateNetworkReachabilityForConnection(
     httpClient: HttpClient?,
     reachability: NetworkReachability,
@@ -41,5 +47,6 @@ class NetworkReachabilityProviderFake : NetworkReachabilityProvider {
     hasConnection = true
     internetReachabilityFlow.value = NetworkReachability.REACHABLE
     f8eEnvironmentReachabilityFlow.value = NetworkReachability.REACHABLE
+    bitcoinNetworkReachabilityFlow.value = NetworkReachability.REACHABLE
   }
 }

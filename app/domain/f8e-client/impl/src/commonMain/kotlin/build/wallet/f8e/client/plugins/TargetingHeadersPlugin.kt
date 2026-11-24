@@ -47,6 +47,7 @@ val TargetingHeadersPlugin = createClientPlugin(
     request.headers.append(CustomHeaders.APP_VERSION, platformInfo.application_version)
     request.headers.append(CustomHeaders.OS_TYPE, platformInfo.os_type.name)
     request.headers.append(CustomHeaders.OS_VERSION, platformInfo.os_version)
-    request.headers.append(CustomHeaders.DEVICE_REGION, countryCodeGuesser.countryCode())
+    val region = request.attributes.getOrNull(DeviceRegionAttribute) ?: countryCodeGuesser.countryCode()
+    request.headers.append(CustomHeaders.DEVICE_REGION, region)
   }
 }

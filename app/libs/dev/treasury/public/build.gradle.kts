@@ -21,6 +21,12 @@ kotlin {
       }
     }
 
+    commonTest {
+      dependencies {
+        implementation(projects.domain.walletFake)
+      }
+    }
+
     val commonJvmMain by getting {
       dependencies {
         implementation(libs.kmp.aws.secretsmanager)

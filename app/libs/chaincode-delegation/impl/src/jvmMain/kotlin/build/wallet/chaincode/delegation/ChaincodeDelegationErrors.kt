@@ -1,6 +1,7 @@
 package build.wallet.chaincode.delegation
 
 import build.wallet.catchingResult
+import build.wallet.rust.core.AppChangeCommitmentException
 import build.wallet.rust.core.ChaincodeDelegationException
 import com.github.michaelbull.result.mapBoth
 import com.github.michaelbull.result.mapError
@@ -15,7 +16,11 @@ internal inline infix fun <T, V : Any> T.runCatchingChaincodeDelegationError(
 ): ChaincodeDelegationResult<V> =
   catchingResult { block() }
     .mapError {
-      (it as? ChaincodeDelegationException)?.toChaincodeDelegationError() ?: ChaincodeDelegationError.Unknown(it, it.message)
+      when (it) {
+        is ChaincodeDelegationException -> it.toChaincodeDelegationError()
+        is AppChangeCommitmentException -> it.toChaincodeDelegationError()
+        else -> ChaincodeDelegationError.Unknown(it, it.message)
+      }
     }
     .let {
       it.mapBoth(
@@ -39,3 +44,14 @@ internal fun ChaincodeDelegationException.toChaincodeDelegationError(): Chaincod
     is ChaincodeDelegationException.InvalidPsbt -> ChaincodeDelegationError.InvalidPsbt(cause, message)
   }
 }
+
+internal fun AppChangeCommitmentException.toChaincodeDelegationError(): ChaincodeDelegationError =
+  when (this) {
+    is AppChangeCommitmentException.InvalidState -> ChaincodeDelegationError.ChangeCommitmentInvalidState(this, message)
+    is AppChangeCommitmentException.RootMismatch -> ChaincodeDelegationError.ChangeCommitmentRootMismatch(this, message)
+    is AppChangeCommitmentException.OutOfWindow -> ChaincodeDelegationError.ChangeCommitmentOutOfWindow(
+      index.toLong(), rangeStart.toLong(), rangeEnd.toLong(), this, message
+    )
+    is AppChangeCommitmentException.InvalidOutput -> ChaincodeDelegationError.ChangeCommitmentInvalidOutput(this, message)
+    is AppChangeCommitmentException.Derivation -> ChaincodeDelegationError.TweakComputation(this, message)
+  }

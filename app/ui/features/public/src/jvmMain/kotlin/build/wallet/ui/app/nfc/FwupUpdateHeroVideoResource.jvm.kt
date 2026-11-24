@@ -1,6 +1,7 @@
 package build.wallet.ui.app.nfc
 
 import androidx.compose.foundation.Image
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,6 +19,7 @@ import org.jetbrains.compose.resources.painterResource
  * blank/animated stub.
  */
 @Composable
+@ReadOnlyComposable
 internal actual fun fwupUpdateHeroVideoResource(
   hardwareType: HardwareType,
   theme: Theme,

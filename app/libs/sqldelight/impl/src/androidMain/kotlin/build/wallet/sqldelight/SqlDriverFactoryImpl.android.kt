@@ -16,6 +16,7 @@ import build.wallet.platform.config.AppVariant
 import build.wallet.platform.random.UuidGenerator
 import build.wallet.store.EncryptedKeyValueStoreFactory
 import com.github.michaelbull.result.getError
+import kotlinx.coroutines.CancellationException
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
@@ -80,6 +81,8 @@ class SqlDriverFactoryImpl(
     return try {
       val encryptedFactory = createAndVerifyEncryptedFactory(dataBaseName, dataBaseSchema)
       openAndForceEncryptedDriver(dataBaseName, dataBaseSchema, encryptedFactory, driverCallback)
+    } catch (e: CancellationException) {
+      throw e
     } catch (error: Throwable) {
       val failureFileState = databaseFileState(dataBaseName)
       logDatabaseOpenFailure(

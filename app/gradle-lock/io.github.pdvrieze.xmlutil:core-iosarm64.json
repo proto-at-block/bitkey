@@ -1,0 +1,23 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:core-iosarm64",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "core-iosArm64Main-0.91.3.klib": "1aea09213f358d557382caf48c67b94e25b40d93c87ae10780dac8e6dc59d0f9"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "core-iosarm64-0.91.3-metadata.jar": "0426a62ae443b81b658c8094fbd37030a5476c04a573f6c46d2979bab17fbf84"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

@@ -130,6 +130,11 @@ data class NfcSessionConfig(
    * continuations in confirmable flows on real hardware.
    */
   val resolvedDeviceInfoOverride: FirmwareDeviceInfo? = null,
+  /**
+   * Name for the Bitkey in the tap prompt, e.g. "old Bitkey" in flows where the user has
+   * two devices. Defaults to "Bitkey" when null.
+   */
+  val tapPromptDeviceName: String? = null,
 )
 
 class NfcSessionUIStateMachineProps<T>(
@@ -158,6 +163,7 @@ class NfcSessionUIStateMachineProps<T>(
   val showNativeSheetOnIos: Boolean get() = config.showNativeSheetOnIos
   val showDeviceConfirmation: Boolean get() = config.showDeviceConfirmation
   val skipLostHardwareCheck: Boolean get() = config.skipLostHardwareCheck
+  val tapPromptDeviceName: String? get() = config.tapPromptDeviceName
 
   /**
    * Backward-compatible constructor that maintains existing callsite signatures.
@@ -183,6 +189,7 @@ class NfcSessionUIStateMachineProps<T>(
     hardwareTypeOverride: HardwareType? = null,
     showDeviceConfirmation: Boolean = false,
     skipLostHardwareCheck: Boolean = false,
+    tapPromptDeviceName: String? = null,
   ) : this(
     session = session,
     onSuccess = onSuccess,
@@ -204,7 +211,8 @@ class NfcSessionUIStateMachineProps<T>(
       showNativeSheetOnIos = showNativeSheetOnIos,
       hardwareTypeOverride = hardwareTypeOverride,
       showDeviceConfirmation = showDeviceConfirmation,
-      skipLostHardwareCheck = skipLostHardwareCheck
+      skipLostHardwareCheck = skipLostHardwareCheck,
+      tapPromptDeviceName = tapPromptDeviceName
     )
   )
 
@@ -219,6 +227,7 @@ class NfcSessionUIStateMachineProps<T>(
     onError: (NfcException) -> Boolean = { false },
     hardwareTypeOverride: HardwareType? = null,
     skipFirmwareTelemetry: Boolean = false,
+    tapPromptDeviceName: String? = null,
   ) : this(
     session = transaction::session,
     onSuccess = transaction::onSuccess,
@@ -235,7 +244,8 @@ class NfcSessionUIStateMachineProps<T>(
       onError = onError,
       hardwareTypeOverride = hardwareTypeOverride,
       showDeviceConfirmation = transaction.showDeviceConfirmation,
-      skipFirmwareTelemetry = skipFirmwareTelemetry
+      skipFirmwareTelemetry = skipFirmwareTelemetry,
+      tapPromptDeviceName = tapPromptDeviceName
     )
   )
 
@@ -362,7 +372,8 @@ class NfcSessionUIStateMachineImpl(
             nfcFlowName = props.eventTrackerContext.name,
             maxNfcRetryAttempts = nfcSessionRetryAttemptsFeatureFlag.intValue(),
             showDeviceConfirmation = props.showDeviceConfirmation,
-            skipLostHardwareCheck = props.skipLostHardwareCheck
+            skipLostHardwareCheck = props.skipLostHardwareCheck,
+            tapPromptDeviceName = props.tapPromptDeviceName
           ),
           transaction = props.session,
           onEvent = { event ->
@@ -426,7 +437,7 @@ class NfcSessionUIStateMachineImpl(
         when (currentState) {
           is Searching -> {
             NfcBodyModel(
-              text = "Hold your Bitkey to the back of your phone",
+              text = "Hold your ${props.tapPromptDeviceName ?: "Bitkey"} to the back of your phone",
               status = SearchingState(onCancel = props.onCancel),
               hardwareType = hardwareType ?: HardwareType.W3,
               showNativeSheetOnIos = props.showNativeSheetOnIos,

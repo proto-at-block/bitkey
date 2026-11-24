@@ -183,6 +183,7 @@ class SignTransactionNfcSessionUiStateMachineImpl(
               status = SignTransactionNfcBodyModel.Status.Searching,
               hardwareType = sessionHardwareType,
               showNativeSheetOnIos = props.showNativeSheetOnIos,
+              tapPromptDeviceName = props.tapPromptDeviceName,
               onHelpClick = onHelpClick,
               eventTrackerScreenInfo = EventTrackerScreenInfo(NFC_INITIATE, props.eventTrackerContext, eventTrackerShouldTrack = false)
             ).asFullScreen(
@@ -218,6 +219,7 @@ class SignTransactionNfcSessionUiStateMachineImpl(
               status = SignTransactionNfcBodyModel.Status.LostConnection(transferProgress),
               hardwareType = sessionHardwareType,
               showNativeSheetOnIos = props.showNativeSheetOnIos,
+              tapPromptDeviceName = props.tapPromptDeviceName,
               onHelpClick = onHelpClick,
               eventTrackerScreenInfo = EventTrackerScreenInfo(NFC_INITIATE, props.eventTrackerContext, eventTrackerShouldTrack = false)
             ).asFullScreen(
@@ -616,7 +618,8 @@ class SignTransactionNfcSessionUiStateMachineImpl(
                 )
               },
               asyncNfcSigning = false,
-              maxNfcRetryAttempts = nfcSessionRetryAttemptsFeatureFlag.intValue()
+              maxNfcRetryAttempts = nfcSessionRetryAttemptsFeatureFlag.intValue(),
+              tapPromptDeviceName = props.tapPromptDeviceName
             ),
           transaction = { session, commands ->
             val onProgress: (Float) -> Unit = { progressFloat ->

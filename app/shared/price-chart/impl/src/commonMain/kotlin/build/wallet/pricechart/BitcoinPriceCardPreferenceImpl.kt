@@ -9,6 +9,7 @@ import build.wallet.di.BitkeyInject
 import build.wallet.logging.logFailure
 import build.wallet.sqldelight.asFlowOfOneOrNull
 import build.wallet.sqldelight.awaitAsOneOrNullResult
+import build.wallet.sqldelight.awaitTransaction
 import build.wallet.sqldelight.awaitTransactionWithResult
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.get
@@ -52,7 +53,7 @@ class BitcoinPriceCardPreferenceImpl(
   override suspend fun set(enabled: Boolean): Result<Unit, DbError> {
     return databaseProvider.database()
       .bitcoinPriceCardPreferenceQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         setBitcoinPriceCardPreference(enabled)
       }.onSuccess {
         if (enabled) {

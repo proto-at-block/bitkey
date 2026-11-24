@@ -7,6 +7,9 @@ import build.wallet.bitcoin.BitcoinNetworkType.SIGNET
 import build.wallet.bitkey.auth.AppAuthPublicKeysMock
 import build.wallet.bitkey.auth.AppGlobalAuthKeyHwSignatureMock
 import build.wallet.bitkey.f8e.FullAccountIdMock
+import build.wallet.bitkey.f8e.ChangeCommitment
+import kotlinx.datetime.Instant
+import kotlinx.coroutines.flow.first
 import build.wallet.bitkey.hardware.HwAuthPublicKey
 import build.wallet.bitkey.keybox.AppKeyBundleMock
 import build.wallet.bitkey.keybox.AppKeyBundleMock2
@@ -80,6 +83,30 @@ class KeyboxDaoImplTests : FunSpec({
     )
   }
 
+  test("replacing active keyset rejects stale metadata writes") {
+    dao.saveKeyboxAsActive(keybox2) shouldBe Ok(Unit)
+    val replacement = keyset2.copy(localId = "replacement")
+    dao.saveKeyboxAsActive(keybox2.withNewSpendingKeyset(replacement)) shouldBe Ok(Unit)
+    dao.updateChangeCommitmentMetadata(keybox2.localId, keyset2) shouldBe Ok(false)
+    dao.activeKeybox().first().get()!!.activeSpendingKeyset.localId shouldBe "replacement"
+  }
+
+  test("metadata update preserves rotated auth keys and other keybox state") {
+    dao.saveKeyboxAsActive(keybox2) shouldBe Ok(Unit)
+    val newer = keybox2.copy(canUseKeyboxKeysets = false)
+    dao.saveKeyboxAsActive(newer) shouldBe Ok(Unit)
+    val newHwAuthKey = HwAuthPublicKey(Secp256k1PublicKey("rotated-hw-auth"))
+    dao.rotateKeyboxAuthKeys(newer, AppAuthPublicKeysMock, newHwAuthKey).get().shouldNotBeNull()
+    val commitment = ChangeCommitment("ab".repeat(32), 11000, 12000, 1, Instant.parse("2026-10-05T00:00:00Z"))
+    val metadata = keyset2.copy(f8eSpendingKeyset = keyset2.f8eSpendingKeyset.copy(changeCommitment = commitment))
+    dao.updateChangeCommitmentMetadata(keybox2.localId, metadata) shouldBe Ok(true)
+    val persisted = dao.activeKeybox().first().get().shouldNotBeNull()
+    persisted.canUseKeyboxKeysets shouldBe false
+    persisted.activeHwKeyBundle.authKey shouldBe newHwAuthKey
+    persisted.activeAppKeyBundle.authKey shouldBe AppAuthPublicKeysMock.appGlobalAuthPublicKey
+    persisted.activeSpendingKeyset.f8eSpendingKeyset.changeCommitment shouldBe commitment
+  }
+
   test("save and activate new keybox") {
     dao.activeKeybox().test {
       awaitItem().shouldBe(Ok(null))
@@ -88,6 +115,19 @@ class KeyboxDaoImplTests : FunSpec({
 
       awaitItem().shouldBe(Ok(keybox1))
     }
+  }
+
+  test("commitment metadata persists through keybox storage and replacement") {
+    val committed = keyset2.copy(
+      f8eSpendingKeyset = keyset2.f8eSpendingKeyset.copy(
+        changeCommitment = ChangeCommitment("ab".repeat(32), 11000, 12000, 1, Instant.parse("2026-10-05T00:00:00Z"))
+      )
+    )
+    val keybox = keybox2.copy(activeSpendingKeyset = committed, keysets = listOf(committed))
+    dao.saveKeyboxAsActive(keybox) shouldBe Ok(Unit)
+    dao.activeKeybox().first() shouldBe Ok(keybox)
+    val refreshedDao = KeyboxDaoImpl(databaseProvider)
+    refreshedDao.activeKeybox().first() shouldBe Ok(keybox)
   }
 
   test("save and activate new keybox for onboarding, onboarding keybox") {

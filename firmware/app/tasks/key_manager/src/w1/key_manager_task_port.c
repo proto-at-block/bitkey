@@ -93,6 +93,12 @@ out:
 
 void key_manager_task_register_listeners(void) {}
 
+uint32_t key_manager_task_change_commitment_wait_ms(void) {
+  return IPC_TIMEOUT_MAX;
+}
+
+void key_manager_task_change_commitment_tick(void) {}
+
 void key_manager_task_handle_sign_start(ipc_ref_t* message) {
   fwpb_wallet_cmd* cmd = proto_get_cmd((uint8_t*)message->object, message->length);
   fwpb_wallet_rsp* rsp = proto_get_rsp();
@@ -147,6 +153,60 @@ void key_manager_task_handle_sweep_sign_stream_start(ipc_ref_t* message) {
 
   LOGE("W1 does not support streaming sweep signing");
   proto_send_rsp(cmd, rsp);
+}
+
+// Batch sweep signing (tags 105 to 110). W1 does not support it.
+
+// Replies to a batch sweep command that this port does not implement: FEATURE_NOT_SUPPORTED
+// when the command decodes, INVALID_ARGUMENT when it does not. `rsp_tag` is the command's
+// wallet_rsp tag, or 0 when the command has no dedicated rsp message.
+static void batch_sweep_reply_not_supported(ipc_ref_t* message, pb_size_t rsp_tag) {
+  // proto_get_cmd frees the routed buffer and returns NULL when decoding fails (host builds;
+  // embedded builds assert). Keep the routed seq so that failure still gets a reply.
+  uint32_t seq = 0;
+  if (ipc_proto_owns_buffer((uint8_t*)message->object) &&
+      message->length >= sizeof(ipc_proto_routed_cmd_t)) {
+    seq = ((ipc_proto_routed_cmd_t*)message->object)->seq;
+  }
+
+  fwpb_wallet_cmd* cmd = proto_get_cmd((uint8_t*)message->object, message->length);
+  fwpb_wallet_rsp* rsp = proto_get_rsp();
+  rsp->which_msg = rsp_tag;
+
+  if (cmd == NULL) {
+    LOGE("Batch sweep cmd decode failed");
+    rsp->status = fwpb_status_INVALID_ARGUMENT;
+    proto_send_rsp_with_seq(seq, rsp);
+    return;
+  }
+
+  rsp->status = fwpb_status_FEATURE_NOT_SUPPORTED;
+  LOGE("W1 does not support batch sweep signing");
+  proto_send_rsp(cmd, rsp);
+}
+
+void key_manager_task_handle_batch_sweep_start(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, 0);
+}
+
+void key_manager_task_handle_batch_sweep_transfer(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, fwpb_wallet_rsp_batch_sweep_transfer_rsp_tag);
+}
+
+void key_manager_task_handle_batch_sweep_finalize(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, 0);
+}
+
+void key_manager_task_handle_batch_sweep_sign(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, 0);
+}
+
+void key_manager_task_handle_batch_sweep_get_signatures(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, fwpb_wallet_rsp_batch_sweep_get_signatures_rsp_tag);
+}
+
+void key_manager_task_handle_batch_sweep_status(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, fwpb_wallet_rsp_batch_sweep_status_rsp_tag);
 }
 
 void key_manager_task_try_deferred_sign(void) {
@@ -214,6 +274,17 @@ void key_manager_task_handle_get_tx_signatures_batch(ipc_ref_t* message) {
 
 void key_manager_task_try_sap_deferred_sign(void) {
   LOGE("W1 does not support sign action proof");
+}
+
+void key_manager_task_handle_derive_change_commitment(ipc_ref_t* message) {
+  fwpb_wallet_cmd* cmd = proto_get_cmd((uint8_t*)message->object, message->length);
+  fwpb_wallet_rsp* rsp = proto_get_rsp();
+  rsp->status = fwpb_status_FEATURE_NOT_SUPPORTED;
+  proto_send_rsp(cmd, rsp);
+}
+
+void key_manager_task_handle_change_commitment_result(ipc_ref_t* message) {
+  key_manager_task_handle_derive_change_commitment(message);
 }
 
 void key_manager_task_handle_sign_action_proof(ipc_ref_t* message) {

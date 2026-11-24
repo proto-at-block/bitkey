@@ -3,8 +3,10 @@
 
 package build.wallet.gradle.logic.extensions
 
+import build.wallet.gradle.logic.ANDROID_PACKAGING_EXCLUDES
 import build.wallet.gradle.logic.AndroidLibPlugin
 import build.wallet.gradle.logic.KotlinBasePlugin
+import build.wallet.gradle.logic.gradle.addDependency
 import build.wallet.gradle.logic.gradle.apply
 import build.wallet.gradle.logic.gradle.configureJvmTestLogging
 import build.wallet.gradle.logic.gradle.kotlin
@@ -15,7 +17,12 @@ import build.wallet.gradle.logic.gradle.sourceSets
 import build.wallet.gradle.logic.structure.isFakeModule
 import build.wallet.gradle.logic.structure.isImplModule
 import build.wallet.gradle.logic.structure.isPublicModule
+import build.wallet.gradle.logic.structure.namespace
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.internal.tasks.testing.filter.DefaultTestFilter
+import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.creating
 import org.gradle.kotlin.dsl.getValue
@@ -23,6 +30,7 @@ import org.gradle.kotlin.dsl.getting
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSet
 import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSetTree.Companion.integrationTest
 import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSetTree.Companion.main
@@ -49,7 +57,8 @@ fun KotlinMultiplatformExtension.targets(
       if (jvm || android) {
         group("commonJvm") {
           if (jvm) withJvm()
-          if (android) withAndroidTarget()
+          // Matches both `androidTarget()` and the `com.android.kotlin.multiplatform.library` target.
+          if (android) withCompilations { it.target.platformType == KotlinPlatformType.androidJvm }
         }
       }
       if (ios) group("ios") { withIos() }
@@ -151,8 +160,20 @@ private fun Project.configureJUnit(sourceSet: KotlinSourceSet) {
 
 /**
  * Configure Android target.
+ *
+ * Modules use the `com.android.kotlin.multiplatform.library` target, except modules that apply
+ * `build.wallet.android.lib` themselves. Those keep `androidTarget()` and the Android library
+ * plugin's build types.
  */
 private fun KotlinMultiplatformExtension.configureAndroidTarget(project: Project) {
+  if (project.pluginManager.hasPlugin("com.android.library")) {
+    configureLegacyAndroidTarget(project)
+  } else {
+    configureAndroidLibraryTarget(project)
+  }
+}
+
+private fun KotlinMultiplatformExtension.configureLegacyAndroidTarget(project: Project) {
   project.pluginManager.apply<AndroidLibPlugin>()
 
   androidTarget()
@@ -163,6 +184,45 @@ private fun KotlinMultiplatformExtension.configureAndroidTarget(project: Project
     }
   }
 }
+
+private fun KotlinMultiplatformExtension.configureAndroidLibraryTarget(project: Project) {
+  project.pluginManager.apply("com.android.kotlin.multiplatform.library")
+
+  val libs = project.libs
+  androidLibrary {
+    namespace = "build.wallet.${project.namespace}"
+    compileSdk = libs.versions.android.sdk.compile.get().toInt()
+    minSdk = libs.versions.android.sdk.min.get().toInt()
+    buildToolsVersion = libs.versions.android.build.tools.get()
+    enableCoreLibraryDesugaring = true
+    // Most of the modules do not use Resources - disable by default.
+    // Resources can be enabled with `buildLogic { androidResources() }`.
+    androidResources.enable = false
+    packaging.resources.excludes += ANDROID_PACKAGING_EXCLUDES
+
+    withHostTest {
+      // Return default values when mockable Android APIs are called instead of throwing.
+      isReturnDefaultValues = true
+    }
+    if (project.file("src/androidDeviceTest").exists()) {
+      withDeviceTest {
+        instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+      }
+    }
+  }
+  project.dependencies.addDependency("coreLibraryDesugaring", libs.android.tools.desugarJdkLibs)
+
+  sourceSets.matching { it.name == "androidHostTest" }.configureEach {
+    project.configureJUnit(sourceSet = this)
+  }
+}
+
+/**
+ * Configures the `com.android.kotlin.multiplatform.library` target.
+ */
+internal fun KotlinMultiplatformExtension.androidLibrary(
+  configure: KotlinMultiplatformAndroidLibraryTarget.() -> Unit,
+) = (this as ExtensionAware).extensions.configure(KotlinMultiplatformAndroidLibraryTarget::class.java, configure)
 
 /**
  * Configure iOS Native target.
@@ -195,13 +255,6 @@ private fun KotlinMultiplatformExtension.configureIosTarget(project: Project) {
       description = "Executes Kotlin/Native unit tests for all available targets."
       group = "Verification"
 
-      // For running tests on an arm64 compatible host.
-      project.tasks.findByName("iosX64Test")?.let {
-        dependsOn(it)
-      }
-
-      // For running tests on host that are arm64 compatible.
-      // For running tests on a non-arm64 compatible host.
       project.tasks.findByName("iosSimulatorArm64Test")?.let {
         dependsOn(it)
       }
@@ -246,8 +299,7 @@ private fun Project.configureTests() {
   // Only apply tests in :public and :impl modules (skip :fake and :testing)
   if (!shouldConfigureTests) return
 
-  // Apply Kotest Multiplatform plugin to be able to run tests targeting iOS.
-  pluginManager.apply(libs.plugins.kotest.kmp)
+  configureKotestNativeTests()
 
   kotlin {
     sourceSets {
@@ -262,6 +314,60 @@ private fun Project.configureTests() {
               implementation(libs.kmp.test.kotest.property)
               implementation(libs.kmp.test.kotlin.coroutines)
               implementation(libs.kmp.test.turbine)
+            }
+          }
+        }
+    }
+  }
+}
+
+/**
+ * Kotest discovers Kotlin/Native specs with its KSP processor, so wire it into each iOS test
+ * compilation. The Kotest Gradle plugin would do the same, but it also forwards `--tests` filters on
+ * JVM and Android test tasks in a form that drops wildcard support, so we don't apply it.
+ */
+private fun Project.configureKotestNativeTests() {
+  pluginManager.apply(libs.plugins.ksp)
+
+  kotlin {
+    targets.withType<KotlinNativeTarget>().configureEach {
+      val target = this
+      val kspConfigurationName = "ksp${target.name.replaceFirstChar { it.uppercase() }}Test"
+      configurations.matching { it.name == kspConfigurationName }.configureEach {
+        dependencies.addLater(libs.kmp.test.kotest.symbol.processor)
+      }
+
+      // iOS test tasks don't fail when they discover no tests (see configureIosTarget), so a broken
+      // processor setup would let them pass without running anything. Fail instead when the
+      // target's test sources declare Kotest specs but the run produced no test reports.
+      val testSources = files(
+        provider {
+          target.compilations.getByName("test").allKotlinSourceSets.map { it.kotlin.sourceDirectories }
+        }
+      ).asFileTree.matching { include("**/*.kt") }
+
+      tasks.withType<KotlinNativeTest>()
+        .matching { it.name == "${target.name}Test" }
+        .configureEach {
+          val junitXmlDir = reports.junitXml.outputLocation
+          val taskPath = path
+          val projectPath = project.path
+          val targetName = target.name
+          doLast {
+            val isFiltered = filter.includePatterns.isNotEmpty() ||
+              (filter as? DefaultTestFilter)?.commandLineIncludePatterns.orEmpty().isNotEmpty()
+            if (isFiltered) return@doLast
+
+            val declaresSpecs = testSources.any { it.readText().contains("io.kotest.core.spec.style.") }
+            val reportedTests = junitXmlDir.get().asFile
+              .listFiles { file -> file.extension == "xml" }
+              .orEmpty()
+              .isNotEmpty()
+            if (declaresSpecs && !reportedTests) {
+              throw GradleException(
+                "$taskPath ran no tests, but $projectPath declares Kotest specs for $targetName. " +
+                  "Check that the Kotest KSP processor is wired into this target."
+              )
             }
           }
         }

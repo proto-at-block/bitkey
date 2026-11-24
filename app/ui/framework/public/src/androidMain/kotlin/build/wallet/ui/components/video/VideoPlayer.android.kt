@@ -3,8 +3,10 @@ package build.wallet.ui.components.video
 import android.graphics.Outline
 import android.graphics.Path
 import android.graphics.drawable.ColorDrawable
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -90,6 +92,10 @@ private fun SurfaceVideoPlayer(
         updateTopCornerOutline(topCornerRadiusPx)
         addView(
           VideoView(context).apply {
+            // Videos are muted; avoid audio-focus Binder calls that can block the UI on teardown.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+              setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE)
+            }
             if (useSurfaceOnTopWorkaround) {
               setZOrderOnTop(true)
               background = ColorDrawable(backgroundColor.toArgb())

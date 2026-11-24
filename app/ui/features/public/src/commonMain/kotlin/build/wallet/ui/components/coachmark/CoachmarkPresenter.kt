@@ -4,38 +4,37 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
 import build.wallet.ui.model.coachmark.CoachmarkModel
 
 /**
  * Presenter composable to help display a popover coachmark (Coachmark.kt)
- * @param yOffset The y offset to apply to the coachmark.
  * @param model The model to use to display the coachmark.
+ * @param modifier Modifier applied to the coachmark, e.g. to position it.
+ * @param alignment Where to align the coachmark within the presenter, which fills its parent.
  */
+// The presenter fills its parent; modifier positions the coachmark inside it.
+@Suppress("ModifierNotUsedAtRoot")
 @Composable
 fun CoachmarkPresenter(
-  yOffset: Float,
   model: CoachmarkModel,
-  renderedSize: (IntSize) -> Unit = {},
+  modifier: Modifier = Modifier,
+  alignment: Alignment = Alignment.TopStart,
 ) {
   Box(
     modifier =
       Modifier
         .fillMaxSize()
         .zIndex(Float.MAX_VALUE)
-        .background(Color.Transparent)
+        .background(Color.Transparent),
+    contentAlignment = alignment
   ) {
     Coachmark(
-      modifier = Modifier.onGloballyPositioned { layoutCoordinates ->
-        renderedSize(layoutCoordinates.size)
-      },
-      model = model,
-      offset = Offset(0f, yOffset)
+      modifier = modifier,
+      model = model
     )
   }
 }

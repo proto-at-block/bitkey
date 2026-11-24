@@ -77,10 +77,15 @@ internal fun FeeRate.toBdkV2FeeRate(): BdkV2FeeRate {
 internal fun Throwable.toBdkError(): BdkError {
   return when (this) {
     is ElectrumException -> BdkError.Electrum(this, message)
+    is ElectrumConnectionsDisabledException -> BdkError.Electrum(this, message)
     is CreateTxException.InsufficientFunds -> BdkError.InsufficientFunds(this, message)
     is CreateTxException.FeeRateTooLow -> BdkError.FeeRateTooLow(this, message)
     is CreateTxException.FeeTooLow -> BdkError.FeeTooLow(this, message)
     is CreateTxException.RbfSequenceCsv -> BdkError.IrreplaceableTransaction(this, message)
+    is CreateTxException.IrreplaceableTransaction -> BdkError.IrreplaceableTransaction(this, message)
+    is CreateTxException.TransactionNotFound -> BdkError.TransactionNotFound(this, message)
+    is CreateTxException.TransactionConfirmed -> BdkError.TransactionConfirmed(this, message)
+    is CreateTxException.UnknownUtxo -> BdkError.UnknownUtxo(this, message)
     is CreateTxException.NoUtxosSelected -> BdkError.NoUtxosSelected(this, message)
     is CreateTxException.OutputBelowDustLimit -> BdkError.OutputBelowDustLimit(this, message)
     is CreateTxException.SpendingPolicyRequired -> BdkError.SpendingPolicyRequired(this, message)

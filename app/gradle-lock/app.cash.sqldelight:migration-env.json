@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:migration-env",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "migration-env-2.0.2.jar": "3cb5aac9b123c4be8e51fd6e61774252ff2bf8bf19db7a5ed24d7a7921c7abd6"
+                        "migration-env-2.3.2.jar": "ff229c64ce752fc907514de0be543e5398e63c978476e4f34514e552cfd5d57e"
                     }
                 }
             ],

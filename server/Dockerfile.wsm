@@ -4,6 +4,11 @@ COPY --link Cargo.lock .
 COPY --link Cargo.toml .
 COPY --link src src
 
+# Cargo resolves the app proof encoder dev-dependency even for production binaries.
+FROM scratch AS app-rust-source
+COPY --from=app-rust --link Cargo.toml .
+COPY --from=app-rust --link chaincode-delegation chaincode-delegation
+
 FROM scratch AS vendor
 COPY --link vendor vendor
 
@@ -18,6 +23,7 @@ FROM toolchain AS planner
 WORKDIR /usr/src/server
 COPY --from=vendor . .
 COPY --from=core . ../core
+COPY --from=app-rust-source . ../app/rust
 COPY --from=source . .
 RUN cargo --locked chef prepare --bin wsm-enclave --recipe-path recipe.json
 
@@ -25,6 +31,7 @@ FROM toolchain AS builder
 WORKDIR /usr/src/server
 COPY --from=vendor . .
 COPY --from=core . ../core
+COPY --from=app-rust-source . ../app/rust
 COPY --from=planner /usr/src/server/recipe.json recipe.json
 RUN cargo --locked chef cook --release --bin wsm-enclave --recipe-path recipe.json
 COPY --from=source . .

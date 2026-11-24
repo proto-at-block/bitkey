@@ -12,8 +12,8 @@ mkdir -p firmware/build/firmware
 unzip -q firmware-build.zip -d firmware/build/firmware
 rm -f firmware-build.zip
 
-# The release the fwup suite updates from (see download-firmware.sh).
-if [[ "${WALLET_HIL_TEST_SUITE:-}" == fwup ]]; then
+# The release the fwup and mfg_test suites update from (see download-firmware.sh).
+if [[ "${WALLET_HIL_TEST_SUITE:-}" == fwup || "${WALLET_HIL_TEST_SUITE:-}" == mfg_test ]]; then
   buildkite-agent artifact download "fwup-release/*" firmware/build/ --step firmware-artifact
 fi
 

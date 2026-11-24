@@ -4,12 +4,14 @@ members = [
   "apdu",
   "bdk-android-ffi",
   "bdk-ffi",
+  "bdk-swift-legacy-ffi",
   "chaincode-delegation",
   "core-ffi",
   "fee-bump-authorization",
   "firmware-ffi",
   "frost",
   "lightning-support",
+  "rusqlite-compat",
   "teltra",
   "teltra-sys",
   "uniffi-bindgen",
@@ -27,6 +29,7 @@ warnings = "deny"
 
 [workspace.dependencies]
 anyhow = "1.0.98"
+bdk = { version = "0.30.2", features = ["all-keys", "rpc", "sqlite-bundled", "use-esplora-ureq"] }
 bdk_wallet = "=2.2.0"
 bitcoin = "=0.32.8"          # bitcoin version pinned by bdk
 lightning-invoice = "0.29.0"
@@ -42,6 +45,10 @@ uniffi = "0.28.0"
 
 crypto = { path = "../../core/crypto" }
 wsm-integrity = { path = "../../core/wsm-integrity" }
+
+[patch.crates-io]
+# Both BDK generations require rusqlite 0.31; use patched SQLite through the compatibility facade.
+rusqlite = { path = "rusqlite-compat" }
 
 [profile.release]
 lto = true

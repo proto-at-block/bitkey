@@ -29,6 +29,10 @@ class McuConfig:
 # will include the header; patches targeting older 'from' images will not.
 FWUP_DELTA_HEADER_MAX_UNSUPPORTED_FROM_VERSION = "1.1.10"
 
+# Must match PLATFORM_CFG_FWUP_DELTA_MAX_PATCH_SIZE in config/platform/w1/platform.h and
+# config/platform/w3-core/platform.h.
+EFR32_DELTA_MAX_PATCH_SIZE = (14 * 8 * 1024) - (23 * 4)
+
 
 @dataclass
 class FwupDeltaInfo:
@@ -71,7 +75,7 @@ class DeltaBundle:
         # Factory EFR32 images have additional headroom for larger patches.
         if from_image_type and from_image_type.startswith("mfgtest"):
             return 168 * 1024
-        return 120 * 1024
+        return EFR32_DELTA_MAX_PATCH_SIZE
 
     def _patches(self) -> List[Patch]:
         if self.a2b_patches is not None or self.b2a_patches is not None:

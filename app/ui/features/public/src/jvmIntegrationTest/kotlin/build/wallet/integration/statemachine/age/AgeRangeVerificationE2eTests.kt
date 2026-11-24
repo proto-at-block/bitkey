@@ -1,7 +1,6 @@
 package build.wallet.integration.statemachine.age
 
 import build.wallet.availability.AgeRangeVerificationResult
-import build.wallet.feature.setFlagValue
 import build.wallet.statemachine.account.ChooseAccountAccessModel
 import build.wallet.statemachine.core.AgeRestrictedBodyModel
 import build.wallet.statemachine.core.SplashBodyModel
@@ -19,8 +18,6 @@ class AgeRangeVerificationE2eTests : FunSpec({
   test("shows splash screen then age restricted screen when minor detected") {
     val app = launchNewApp()
 
-    // Enable age verification feature flag and set denied result
-    app.ageRangeVerificationFeatureFlag.setFlagValue(true)
     app.ageRangeVerificationServiceImpl.fakeResult = AgeRangeVerificationResult.Denied
 
     app.appUiStateMachine.test(Unit, turbineTimeout = 10.seconds) {
@@ -37,8 +34,6 @@ class AgeRangeVerificationE2eTests : FunSpec({
   test("shows getting started screen when adult verified") {
     val app = launchNewApp()
 
-    // Enable age verification feature flag
-    app.ageRangeVerificationFeatureFlag.setFlagValue(true)
     app.ageRangeVerificationServiceImpl.fakeResult = AgeRangeVerificationResult.Allowed
 
     app.appUiStateMachine.test(Unit, turbineTimeout = 10.seconds) {
@@ -52,29 +47,10 @@ class AgeRangeVerificationE2eTests : FunSpec({
     }
   }
 
-  test("shows getting started screen when feature flag disabled regardless of age result") {
-    val app = launchNewApp()
-
-    // Disable age verification feature flag - result should be ignored
-    app.ageRangeVerificationFeatureFlag.setFlagValue(false)
-    app.ageRangeVerificationServiceImpl.fakeResult = AgeRangeVerificationResult.Denied
-
-    app.appUiStateMachine.test(Unit, turbineTimeout = 10.seconds) {
-      // Should show splash screen first
-      awaitUntilBody<SplashBodyModel>()
-
-      // Then getting started screen (not age restricted, because flag is disabled)
-      awaitUntilBody<ChooseAccountAccessModel>()
-
-      cancelAndIgnoreRemainingEvents()
-    }
-  }
-
   test("age range verification does not block money home for existing accounts") {
     val app = launchNewApp()
 
     // First, onboard an account normally (with age verification allowed)
-    app.ageRangeVerificationFeatureFlag.setFlagValue(true)
     app.ageRangeVerificationServiceImpl.fakeResult = AgeRangeVerificationResult.Allowed
 
     app.onboardFullAccountWithFakeHardware()
@@ -97,7 +73,6 @@ class AgeRangeVerificationE2eTests : FunSpec({
     val app = launchNewApp()
 
     // Onboard with age verification
-    app.ageRangeVerificationFeatureFlag.setFlagValue(true)
     app.ageRangeVerificationServiceImpl.fakeResult = AgeRangeVerificationResult.Allowed
 
     app.onboardFullAccountWithFakeHardware()

@@ -1,0 +1,14 @@
+target extended-remote localhost:2331
+# Catch a real reset before each image; keep debug enabled between images.
+monitor write32 0xE000EDF0 0xA05F0003
+monitor write32 0xE000EDFC 0x00000001
+monitor write32 0xE000ED0C 0x05FA0004
+monitor sleep 1000
+monitor read32 0xE000EDF0
+monitor write32 0xE000EDFC 0x00000000
+monitor read32 0xE000EDFC
+# GDB loads sections, excluding the ELF header segment at the loader address.
+load
+compare-sections
+disconnect
+quit

@@ -129,8 +129,10 @@ pub mod generic {
     #[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
     pub struct DelayAndNotifyOutput {
         #[serde(with = "rfc3339")]
+        #[schema(value_type = String, format = DateTime)]
         pub delay_start_time: OffsetDateTime,
         #[serde(with = "rfc3339")]
+        #[schema(value_type = String, format = DateTime)]
         pub delay_end_time: OffsetDateTime,
         pub cancellation_token: String,
         pub completion_token: String,
@@ -148,6 +150,7 @@ pub mod generic {
 
     #[derive(Serialize, Deserialize, Debug, Clone, ToSchema)]
     pub struct PrivilegedActionInstanceOutput {
+        #[schema(value_type = String)]
         pub id: PrivilegedActionInstanceId,
         pub privileged_action_type: PrivilegedActionType,
         pub authorization_strategy: AuthorizationStrategyOutput,

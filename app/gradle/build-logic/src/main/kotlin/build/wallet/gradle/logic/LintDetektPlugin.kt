@@ -4,9 +4,9 @@ import build.wallet.gradle.logic.gradle.apply
 import build.wallet.gradle.logic.gradle.detektPlugin
 import build.wallet.gradle.logic.gradle.libs
 import com.squareup.wire.gradle.WireTask
-import io.gitlab.arturbosch.detekt.Detekt
-import io.gitlab.arturbosch.detekt.DetektPlugin
-import io.gitlab.arturbosch.detekt.extensions.DetektExtension
+import dev.detekt.gradle.Detekt
+import dev.detekt.gradle.extensions.DetektExtension
+import dev.detekt.gradle.plugin.DetektPlugin
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
@@ -38,10 +38,10 @@ internal class LintDetektPlugin : Plugin<Project> {
 
       // Common plugin configuration
       detekt {
-        autoCorrect = false
-        parallel = true
+        autoCorrect.set(false)
+        parallel.set(true)
         config.from(rootProject.file("detekt/config.yml"))
-        buildUponDefaultConfig = true
+        buildUponDefaultConfig.set(true)
       }
 
       // Configure plugins with additional rules
@@ -60,11 +60,10 @@ internal class LintDetektPlugin : Plugin<Project> {
 
         // TODO(W-1784): generate SARIF report and add to GHA
         reports {
+          checkstyle.required.set(false)
           html.required.set(false)
           sarif.required.set(false)
-          xml.required.set(false)
-          txt.required.set(false)
-          md.required.set(false)
+          markdown.required.set(false)
         }
 
         // TODO(W-1786): prevents race condition detected by Gradle. Remove this hack after Wire

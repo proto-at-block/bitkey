@@ -2,11 +2,11 @@
     "module-identifier": "org.ow2.asm:asm-util",
     "components": [
         {
-            "version": "9.7.1",
+            "version": "9.9",
             "variants": [
                 {
                     "artifacts": {
-                        "asm-util-9.7.1.jar": "f885be71b5c90556f5f1ad1c4f9276b29b96057c497d46666fe4ddbec3cb43c6"
+                        "asm-util-9.9.jar": "3842e13cfe324ee9ab7cdc4914be9943541ead397c17e26daf0b8a755bede717"
                     }
                 }
             ],

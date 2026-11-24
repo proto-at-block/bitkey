@@ -8,8 +8,8 @@
     <plugin id="androidx.compose.plugins.idea" />
 
     <!-- https://plugins.jetbrains.com/docs/intellij/android-studio-releases-list.html -->
-    <!-- Android Studio Hedgehog 2023.1.1 -->
+    <!-- Android Studio Rabbit 2 2026.2.2 -->
     <!-- android-gradle-plugin in `app/gradle/libs.versions.toml` may also need to be updated -->
-    <plugin id="org.jetbrains.android" min-version="231.9392.1.2311.11076708" />
+    <plugin id="org.jetbrains.android" min-version="262.10968.63.2622.16730706" />
   </component>
 </project>

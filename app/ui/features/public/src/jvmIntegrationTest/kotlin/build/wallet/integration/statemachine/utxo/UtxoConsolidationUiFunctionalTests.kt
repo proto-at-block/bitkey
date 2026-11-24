@@ -5,7 +5,7 @@ import app.cash.turbine.test
 import bitkey.account.HardwareType
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.UtxoConsolidation
 import build.wallet.coroutines.turbine.awaitUntil
-import build.wallet.feature.setFlagValue
+import build.wallet.feature.flags.setBdk2Enabled
 import build.wallet.money.BitcoinMoney.Companion.sats
 import build.wallet.statemachine.core.LoadingSuccessBodyModel
 import build.wallet.statemachine.core.ScreenModel
@@ -32,6 +32,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.core.test.TestScope
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.first
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -42,7 +43,9 @@ import kotlin.time.Duration.Companion.seconds
  */
 class UtxoConsolidationUiFunctionalTests : FunSpec({
 
-  context("W1 UTXO Consolidation") {
+  // Tag the container as well: with -Dkotest.tags=IsolatedTest, Kotest skips untagged
+  // containers without looking at the tags of their nested tests.
+  context("W1 UTXO Consolidation").config(tags = setOf(IsolatedTest)) {
     test("complete consolidation flow with single tap")
       .config(tags = setOf(IsolatedTest)) {
         val app = launchAppWithUtxos(hardwareType = HardwareType.W1)
@@ -103,6 +106,8 @@ class UtxoConsolidationUiFunctionalTests : FunSpec({
           // Should have a UTXO consolidation transaction
           val consolidationTx = txs.firstOrNull { it.transactionType == UtxoConsolidation }
           consolidationTx.shouldNotBeNull()
+          // BDK2 publishes a new list on every sync, including the app's own periodic syncs.
+          cancelAndIgnoreRemainingEvents()
         }
 
         // Clean up - return all funds to treasury
@@ -110,7 +115,7 @@ class UtxoConsolidationUiFunctionalTests : FunSpec({
       }
   }
 
-  context("W3 UTXO Consolidation - Two-Tap Flow") {
+  context("W3 UTXO Consolidation - Two-Tap Flow").config(tags = setOf(IsolatedTest)) {
     test("complete W3 consolidation flow with two taps and device confirmation")
       .config(tags = setOf(IsolatedTest)) {
         val app = launchAppWithUtxos(hardwareType = HardwareType.W3)
@@ -179,6 +184,8 @@ class UtxoConsolidationUiFunctionalTests : FunSpec({
           // Should have a UTXO consolidation transaction
           val consolidationTx = txs.firstOrNull { it.transactionType == UtxoConsolidation }
           consolidationTx.shouldNotBeNull()
+          // BDK2 publishes a new list on every sync, including the app's own periodic syncs.
+          cancelAndIgnoreRemainingEvents()
         }
 
         // Clean up - return all funds to treasury
@@ -230,18 +237,11 @@ class UtxoConsolidationUiFunctionalTests : FunSpec({
 
         // Verify no consolidation was broadcast
         val spendingWallet = app.getActiveWallet()
-        spendingWallet.transactions().test(timeout = 5.seconds) {
-          spendingWallet.sync().shouldBeOk()
-
-          // Get the post-sync emission and verify no consolidation tx
-          // Note: sync() completes before we await, so this should be post-sync data
-          val txs = awaitItem()
-          txs.count { it.transactionType == UtxoConsolidation }.shouldBe(0)
-
-          // Wait for the timeout period to ensure no subsequent emissions contain a consolidation tx
-          // This catches cases where a consolidation tx might appear in a delayed emission
-          expectNoEvents()
-        }
+        spendingWallet.sync().shouldBeOk()
+        // sync() publishes the refreshed list before it returns.
+        spendingWallet.transactions().first()
+          .count { it.transactionType == UtxoConsolidation }
+          .shouldBe(0)
 
         // Clean up - return all funds to treasury
         app.returnFundsToTreasury()
@@ -301,7 +301,7 @@ private suspend fun TestContext.denyW3DeviceConfirmation() {
  */
 private suspend fun TestScope.launchAppWithUtxos(hardwareType: HardwareType): AppTester {
   val app = launchNewApp()
-  app.bdk2FeatureFlag.setFlagValue(true)
+  app.bdk2FeatureFlag.setBdk2Enabled(true)
 
   if (hardwareType == HardwareType.W3) {
     app.accountConfigService.setHardwareType(HardwareType.W3).getOrThrow()

@@ -2,17 +2,17 @@
     "module-identifier": "co.touchlab:sqliter-driver-iosarm64",
     "components": [
         {
-            "version": "1.3.1",
+            "version": "1.3.3",
             "variants": [
                 {
                     "artifacts": {
-                        "sqliter-driver-cinterop-sqlite3.klib": "c9d9a75893a584b1fc1fe6db4d1ebc0621a199b09f15ca660a116ec8e86b6619",
-                        "sqliter-driver.klib": "d99bbf183c2782db00f55f6ff3897078f9b07421026562481514f77a3358e6e8"
+                        "sqliter-driver-cinterop-sqlite3.klib": "dc0237e55725606dd732e016c795a22421c9d7fb35caf44f4ce8480dd1292643",
+                        "sqliter-driver.klib": "5c5e52bb286223425ee19e44407392660768d44885d27b1d8556af36050726ef"
                     }
                 },
                 {
                     "artifacts": {
-                        "sqliter-driver-iosarm64-1.3.1-metadata.jar": "88daa9f5654fd747b3f68bdc219979c65931f0901728a50ec96419dbcc0e2855"
+                        "sqliter-driver-iosarm64-1.3.3-metadata.jar": "3d61f121996310ab0d720dc140778ea60e7f02dc8ffb915c46aa4a5774ee6631"
                     }
                 }
             ],

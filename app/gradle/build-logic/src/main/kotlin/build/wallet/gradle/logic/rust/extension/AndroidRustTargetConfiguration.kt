@@ -1,23 +1,24 @@
 package build.wallet.gradle.logic.rust.extension
 
+import build.wallet.gradle.logic.androidLib
 import build.wallet.gradle.logic.gradle.libs
 import build.wallet.gradle.logic.extensions.isCi
 import build.wallet.gradle.logic.rust.task.BaseCompileRustTask
 import build.wallet.gradle.logic.rust.task.CompileRustForAndroidTask
 import build.wallet.gradle.logic.rust.task.GenerateKotlinRustBindingsTask
+import build.wallet.gradle.logic.rust.task.SyncRustJniLibsTask
 import build.wallet.gradle.logic.rust.util.RustCompilationProfile
 import build.wallet.gradle.logic.rust.util.RustTarget
 import build.wallet.gradle.logic.rust.util.withName
-import com.android.build.api.dsl.AndroidSourceSet
-import com.android.build.gradle.LibraryExtension
+import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import org.gradle.api.Project
-import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFile
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.register
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import javax.inject.Inject
 
@@ -52,6 +53,9 @@ abstract class AndroidRustTargetConfiguration
         RustCompilationProfile.Debug,
         RustCompilationProfile.Release
       )
+
+    private val syncJniLibsTasks =
+      mutableMapOf<RustCompilationProfile, TaskProvider<SyncRustJniLibsTask>>()
 
     private val enabledAndroidTargets: Set<RustTarget> by lazy {
       androidRustTargetsFromProperty()
@@ -139,6 +143,29 @@ abstract class AndroidRustTargetConfiguration
           }
         }
       }
+
+      project.androidLib {
+        ndkVersion = project.libs.versions.android.ndk.get()
+      }
+
+      supportedProfiles.forEach { profile ->
+        syncJniLibsTasks[profile] =
+          project.tasks.register<SyncRustJniLibsTask>("syncRust${profile.flavorName}JniLibs") {
+            outputDirectory.set(
+              project.layout.buildDirectory.dir("rust/jniLibs/${profile.outputDirectoryName}")
+            )
+          }
+      }
+
+      // The `debug` build type packages the Rust `Debug` profile libraries and `release` the
+      // `Release` ones. The app's other build types fall back to `release`.
+      project.extensions.getByType<LibraryAndroidComponentsExtension>().onVariants { variant ->
+        val profile = supportedProfiles.single { it.outputDirectoryName == variant.buildType }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(
+          syncJniLibsTasks.getValue(profile),
+          SyncRustJniLibsTask::outputDirectory
+        )
+      }
     }
 
     override fun configureCompileRustTask(
@@ -150,81 +177,26 @@ abstract class AndroidRustTargetConfiguration
 
         apiLevel.set(this@AndroidRustTargetConfiguration.apiLevel)
         ndkDirectory.set(
-          project.provider {
-            project.extensions.getByType<LibraryExtension>().ndkDirectory
-          }
+          project.extensions.getByType<LibraryAndroidComponentsExtension>()
+            .sdkComponents.sdkDirectory
+            .map { it.dir("ndk/${project.libs.versions.android.ndk.get()}").asFile }
         )
       }
 
-      addToJniSrcDir(profile, task.map { it.outputDirectory })
-    }
-
-    private fun addToJniSrcDir(
-      profile: RustCompilationProfile,
-      directory: Provider<DirectoryProperty>,
-    ) {
-      configureAndroidSourceSet(profile) {
-        jniLibs.srcDir(directory.map { it.asFile.get() })
-      }
-
-      project.tasks.withName(profile.mergeJniLibFolderTaskName).configureEach {
-        inputs.files(directory.map { it.asFile.get() })
+      syncJniLibsTasks.getValue(profile).configure {
+        libraries.from(task.flatMap { it.outputDirectory })
       }
     }
 
     override fun configureGenerateKotlinRustBindingsTask(
       task: TaskProvider<GenerateKotlinRustBindingsTask>,
     ) {
-      supportedProfiles.forEach { profile ->
-        addToKotlinSrcDir(profile, task.map { it.outputDirectory })
-      }
-    }
-
-    private fun addToKotlinSrcDir(
-      profile: RustCompilationProfile,
-      directory: Provider<DirectoryProperty>,
-    ) {
-      configureAndroidSourceSet(profile) {
-        // Cannot use the Kotlin source set because it is overwritten later
-        java.srcDir(directory.map { it.asFile.get() })
-      }
-
-      project.tasks.withName(profile.compileKotlinTaskName).configureEach {
-        inputs.files(directory.map { it.asFile.get() })
-      }
-    }
-
-    private fun configureAndroidSourceSet(
-      profile: RustCompilationProfile,
-      action: AndroidSourceSet.() -> Unit,
-    ) {
-      project.extensions.configure(LibraryExtension::class.java) {
-        sourceSets.withName(profile.androidSourceSetName).configureEach {
-          action()
+      project.extensions.configure(KotlinMultiplatformExtension::class.java) {
+        sourceSets.withName("androidMain").configureEach {
+          kotlin.srcDir(task.flatMap { it.outputDirectory })
         }
       }
     }
-
-    private val RustCompilationProfile.androidSourceSetName: String
-      get() =
-        when (this) {
-          RustCompilationProfile.Debug -> "debug"
-          RustCompilationProfile.Release -> "release"
-        }
-
-    private val RustCompilationProfile.compileKotlinTaskName: String
-      get() =
-        when (this) {
-          RustCompilationProfile.Debug -> "compileDebugKotlinAndroid"
-          RustCompilationProfile.Release -> "compileReleaseKotlinAndroid"
-        }
-
-    private val RustCompilationProfile.mergeJniLibFolderTaskName: String
-      get() =
-        when (this) {
-          RustCompilationProfile.Debug -> "mergeDebugJniLibFolders"
-          RustCompilationProfile.Release -> "mergeReleaseJniLibFolders"
-        }
 
     override fun getOutputLibraryFile(
       compileRustTask: BaseCompileRustTask,

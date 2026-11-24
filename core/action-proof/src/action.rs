@@ -30,7 +30,8 @@ define_enum!(Action, ParseActionError, "invalid action: {0}" {
     SendRecoveryVerificationCode,
     VerifyRecoveryVerificationCode,
     RotateAppAuthKeys,
-    SetDelayNotifyPeriod
+    SetDelayNotifyPeriod,
+    RegisterChangeCommitment
 });
 
 impl Action {
@@ -64,6 +65,7 @@ impl Action {
             Self::VerifyRecoveryVerificationCode => "Verify Recovery Verification Code",
             Self::RotateAppAuthKeys => "Rotate App Auth Keys",
             Self::SetDelayNotifyPeriod => "Set Delay Notify Period",
+            Self::RegisterChangeCommitment => "Register Change Commitment",
         }
     }
 
@@ -94,7 +96,8 @@ impl Action {
             | Self::SendRecoveryVerificationCode
             | Self::VerifyRecoveryVerificationCode
             | Self::RotateAppAuthKeys
-            | Self::SetDelayNotifyPeriod => None,
+            | Self::SetDelayNotifyPeriod
+            | Self::RegisterChangeCommitment => None,
         }
     }
 }

@@ -16,6 +16,7 @@ import build.wallet.auth.SignedAccessTokenCacheFake
 import build.wallet.availability.NetworkConnection
 import build.wallet.availability.NetworkReachability
 import build.wallet.availability.NetworkReachabilityProviderMock
+import build.wallet.bitcoin.transactions.PsbtMock
 import build.wallet.bitkey.f8e.FullAccountId
 import build.wallet.bitkey.keybox.KeyboxMock
 import build.wallet.coroutines.turbine.turbines
@@ -28,6 +29,7 @@ import build.wallet.f8e.client.plugins.withAccountId
 import build.wallet.f8e.client.plugins.withEnvironment
 import build.wallet.f8e.client.plugins.withHardwareFactor
 import build.wallet.f8e.debug.NetworkingDebugServiceFake
+import build.wallet.f8e.mobilepay.MobilePaySigningF8eClientImpl
 import build.wallet.firmware.FirmwareDeviceInfoDaoMock
 import build.wallet.firmware.FirmwareDeviceInfoMock
 import build.wallet.keybox.KeyboxDaoMock
@@ -71,6 +73,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.minutes
 
 private data class StubDatadogSpan(
   override var resourceName: String?,
@@ -138,7 +141,10 @@ class F8eHttpClientImplTests : FunSpec({
 
   val unauthenticatedMockEngine = InlineMockEngine()
 
-  fun buildClient(overrideEngine: HttpClientEngine? = null): F8eHttpClientImpl {
+  fun buildClient(
+    overrideEngine: HttpClientEngine? = null,
+    authenticatedReachability: NetworkReachabilityProviderMock = authedNetworkReachabilityProvider,
+  ): F8eHttpClientImpl {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     return F8eHttpClientImpl(
       authenticatedF8eHttpClient = AuthenticatedF8eHttpClientImpl(
@@ -156,7 +162,7 @@ class F8eHttpClientImplTests : FunSpec({
           appInstallationDao = AppInstallationDaoMock(),
           firmwareDeviceInfoDao = firmwareDeviceInfoDaoMock,
           countryCodeGuesser = CountryCodeGuesserMock(),
-          networkReachabilityProvider = authedNetworkReachabilityProvider,
+          networkReachabilityProvider = authenticatedReachability,
           internetConnectionChecker = InternetConnectionCheckerFake(),
           networkingDebugService = networkingDebugService,
           engine = overrideEngine,
@@ -544,6 +550,63 @@ class F8eHttpClientImplTests : FunSpec({
     requestCount.shouldBe(1)
 
     authedNetworkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.cancelAndIgnoreRemainingEvents()
+  }
+
+  test("default signing callers retain authentication refresh and resend") {
+    val reachability = NetworkReachabilityProviderMock("signing-auth", turbines::create)
+    val accountId = FullAccountId("1234")
+    val tokens = AccountAuthTokens(AccessToken("access-token"), RefreshToken("refresh-token"), null)
+    authTokensService.setTokens(accountId, tokens, AuthTokenScope.Global)
+    authTokensService.refreshAccessTokenTokens = tokens.copy(
+      accessToken = AccessToken("refreshed-access"),
+      accessTokenExpiresAt = ClockFake().now() + 5.minutes
+    )
+    fakeAppAuthKeyMessageSigner.result = Ok("signed-access-token")
+    var submissions = 0
+    client = buildClient(MockEngine { request ->
+      submissions++
+      if (submissions == 1) {
+        request.headers[HttpHeaders.Authorization] shouldBe "Bearer access-token"
+        respond(
+          content = "{}",
+          status = HttpStatusCode.Unauthorized,
+          headers = headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"signing\"")
+        )
+      } else {
+        request.headers[HttpHeaders.Authorization] shouldBe "Bearer refreshed-access"
+        respond(
+          content = """{"tx":"signed-psbt"}""",
+          headers = headersOf(HttpHeaders.ContentType, MimeType.JSON.name)
+        )
+      }
+    }, reachability)
+    MobilePaySigningF8eClientImpl(client).signWithSpecificKeyset(
+      F8eEnvironment.Development, accountId, "keyset", PsbtMock
+    ) shouldBe Ok(PsbtMock.copy(base64 = "signed-psbt"))
+    submissions shouldBe 2
+    authTokensService.refreshAccessTokenCalls.size shouldBe 1
+    reachability.updateNetworkReachabilityForConnectionCalls.cancelAndIgnoreRemainingEvents()
+  }
+
+  test("signing callers retain socket retries by default") {
+    val reachability = NetworkReachabilityProviderMock("signing-timeout", turbines::create)
+    var submissions = 0
+    client = buildClient(MockEngine { request ->
+      submissions++
+      if (submissions < 3) throw SocketTimeoutException(request)
+      respond(
+        content = """{"tx":"signed-psbt"}""",
+        status = HttpStatusCode.OK,
+        headers = headersOf(HttpHeaders.ContentType, MimeType.JSON.name)
+      )
+    }, reachability)
+    MobilePaySigningF8eClientImpl(client)
+      .signWithSpecificKeyset(
+        F8eEnvironment.Development, FullAccountId("1234"), "keyset", PsbtMock
+      ) shouldBe
+      Ok(PsbtMock.copy(base64 = "signed-psbt"))
+    submissions shouldBe 3
+    reachability.updateNetworkReachabilityForConnectionCalls.cancelAndIgnoreRemainingEvents()
   }
 
   test("targeting plugin is installed and headers are sent") {

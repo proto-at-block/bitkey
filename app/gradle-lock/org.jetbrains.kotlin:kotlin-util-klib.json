@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-util-klib",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-util-klib-2.2.20.jar": "ed7c8096b2bbe477ad17c3178deba8c83af5328bab36bfe210910bd5b419234c"
+                        "kotlin-util-klib-2.4.21.jar": "f01f79d54968941dfa83a525ae173be93460bb85b0bf2cc9ff06f6eb0864691e"
                     }
                 }
             ],

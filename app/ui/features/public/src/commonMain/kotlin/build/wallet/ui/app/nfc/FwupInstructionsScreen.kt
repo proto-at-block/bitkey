@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Alignment.Companion.TopCenter
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -36,7 +37,14 @@ import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment.Primary
 import build.wallet.ui.components.label.LabelTreatment.Unspecified
 import build.wallet.ui.components.label.buildAnnotatedString
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneContentWithFooter
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.bottomBar
+import build.wallet.ui.components.layout.layoutWidthClass
 import build.wallet.ui.components.toolbar.Toolbar
+import build.wallet.ui.components.toolbar.ToolbarOverPanes
+import build.wallet.ui.components.toolbar.TwoPaneToolbar
 import build.wallet.ui.components.video.VideoPlayer
 import build.wallet.ui.components.video.VideoScalingMode
 import build.wallet.ui.model.StandardClick
@@ -83,12 +91,18 @@ fun FwupInstructionsScreen(
     // The legacy W1 hero is composed for the bottom-sheet copy layout, while W3
     // uses the full-screen presentation and media.
     val useLegacyScreen = !isW3
-    Box(
+    BoxWithConstraints(
       modifier = modifier
         .fillMaxSize()
         .background(WalletTheme.colors.background)
     ) {
-      if (useLegacyScreen) {
+      if (layoutWidthClass == LayoutWidthClass.Expanded) {
+        FwupInstructionsTwoPaneScreen(
+          modifier = Modifier.fillMaxSize(),
+          model = model,
+          theme = theme
+        )
+      } else if (useLegacyScreen) {
         LegacyFwupInstructionsScreen(
           modifier = Modifier.fillMaxSize(),
           model = model,
@@ -213,6 +227,67 @@ private fun FwupInstructionsScreen(
         }
       }
     }
+  }
+}
+
+/**
+ * Expanded-window version of the W3 screen: the update video runs edge to edge in the left half,
+ * behind the toolbar, which spans both panes. The header and button sit in the right pane.
+ */
+@Composable
+private fun FwupInstructionsTwoPaneScreen(
+  modifier: Modifier = Modifier,
+  model: FwupInstructionsBodyModel,
+  theme: Theme,
+) {
+  // W1 keeps its legacy toolbar and header, as on phones.
+  val isW1 = model.hardwareType == HardwareType.W1
+  ToolbarOverPanes(
+    modifier = modifier.background(WalletTheme.colors.background),
+    toolbar = {
+      TwoPaneToolbar(
+        if (isW1) {
+          model.toolbarModel
+        } else {
+          updateFirmwareToolbarModel(
+            onClose = model.onBack,
+            onHelpClick = model.onHelpClick
+          )
+        }
+      )
+    }
+  ) { toolbarHeight ->
+    TwoPaneRow(
+      startFullBleed = true,
+      start = {
+        FwupUpdateBackgroundMedia(
+          modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds(),
+          theme = theme,
+          hardwareType = model.hardwareType,
+          showVideoPlaceholder = fwupHeroVideoPlaceholderEnabled
+        )
+      },
+      end = {
+        TwoPaneContentWithFooter(
+          modifier = Modifier
+            .padding(top = toolbarHeight)
+            .windowInsetsPadding(WindowInsets.bottomBar),
+          background = WalletTheme.colors.background,
+          footer = { Button(model.buttonModel) }
+        ) {
+          if (isW1) {
+            Header(
+              model = model.headerModel,
+              sublineLabelTreatment = Primary
+            )
+          } else {
+            FwupInstructionsHeader(model = model)
+          }
+        }
+      }
+    )
   }
 }
 
@@ -404,7 +479,9 @@ private fun FwupUpdateBackgroundMedia(
 @Composable
 private fun FwupLegacyPairMedia(videoResourcePath: String?) {
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    val mediaSize = minOf(maxWidth + UpdateFirmwareLegacyPairHeroOverscan, maxHeight + UpdateFirmwareLegacyPairHeroOverscan)
+    // Phones are always taller than this, so only short panes (unfolded Duo) shrink the video,
+    // matching the pairing screens.
+    val mediaSize = minOf(maxWidth + UpdateFirmwareLegacyPairHeroOverscan, maxHeight)
     val mediaModifier = Modifier
       .wrapContentSize(TopCenter, unbounded = true)
       .size(mediaSize)
@@ -480,6 +557,7 @@ private fun FwupUpdateBackgroundMediaWithPlaceholder(
 }
 
 @Composable
+@ReadOnlyComposable
 internal fun updateFirmwareHeroImageResource(
   theme: Theme,
   hardwareType: HardwareType,

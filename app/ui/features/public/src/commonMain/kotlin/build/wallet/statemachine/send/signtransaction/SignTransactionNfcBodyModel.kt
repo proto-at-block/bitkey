@@ -27,6 +27,8 @@ data class SignTransactionNfcBodyModel(
   val hardwareType: HardwareType = HardwareType.W3,
   val showNativeSheetOnIos: Boolean = false,
   val onHelpClick: (() -> Unit)? = null,
+  /** Name for the Bitkey in the tap prompt, e.g. "old Bitkey". Defaults to "Bitkey". */
+  val tapPromptDeviceName: String? = null,
   override val eventTrackerScreenInfo: EventTrackerScreenInfo?,
 ) : BodyModel() {
   @Composable

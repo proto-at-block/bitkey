@@ -13,6 +13,18 @@ interface TreasuryWallet {
     waitForConfirmation: Boolean = true,
   ): FundingResult
 
+  /**
+   * Like [fund], but pays [depositAddress] instead of a new address of [destinationWallet].
+   * [destinationWallet] is still synced until its balance reflects the payment, so the address
+   * must belong to it and be one its sync can find.
+   */
+  suspend fun fund(
+    destinationWallet: WatchingWallet,
+    depositAddress: BitcoinAddress,
+    amount: BitcoinMoney,
+    waitForConfirmation: Boolean = true,
+  ): FundingResult
+
   suspend fun getReturnAddress(): BitcoinAddress
 
   suspend fun sync(): Result<Unit, Error>

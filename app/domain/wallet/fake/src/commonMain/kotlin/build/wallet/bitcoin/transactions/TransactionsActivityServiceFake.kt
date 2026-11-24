@@ -10,7 +10,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 class TransactionsActivityServiceFake : TransactionsActivityService {
+  var wideLookaheadSyncCalls = 0
+
   override suspend fun sync(): Result<Unit, Error> = Ok(Unit)
+
+  override suspend fun syncWithWideLookahead(): Result<Unit, Error> {
+    wideLookaheadSyncCalls += 1
+    return Ok(Unit)
+  }
 
   private val _transactionsState = MutableStateFlow<TransactionsActivityState>(
     TransactionsActivityState.InitialLoading
@@ -18,6 +25,9 @@ class TransactionsActivityServiceFake : TransactionsActivityService {
   override val transactionsState: MutableStateFlow<TransactionsActivityState> = _transactionsState
 
   override val activeAndInactiveWalletTransactions = MutableStateFlow<List<Transaction>?>(null)
+
+  override val inactiveKeysetTransactions =
+    MutableStateFlow<Map<String, List<BitcoinTransaction>>?>(null)
 
   override fun transactionById(transactionId: String): Flow<Transaction?> {
     return transactionsState.map { state ->
@@ -36,7 +46,9 @@ class TransactionsActivityServiceFake : TransactionsActivityService {
   }
 
   fun reset() {
+    wideLookaheadSyncCalls = 0
     activeAndInactiveWalletTransactions.value = null
+    inactiveKeysetTransactions.value = null
     _transactionsState.value = TransactionsActivityState.InitialLoading
   }
 }

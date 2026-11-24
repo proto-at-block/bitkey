@@ -2,6 +2,19 @@
     "module-identifier": "org.apache.commons:commons-lang3",
     "components": [
         {
+            "version": "3.16.0",
+            "variants": [
+                {
+                    "artifacts": {
+                        "commons-lang3-3.16.0.jar": "08709dd74d602b705ce4017d26544210056a4ba583d5b20c09373406fe7a00f8"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "gradle-plugins[bitkey]"
+            ]
+        },
+        {
             "version": "3.17.0",
             "variants": [
                 {

@@ -20,6 +20,7 @@ class WalletMetadataServerBackupServiceFake : WalletMetadataServerBackupService 
   val recordSealedSsekCalls = mutableListOf<Pair<WalletMetadataAccountId, build.wallet.cloud.backup.csek.SealedSsek>>()
   val provisionCalls = mutableListOf<Pair<FullAccountId, build.wallet.cloud.backup.csek.SealedSsek>>()
   val provisionEnvironments = mutableListOf<F8eEnvironment>()
+  val recordSsekRotationCalls = mutableListOf<Pair<FullAccountId, build.wallet.cloud.backup.csek.SealedSsek>>()
   val requestBackupCalls = mutableListOf<WalletMetadataAccountId>()
   val syncPendingBackupsCalls = mutableListOf<Unit>()
   val fetchBackupCalls = mutableListOf<Pair<F8eEnvironment, FullAccountId>>()
@@ -30,6 +31,7 @@ class WalletMetadataServerBackupServiceFake : WalletMetadataServerBackupService 
   val prefetchedRestoreCalls = mutableListOf<FullAccountId>()
   var recordSealedSsekResult: Result<Unit, Error> = Ok(Unit)
   var provisionResult: Result<Unit, Error> = Ok(Unit)
+  var recordSsekRotationResult: Result<Unit, Error> = Ok(Unit)
   var requestBackupResult: Result<Unit, Error> = Ok(Unit)
   var syncPendingBackupsResult: Result<Unit, Error> = Ok(Unit)
   var fetchBackupResult: Result<WalletMetadataBackup?, Error> = Ok(null)
@@ -56,6 +58,14 @@ class WalletMetadataServerBackupServiceFake : WalletMetadataServerBackupService 
     provisionCalls += accountId to sealedSsek
     provisionEnvironments += f8eEnvironment
     return provisionResult
+  }
+
+  override suspend fun recordSsekRotation(
+    accountId: FullAccountId,
+    sealedSsek: build.wallet.cloud.backup.csek.SealedSsek,
+  ): Result<Unit, Error> {
+    recordSsekRotationCalls += accountId to sealedSsek
+    return recordSsekRotationResult
   }
 
   override suspend fun requestBackup(accountId: WalletMetadataAccountId): Result<Unit, Error> {
@@ -128,6 +138,7 @@ class WalletMetadataServerBackupServiceFake : WalletMetadataServerBackupService 
     recordSealedSsekCalls.clear()
     provisionCalls.clear()
     provisionEnvironments.clear()
+    recordSsekRotationCalls.clear()
     requestBackupCalls.clear()
     syncPendingBackupsCalls.clear()
     fetchBackupCalls.clear()
@@ -138,6 +149,7 @@ class WalletMetadataServerBackupServiceFake : WalletMetadataServerBackupService 
     prefetchedRestoreCalls.clear()
     recordSealedSsekResult = Ok(Unit)
     provisionResult = Ok(Unit)
+    recordSsekRotationResult = Ok(Unit)
     requestBackupResult = Ok(Unit)
     syncPendingBackupsResult = Ok(Unit)
     fetchBackupResult = Ok(null)

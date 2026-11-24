@@ -1,12 +1,16 @@
 package build.wallet.statemachine.send
 
 import androidx.compose.runtime.*
+import build.wallet.bdk.bindings.BdkOutPoint
+import build.wallet.bdk.bindings.BdkTxIn
 import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.fees.Fee
+import build.wallet.bitcoin.metadata.CoinControlGate
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount.ExactAmount
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount.SendAll
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority
+import build.wallet.bitcoin.transactions.PsbtsForSendAmount
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
 import build.wallet.money.BitcoinMoney
@@ -21,9 +25,13 @@ import build.wallet.statemachine.core.ScreenModel
 import build.wallet.statemachine.platform.permissions.PermissionUiProps
 import build.wallet.statemachine.platform.permissions.PermissionUiStateMachine
 import build.wallet.statemachine.send.SendUiState.*
+import build.wallet.statemachine.send.choosecoins.SelectCoinsUiProps
+import build.wallet.statemachine.send.choosecoins.SelectCoinsUiStateMachine
 import build.wallet.statemachine.send.fee.FeeSelectionUiProps
 import build.wallet.statemachine.send.fee.FeeSelectionUiStateMachine
 import build.wallet.statemachine.transactions.TransactionDetails
+import build.wallet.ui.app.LocalVerticalBarHost
+import build.wallet.ui.app.qrcode.QrScannerPortalOrigin
 import build.wallet.ui.app.qrcode.performDynamicIslandQrScanSuccessHaptic as performQrScanSuccessHaptic
 import build.wallet.ui.app.qrcode.usesDynamicIslandQrScannerPortal
 import com.ionspin.kotlin.bignum.integer.toBigInteger
@@ -43,6 +51,8 @@ class SendUiStateMachineImpl(
   private val feeSelectionUiStateMachine: FeeSelectionUiStateMachine,
   private val exchangeRateService: ExchangeRateService,
   private val fiatCurrencyPreferenceRepository: FiatCurrencyPreferenceRepository,
+  private val coinControlGate: CoinControlGate,
+  private val selectCoinsUiStateMachine: SelectCoinsUiStateMachine,
   private val usesDynamicIslandQrScannerPortalProvider: () -> Boolean = {
     usesDynamicIslandQrScannerPortal
   },
@@ -56,6 +66,9 @@ class SendUiStateMachineImpl(
     }
 
     val fiatCurrency by fiatCurrencyPreferenceRepository.fiatCurrencyPreference.collectAsState()
+
+    // Read when the customer moves between amount entry, the coin step and arrival times.
+    val coinControlOn by remember { coinControlGate.isOn() }.collectAsState(initial = false)
 
     // Snapshot at flow entry for determining default input currency (stable, doesn't change mid-flow)
     val initialRates = remember {
@@ -82,9 +95,12 @@ class SendUiStateMachineImpl(
       lockedExchangeRates
     } else {
       liveRates // Read to trigger recomposition
-      exchangeRateService.mostRecentRatesSinceDurationForCurrency(6.minutes, fiatCurrency)
-        ?.toImmutableList()
-        ?: lockedExchangeRates
+      val freshRates =
+        exchangeRateService.mostRecentRatesSinceDurationForCurrency(6.minutes, fiatCurrency)
+      // Reuse the same list instance while the rates are equal. Compose memoizes the callbacks that
+      // capture these rates by instance, so a new list on every recomposition would produce new
+      // callbacks and an otherwise identical model that is no longer equal to the previous one.
+      remember(freshRates) { freshRates?.toImmutableList() } ?: lockedExchangeRates
     }
 
     // Fallback: if no fresh rates at flow entry, trigger a sync as a last resort
@@ -156,22 +172,28 @@ class SendUiStateMachineImpl(
             },
             initialAmount = state.transferMoney,
             exchangeRates = exchangeRates,
+            // TODO(BKW-2776): open the Settings coin list from squareup/wallet#27870 here. Until
+            // then the locked balance sheet hides its "Manage UTXO" button.
+            onManageLockedCoins = null,
             onContinueClick = { sendAmount ->
               // Lock exchange rates for consistency in fee selection and confirmation screens
               lockedExchangeRates = exchangeRates
               rateLocked = true
-              uiState = SelectingTransactionPriorityUiState(
-                recipientAddress = state.recipientAddress,
-                sendAmount = sendAmount
+              uiState = afterAmountEntry(
+                state.recipientAddress,
+                sendAmount,
+                preBuiltPsbts = null,
+                coinControlOn = coinControlOn
               )
             },
             onContinueWithPreBuiltPsbts = { sendAmount, psbts ->
               lockedExchangeRates = exchangeRates
               rateLocked = true
-              uiState = SelectingTransactionPriorityUiState(
-                recipientAddress = state.recipientAddress,
-                sendAmount = sendAmount,
-                preBuiltPsbts = psbts
+              uiState = afterAmountEntry(
+                state.recipientAddress,
+                sendAmount,
+                preBuiltPsbts = psbts,
+                coinControlOn = coinControlOn
               )
             }
           )
@@ -200,6 +222,8 @@ class SendUiStateMachineImpl(
             },
             fees = state.fees,
             preBuiltPsbts = state.preBuiltPsbts,
+            selectedOutPoints = state.selectedOutPoints,
+            automaticInputs = state.automaticInputs,
             onTransferFailed = props.onExit,
             exchangeRates = exchangeRates,
             onTransferInitiated = { psbt, priority ->
@@ -233,6 +257,46 @@ class SendUiStateMachineImpl(
           )
         ).asModalFullScreen()
 
+      is SelectingCoinsUiState ->
+        selectCoinsUiStateMachine.model(
+          SelectCoinsUiProps(
+            account = props.account,
+            recipientAddress = state.recipientAddress,
+            sendAmount = state.sendAmount,
+            exchangeRates = exchangeRates,
+            selectedOutPoints = state.selectedOutPoints,
+            preBuiltPsbts = state.preBuiltPsbts,
+            onBack = {
+              // Unlock rates so amount entry can observe live rates again.
+              // Keep lockedExchangeRates as fallback if fresh rates aren't available.
+              rateLocked = false
+              uiState = EnteringAmountUiState(
+                recipientAddress = state.recipientAddress,
+                transferMoney =
+                  when (val amount = state.sendAmount) {
+                    is ExactAmount -> amount.money
+                    is SendAll -> defaultAmountEntryAmount
+                  }
+              )
+            },
+            onSelectionChanged = { selectedOutPoints, preBuiltPsbts ->
+              uiState = state.copy(
+                selectedOutPoints = selectedOutPoints,
+                preBuiltPsbts = preBuiltPsbts ?: state.preBuiltPsbts
+              )
+            },
+            onContinue = { automaticInputs ->
+              uiState = SelectingTransactionPriorityUiState(
+                recipientAddress = state.recipientAddress,
+                sendAmount = state.sendAmount,
+                preBuiltPsbts = state.preBuiltPsbts,
+                selectedOutPoints = state.selectedOutPoints,
+                automaticInputs = automaticInputs
+              )
+            }
+          )
+        )
+
       is SelectingTransactionPriorityUiState ->
         feeSelectionUiStateMachine.model(
           props =
@@ -241,11 +305,21 @@ class SendUiStateMachineImpl(
               sendAmount = state.sendAmount,
               exchangeRates = exchangeRates,
               preBuiltPsbts = state.preBuiltPsbts,
+              selectedOutPoints = state.selectedOutPoints,
+              automaticInputs = state.automaticInputs,
               onBack = {
-                // Unlock rates so amount entry can observe live rates again.
-                // Keep lockedExchangeRates as fallback if fresh rates aren't available.
-                rateLocked = false
-                uiState =
+                uiState = if (coinControlOn) {
+                  // Back to the coin step, keeping the coins the customer chose.
+                  SelectingCoinsUiState(
+                    recipientAddress = state.recipientAddress,
+                    sendAmount = state.sendAmount,
+                    preBuiltPsbts = state.preBuiltPsbts,
+                    selectedOutPoints = state.selectedOutPoints
+                  )
+                } else {
+                  // Unlock rates so amount entry can observe live rates again.
+                  // Keep lockedExchangeRates as fallback if fresh rates aren't available.
+                  rateLocked = false
                   EnteringAmountUiState(
                     recipientAddress = state.recipientAddress,
                     transferMoney =
@@ -254,6 +328,7 @@ class SendUiStateMachineImpl(
                         is SendAll -> defaultAmountEntryAmount
                       }
                   )
+                }
               },
               onContinue = { priority, fees ->
                 uiState =
@@ -262,13 +337,28 @@ class SendUiStateMachineImpl(
                     recipientAddress = state.recipientAddress,
                     sendAmount = state.sendAmount,
                     fees = fees,
-                    preBuiltPsbts = state.preBuiltPsbts
+                    preBuiltPsbts = state.preBuiltPsbts,
+                    selectedOutPoints = state.selectedOutPoints,
+                    automaticInputs = state.automaticInputs
                   )
               }
             )
         ).asModalFullScreen()
     }
   }
+
+  /** With coin control on, the customer chooses coins before an arrival time. */
+  private fun afterAmountEntry(
+    recipientAddress: BitcoinAddress,
+    sendAmount: BitcoinTransactionSendAmount,
+    preBuiltPsbts: PsbtsForSendAmount?,
+    coinControlOn: Boolean,
+  ): SendUiState =
+    if (coinControlOn) {
+      SelectingCoinsUiState(recipientAddress, sendAmount, preBuiltPsbts)
+    } else {
+      SelectingTransactionPriorityUiState(recipientAddress, sendAmount, preBuiltPsbts)
+    }
 
   @Composable
   private fun recipientAddressBodyModel(
@@ -317,12 +407,24 @@ class SendUiStateMachineImpl(
     setDynamicIslandQrScannerClosing: (Boolean) -> Unit,
     onStateChange: (SendUiState) -> Unit,
   ): ScreenModel {
-    val usesDynamicIslandPortal = usesDynamicIslandQrScannerPortalProvider()
+    // Where the system shows a vertical bar (the iPhone Duo), the scanner grows out of the bar's
+    // scan button instead, as a portal does from the Dynamic Island. Chosen once per scan: the
+    // full-screen scanner has nothing to show while a portal closes, so it can't take over midway
+    // if the bar goes away.
+    val isVerticalBarAvailable = LocalVerticalBarHost.current?.isAvailable == true
+    val portalOrigin = remember {
+      when {
+        isVerticalBarAvailable -> QrScannerPortalOrigin.VerticalBarButton
+        usesDynamicIslandQrScannerPortalProvider() -> QrScannerPortalOrigin.DynamicIsland
+        else -> null
+      }
+    }
+    val usesScannerPortal = portalOrigin != null
     val recipientAddressBodyModel =
       recipientAddressBodyModel(
         recipientAddress = state.recipientAddress,
         // The Dynamic Island portal fades the recipient screen, toolbar included, with its animation.
-        showToolbarIcons = usesDynamicIslandPortal || state.isAddressSheetExpanded,
+        showToolbarIcons = usesScannerPortal || state.isAddressSheetExpanded,
         props = props,
         defaultAmountEntryAmount = defaultAmountEntryAmount,
         setDynamicIslandQrScannerClosing = setDynamicIslandQrScannerClosing,
@@ -348,13 +450,13 @@ class SendUiStateMachineImpl(
     }
 
     val onEnterAddressClick =
-      if (usesDynamicIslandPortal) {
+      if (usesScannerPortal) {
         closeDynamicIslandQrScanner
       } else {
         ::expandAddressSheet
       }
     val onCloseQrScanner =
-      if (usesDynamicIslandPortal) {
+      if (usesScannerPortal) {
         closeDynamicIslandQrScanner
       } else {
         ::exitQrScanner
@@ -364,7 +466,7 @@ class SendUiStateMachineImpl(
       qrCodeScreenModel(
         state = state,
         props = props,
-        usesDynamicIslandPortal = usesDynamicIslandPortal,
+        usesScannerPortal = usesScannerPortal,
         defaultAmountEntryAmount = defaultAmountEntryAmount,
         isDynamicIslandQrScannerClosing = isDynamicIslandQrScannerClosing,
         onEnterAddressClick = onEnterAddressClick,
@@ -372,13 +474,14 @@ class SendUiStateMachineImpl(
         onStateChange = onStateChange
       )
 
-    if (usesDynamicIslandPortal) {
+    if (usesScannerPortal) {
       return DynamicIslandQrScannerPortalBodyModel(
         recipientAddressBodyModel = recipientAddressBodyModel,
         qrScannerScreenModel = qrCodeScreenModel,
         isClosing = state.isClosingDynamicIslandQrScanner,
         onClose = closeDynamicIslandQrScanner,
-        onClosed = ::exitQrScanner
+        onClosed = ::exitQrScanner,
+        origin = requireNotNull(portalOrigin)
       ).asModalFullScreen()
     }
 
@@ -395,7 +498,7 @@ class SendUiStateMachineImpl(
   private fun qrCodeScreenModel(
     state: ScanningQrCodeUiState,
     props: SendUiProps,
-    usesDynamicIslandPortal: Boolean,
+    usesScannerPortal: Boolean,
     defaultAmountEntryAmount: Money,
     isDynamicIslandQrScannerClosing: () -> Boolean,
     onEnterAddressClick: () -> Unit,
@@ -408,14 +511,14 @@ class SendUiStateMachineImpl(
       props =
         BitcoinQrCodeScanUiProps(
           validInvoiceInClipboard = props.validInvoiceInClipboard,
-          showActionButtons = usesDynamicIslandPortal,
+          showActionButtons = usesScannerPortal,
           onEnterAddressClick = onEnterAddressClick,
           onClose = onCloseQrScanner,
           onRecipientScanned = { address ->
             enterAmountFromQrScan(
               address = address,
               transferMoney = defaultAmountEntryAmount,
-              usesDynamicIslandPortal = usesDynamicIslandPortal,
+              usesScannerPortal = usesScannerPortal,
               isDynamicIslandQrScannerClosing = isDynamicIslandQrScannerClosing,
               onStateChange = onStateChange
             )
@@ -424,7 +527,7 @@ class SendUiStateMachineImpl(
             enterAmountFromQrScan(
               address = invoice.address,
               transferMoney = invoice.amount ?: defaultAmountEntryAmount,
-              usesDynamicIslandPortal = usesDynamicIslandPortal,
+              usesScannerPortal = usesScannerPortal,
               isDynamicIslandQrScannerClosing = isDynamicIslandQrScannerClosing,
               onStateChange = onStateChange
             )
@@ -437,12 +540,12 @@ class SendUiStateMachineImpl(
   private fun enterAmountFromQrScan(
     address: BitcoinAddress,
     transferMoney: Money,
-    usesDynamicIslandPortal: Boolean,
+    usesScannerPortal: Boolean,
     isDynamicIslandQrScannerClosing: () -> Boolean,
     onStateChange: (SendUiState) -> Unit,
   ) {
-    if (usesDynamicIslandPortal && isDynamicIslandQrScannerClosing()) return
-    if (usesDynamicIslandPortal) {
+    if (usesScannerPortal && isDynamicIslandQrScannerClosing()) return
+    if (usesScannerPortal) {
       onDynamicIslandQrScanSuccess()
     }
     onStateChange(
@@ -513,10 +616,29 @@ private sealed interface SendUiState {
     val isClosingDynamicIslandQrScanner: Boolean = false,
   ) : SendUiState
 
+  /**
+   * Customer is choosing the coins the transfer spends, with coin control on.
+   *
+   * @property selectedOutPoints the coins the customer chose, or empty under automatic selection.
+   * The choice lives in this state and the ones after it, so going back to the amount clears it.
+   */
+  data class SelectingCoinsUiState(
+    val recipientAddress: BitcoinAddress,
+    val sendAmount: BitcoinTransactionSendAmount,
+    val preBuiltPsbts: PsbtsForSendAmount? = null,
+    val selectedOutPoints: Set<BdkOutPoint> = emptySet(),
+  ) : SendUiState
+
+  /**
+   * @property automaticInputs under automatic selection, the coins the coin step showed, for the
+   * transfer to spend. Empty without coin control.
+   */
   data class SelectingTransactionPriorityUiState(
     val recipientAddress: BitcoinAddress,
     val sendAmount: BitcoinTransactionSendAmount,
-    val preBuiltPsbts: build.wallet.bitcoin.transactions.PsbtsForSendAmount? = null,
+    val preBuiltPsbts: PsbtsForSendAmount? = null,
+    val selectedOutPoints: Set<BdkOutPoint> = emptySet(),
+    val automaticInputs: Set<BdkTxIn> = emptySet(),
   ) : SendUiState
 
   /**
@@ -535,7 +657,9 @@ private sealed interface SendUiState {
     val recipientAddress: BitcoinAddress,
     val sendAmount: BitcoinTransactionSendAmount,
     val fees: ImmutableMap<EstimatedTransactionPriority, Fee>,
-    val preBuiltPsbts: build.wallet.bitcoin.transactions.PsbtsForSendAmount? = null,
+    val preBuiltPsbts: PsbtsForSendAmount? = null,
+    val selectedOutPoints: Set<BdkOutPoint> = emptySet(),
+    val automaticInputs: Set<BdkTxIn> = emptySet(),
   ) : SendUiState
 
   /**

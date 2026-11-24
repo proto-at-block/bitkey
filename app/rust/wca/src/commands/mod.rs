@@ -1,8 +1,10 @@
 mod assemble_psbt;
 mod attestation;
 mod authentication;
+mod batch_sweep;
 mod coredump;
 mod decompose_psbt;
+mod derive_change_commitment;
 mod device_id;
 mod eek_restoration_unseal;
 mod feature_flags;
@@ -55,10 +57,17 @@ pub use authentication::LockDevice;
 pub use authentication::SignChallenge;
 pub use authentication::AUTHENTICATION_DERIVATION_PATH;
 pub use authentication::{GetAuthenticationKey, GetUnlockMethod, UnlockInfo};
+pub use batch_sweep::{
+    BatchSweepFinalize, BatchSweepFinalizeResult, BatchSweepGetSignatures, BatchSweepGetStatus,
+    BatchSweepRoundStatus, BatchSweepSignature, BatchSweepStart, BatchSweepStartResult,
+    BatchSweepStatus, BatchSweepTransfer, BatchSweepTransferResult, BATCH_SWEEP_CHUNK_SIZE,
+    BATCH_SWEEP_MAX_SIGNATURES_PER_PAGE, BATCH_SWEEP_PROTOCOL_VERSION,
+};
 pub use coredump::CoredumpFragment;
 pub use coredump::GetCoredumpCount;
 pub use coredump::GetCoredumpFragment;
 pub use decompose_psbt::{decompose_psbt, DecomposedPsbt};
+pub use derive_change_commitment::{DeriveChangeCommitment, DeriveChangeCommitmentResult};
 pub use device_id::DeviceIdentifiers;
 pub use device_id::DeviceInfo;
 pub use device_id::GetDeviceIdentifiers;

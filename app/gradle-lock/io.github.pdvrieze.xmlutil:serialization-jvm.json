@@ -1,0 +1,18 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:serialization-jvm",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "serialization-jvm-0.91.3.jar": "c8165f1f1b5c2c8c3bba7672429ca3813c1a4ab855dd8ee4086b4a3062b9b4e6"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

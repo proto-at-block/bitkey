@@ -7,6 +7,7 @@ from typing import Optional
 import pytest
 
 from bitkey.fwup_bundler import (
+    EFR32_DELTA_MAX_PATCH_SIZE,
     DeltaBundle,
     FwupBundler,
     FwupDeltaInfo,
@@ -57,17 +58,19 @@ def test_delta_bundle_rejects_patch_above_uxc_limit():
 
 
 def test_delta_bundle_allows_patch_at_core_limit():
-    bundle = _bundle_with_patch_size(120 * 1024, "core")
+    bundle = _bundle_with_patch_size(EFR32_DELTA_MAX_PATCH_SIZE, "core")
 
     assert bundle.valid
     assert bundle.invalid_details == []
 
 
 def test_delta_bundle_rejects_patch_above_core_limit():
-    bundle = _bundle_with_patch_size((120 * 1024) + 1, "core")
+    bundle = _bundle_with_patch_size(EFR32_DELTA_MAX_PATCH_SIZE + 1, "core")
 
     assert not bundle.valid
-    assert bundle.invalid_details == ["core: a2b.patch=122881 (limit 122880)"]
+    assert bundle.invalid_details == [
+        f"core: a2b.patch={EFR32_DELTA_MAX_PATCH_SIZE + 1} (limit {EFR32_DELTA_MAX_PATCH_SIZE})"
+    ]
 
 
 def test_delta_bundle_allows_core_mfgtest_patch_at_limit():
@@ -103,11 +106,20 @@ def test_delta_bundle_allows_single_mcu_mfgtest_patch_at_limit():
     assert bundle.invalid_details == []
 
 
+def test_delta_bundle_allows_single_mcu_patch_at_limit():
+    bundle = _bundle_with_patch_size(EFR32_DELTA_MAX_PATCH_SIZE, None)
+
+    assert bundle.valid
+    assert bundle.invalid_details == []
+
+
 def test_delta_bundle_rejects_single_mcu_patch_above_limit():
-    bundle = _bundle_with_patch_size((120 * 1024) + 1, None)
+    bundle = _bundle_with_patch_size(EFR32_DELTA_MAX_PATCH_SIZE + 1, None)
 
     assert not bundle.valid
-    assert bundle.invalid_details == ["single: a2b.patch=122881 (limit 122880)"]
+    assert bundle.invalid_details == [
+        f"single: a2b.patch={EFR32_DELTA_MAX_PATCH_SIZE + 1} (limit {EFR32_DELTA_MAX_PATCH_SIZE})"
+    ]
 
 
 @pytest.mark.parametrize("image_type", ["mfgtest-dev", "mfgtest-foo"])

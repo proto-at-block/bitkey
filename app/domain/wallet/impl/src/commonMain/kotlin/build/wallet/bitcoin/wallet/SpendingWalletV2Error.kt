@@ -88,4 +88,33 @@ sealed class SpendingWalletV2Error : Error() {
    * This can occur after PSBT creation when change addresses are generated.
    */
   data class PersistFailed(override val cause: Throwable) : SpendingWalletV2Error()
+
+  /**
+   * The transaction would spend frozen UTXOs. Only [CoinSelectionStrategy.IncludeFrozen] builds,
+   * and manual selections with [CoinSelectionStrategy.ManuallySelected.includeFrozen] set, can
+   * spend them.
+   */
+  data class FrozenUtxosSpent(val frozenInputCount: Int) : SpendingWalletV2Error()
+
+  /**
+   * The fee bump would replace a transaction with frozen outputs, or evict an unconfirmed
+   * descendant with frozen outputs. A replacement gives those outputs new outpoints, which
+   * aren't frozen, and can spend part of their value on the higher fee.
+   */
+  data class FrozenOutputsReplaced(val frozenOutputCount: Int) : SpendingWalletV2Error()
+
+  /**
+   * Freeze states couldn't be read, so the wallet can't tell which UTXOs to leave out.
+   */
+  data class FrozenUtxosUnavailable(override val cause: Throwable) : SpendingWalletV2Error()
+
+  /**
+   * Failed to mark a PSBT's change indices used before publishing it.
+   */
+  data class ReserveChangeFailed(override val cause: Throwable) : SpendingWalletV2Error()
+
+  /**
+   * Failed to add a just-published transaction to the local wallet state.
+   */
+  data class RecordBroadcastTransactionFailed(override val cause: Throwable) : SpendingWalletV2Error()
 }

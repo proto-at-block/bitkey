@@ -4,6 +4,7 @@ package bitkey.ui.screens.securityhub
 
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement.SpaceBetween
@@ -22,8 +23,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,17 +49,31 @@ import build.wallet.statemachine.home.full.HomeTab
 import build.wallet.statemachine.moneyhome.card.CardListModel
 import build.wallet.statemachine.recovery.hardware.HardwareRecoveryCardModel
 import build.wallet.statemachine.recovery.hardware.fingerprintreset.FingerprintResetCardModel
+import build.wallet.ui.app.VerticalBarModel
+import build.wallet.ui.app.VerticalBarTabId
+import build.wallet.ui.app.homeVerticalBarTabs
 import build.wallet.ui.app.moneyhome.card.Card
+import build.wallet.ui.app.showInVerticalBar
+import build.wallet.ui.app.verticalBarSettings
 import build.wallet.ui.components.icon.Icon
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
 import build.wallet.ui.components.label.labelStyle
+import build.wallet.ui.components.layout.AdaptiveLayout
 import build.wallet.ui.components.layout.Divider
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.foldCenterOffset
+import build.wallet.ui.components.layout.layoutWidthClassFor
+import build.wallet.ui.components.layout.singleColumnWidth
 import build.wallet.ui.components.tabbar.Tab
 import build.wallet.ui.components.tabbar.TabBar
+import build.wallet.ui.components.tabbar.tabBarHeight
+import build.wallet.ui.components.tabbar.verticalBarTabsBottomPadding
 import build.wallet.ui.components.toolbar.ToolbarAccessory
 import build.wallet.ui.components.toolbar.collapsibleToolbarTopPadding
 import build.wallet.ui.compose.scalingClickable
+import build.wallet.ui.compose.getScreenSize
 import build.wallet.ui.compose.thenIf
 import build.wallet.ui.model.StandardClick
 import build.wallet.ui.model.icon.IconBackgroundType
@@ -145,264 +163,445 @@ data class SecurityHubBodyModel(
     var viewportHeightPx by remember {
       mutableIntStateOf(0)
     }
-    var tabBarHeightDp by remember {
-      mutableStateOf(0.dp)
+    // Only the expanded two-pane layout uses these. They're remembered here, above the
+    // Compact/Expanded branch, so each pane keeps its scroll position across folding and
+    // unfolding without disturbing the compact layout's all-set pill scrolling.
+    val startPaneScrollState = rememberScrollState()
+    val endPaneScrollState = rememberScrollState()
+
+    val tabBar: @Composable (Modifier) -> Unit = { tabBarModifier ->
+      SecurityHubTabBar(
+        modifier = tabBarModifier,
+        onHomeTabClick = onHomeTabClick
+      )
     }
 
+    // Takes whether the tabs and settings are in the system's vertical bar instead.
+    val compactContent: @Composable (Modifier, Boolean) -> Unit = {
+        containerSize,
+        showsVerticalBar,
+      ->
+      Box(
+        modifier = containerSize
+          .onSizeChanged { size ->
+            viewportHeightPx = size.height
+          }
+          .background(
+            color = screenBackgroundColor(isOffline)
+          )
+      ) {
+        val contentTopPaddingPx = with(localDensity) { contentTopPaddingDp.roundToPx() }
+        val allSetScrollTargetPx = minOf(allSetHeaderHeightPx, scrollState.maxValue)
+        val allSetRevealActivationThresholdPx = remember(allSetScrollTargetPx) {
+          calculateAllSetPillRevealActivationThresholdPx(allSetScrollTargetPx)
+        }
+        var remainingAllSetRevealActivationPullPx by remember(
+          shouldRenderAllSetPill,
+          allSetScrollTargetPx
+        ) {
+          mutableFloatStateOf(allSetRevealActivationThresholdPx)
+        }
+        val allSetRevealResistanceConnection = remember(
+          shouldRenderAllSetPill,
+          allSetScrollTargetPx,
+          allSetRevealActivationThresholdPx
+        ) {
+          object : NestedScrollConnection {
+            override fun onPreScroll(
+              available: Offset,
+              source: NestedScrollSource,
+            ): Offset {
+              if (
+                source != NestedScrollSource.UserInput ||
+                !shouldApplyAllSetPillRevealResistance(
+                  shouldRenderAllSetPill = shouldRenderAllSetPill,
+                  allSetScrollTargetPx = allSetScrollTargetPx,
+                  scrollValue = scrollState.value,
+                  availableScrollDeltaY = available.y
+                )
+              ) {
+                return Offset.Zero
+              }
+
+              val revealResistanceResult = calculateAllSetPillRevealResistanceResult(
+                availableScrollDeltaY = available.y,
+                remainingActivationPullPx = remainingAllSetRevealActivationPullPx,
+                scrollValue = scrollState.value,
+                allSetScrollTargetPx = allSetScrollTargetPx
+              )
+              remainingAllSetRevealActivationPullPx =
+                revealResistanceResult.remainingActivationPullPx
+
+              return Offset(
+                x = 0f,
+                y = revealResistanceResult.consumedScrollY
+              )
+            }
+          }
+        }
+        var hasSeenHiddenAllSetPill by remember(shouldRenderAllSetPill, allSetScrollTargetPx) {
+          mutableStateOf(false)
+        }
+        val allSetScrollAllowanceDp = remember(
+          shouldRenderAllSetPill,
+          viewportHeightPx,
+          contentTopPaddingPx,
+          allSetHeaderHeightPx,
+          allSetBaseContentHeightPx
+        ) {
+          if (
+            !shouldRenderAllSetPill ||
+            viewportHeightPx == 0 ||
+            allSetHeaderHeightPx == 0
+          ) {
+            0.dp
+          } else {
+            with(localDensity) {
+              (
+                viewportHeightPx + allSetHeaderHeightPx - contentTopPaddingPx - allSetBaseContentHeightPx
+              ).coerceAtLeast(0).toDp()
+            }
+          }
+        }
+
+        LaunchedEffect(
+          foregroundSessionGeneration,
+          shouldRenderAllSetPill,
+          hideAllSetPillOnEntry,
+          autoHideAllSetPillAfterDelay,
+          allSetScrollTargetPx
+        ) {
+          if (!shouldRenderAllSetPill || allSetScrollTargetPx == 0) return@LaunchedEffect
+
+          if (hideAllSetPillOnEntry && !hasAppliedInitialAllSetScroll) {
+            if (shouldScrollToHideAllSetPillOnEntry(scrollState.value, allSetScrollTargetPx)) {
+              scrollState.scrollTo(allSetScrollTargetPx)
+            }
+            hasAppliedInitialAllSetScroll = true
+            return@LaunchedEffect
+          }
+
+          if (autoHideAllSetPillAfterDelay && !hasHandledAutoHideAllSetPill) {
+            if (isAllSetPillHidden(scrollState.value, allSetScrollTargetPx)) {
+              if (onAllSetPillAutoHidden()) {
+                hasHandledAutoHideAllSetPill = true
+              }
+              return@LaunchedEffect
+            }
+
+            delay(4.seconds)
+            if (shouldAnimateAllSetPillAutoHide(scrollState.value, allSetScrollTargetPx)) {
+              scrollState.animateScrollTo(
+                value = allSetScrollTargetPx,
+                animationSpec = tween(
+                  durationMillis = 650,
+                  easing = LinearOutSlowInEasing
+                )
+              )
+            }
+            if (scrollState.value >= allSetScrollTargetPx && onAllSetPillAutoHidden()) {
+              hasHandledAutoHideAllSetPill = true
+            }
+          }
+        }
+
+        val currentHaptics by rememberUpdatedState(haptics)
+        // Observe scroll in a single effect instead of keying on scrollState.value, which would
+        // recompose this screen and restart the effect on every scrolled pixel.
+        LaunchedEffect(shouldRenderAllSetPill, allSetScrollTargetPx) {
+          snapshotFlow { scrollState.value }.collect { scrollValue ->
+            if (isAllSetPillHidden(scrollValue, allSetScrollTargetPx)) {
+              remainingAllSetRevealActivationPullPx = allSetRevealActivationThresholdPx
+              hasSeenHiddenAllSetPill = true
+              return@collect
+            }
+
+            if (
+              shouldTriggerAllSetPillRevealHaptic(
+                shouldRenderAllSetPill = shouldRenderAllSetPill,
+                allSetScrollTargetPx = allSetScrollTargetPx,
+                scrollValue = scrollValue,
+                hasSeenHiddenAllSetPill = hasSeenHiddenAllSetPill
+              )
+            ) {
+              hasSeenHiddenAllSetPill = false
+              currentHaptics?.vibrate(HapticsEffect.Selection)
+            }
+          }
+        }
+
+        // Small background to cover the bottom of the screen so the overscroll on iOS is the
+        // background color
+        Box(
+          modifier = Modifier.align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(300.dp)
+            .background(WalletTheme.colors.background)
+        )
+
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .thenIf(
+              hideAllSetPillOnEntry &&
+                !hasAppliedInitialAllSetScroll &&
+                (allSetScrollTargetPx == 0 || scrollState.value < allSetScrollTargetPx)
+            ) {
+              Modifier.alpha(0f)
+            }
+            .thenIf(shouldRenderAllSetPill) {
+              Modifier.nestedScroll(allSetRevealResistanceConnection)
+            }
+            .verticalScroll(scrollState)
+            .padding(top = contentTopPaddingDp)
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .thenIf(shouldRenderAllSetPill) {
+                Modifier.onSizeChanged { size ->
+                  allSetBaseContentHeightPx = size.height
+                }
+              }
+          ) {
+            SecurityHubHeaderSection(
+              modifier = Modifier.thenIf(shouldRenderAllSetPill) {
+                Modifier.onSizeChanged { size ->
+                  allSetHeaderHeightPx = size.height
+                }
+              },
+              isOffline = isOffline,
+              atRiskRecommendations = atRiskRecommendations,
+              recommendations = recommendations,
+              cardsModel = cardsModel,
+              showAllSetState = showAllSetState,
+              onRecommendationClick = onRecommendationClick
+            )
+
+            SecurityHubActionsSection(
+              securityActions = securityActions.toImmutableList(),
+              recoveryActions = recoveryActions.toImmutableList(),
+              onSecurityActionClick = onSecurityActionClick,
+              topSpacing = if (shouldRenderAllSetPill) 8.dp else 32.dp,
+              bottomSpacing = securityHubBottomSpacing(showsVerticalBar)
+            )
+          }
+
+          if (shouldRenderAllSetPill && allSetScrollAllowanceDp > 0.dp) {
+            Spacer(modifier = Modifier.height(allSetScrollAllowanceDp))
+          }
+        }
+
+        SecurityHubTopToolbar(
+          modifier = Modifier.align(Alignment.TopCenter),
+          trailingToolbarAccessoryModel = trailingToolbarAccessoryModel.takeIf { !showsVerticalBar }
+        )
+
+        if (!showsVerticalBar) {
+          tabBar(Modifier.align(Alignment.BottomCenter))
+        }
+      }
+    }
+
+    // Sized from the screen rather than with BoxWithConstraints, which would hold back the phone
+    // layout by a frame.
     Box(
       modifier = modifier.fillMaxSize()
-        .onGloballyPositioned { coordinates ->
-          viewportHeightPx = coordinates.size.height
-        }
         .background(
           color = screenBackgroundColor(isOffline)
         )
     ) {
-      val contentTopPaddingPx = with(localDensity) { contentTopPaddingDp.roundToPx() }
-      val allSetScrollTargetPx = minOf(allSetHeaderHeightPx, scrollState.maxValue)
-      val allSetRevealActivationThresholdPx = remember(allSetScrollTargetPx) {
-        calculateAllSetPillRevealActivationThresholdPx(allSetScrollTargetPx)
-      }
-      var remainingAllSetRevealActivationPullPx by remember(
-        shouldRenderAllSetPill,
-        allSetScrollTargetPx
-      ) {
-        mutableFloatStateOf(allSetRevealActivationThresholdPx)
-      }
-      val allSetRevealResistanceConnection = remember(
-        shouldRenderAllSetPill,
-        allSetScrollTargetPx,
-        allSetRevealActivationThresholdPx
-      ) {
-        object : NestedScrollConnection {
-          override fun onPreScroll(
-            available: Offset,
-            source: NestedScrollSource,
-          ): Offset {
-            if (
-              source != NestedScrollSource.UserInput ||
-              !shouldApplyAllSetPillRevealResistance(
-                shouldRenderAllSetPill = shouldRenderAllSetPill,
-                allSetScrollTargetPx = allSetScrollTargetPx,
-                scrollValue = scrollState.value,
-                availableScrollDeltaY = available.y
-              )
-            ) {
-              return Offset.Zero
-            }
-
-            val revealResistanceResult = calculateAllSetPillRevealResistanceResult(
-              availableScrollDeltaY = available.y,
-              remainingActivationPullPx = remainingAllSetRevealActivationPullPx,
-              scrollValue = scrollState.value,
-              allSetScrollTargetPx = allSetScrollTargetPx
-            )
-            remainingAllSetRevealActivationPullPx =
-              revealResistanceResult.remainingActivationPullPx
-
-            return Offset(
-              x = 0f,
-              y = revealResistanceResult.consumedScrollY
-            )
-          }
-        }
-      }
-      var hasSeenHiddenAllSetPill by remember(shouldRenderAllSetPill, allSetScrollTargetPx) {
-        mutableStateOf(false)
-      }
-      val allSetScrollAllowanceDp = remember(
-        shouldRenderAllSetPill,
-        viewportHeightPx,
-        contentTopPaddingPx,
-        allSetHeaderHeightPx,
-        allSetBaseContentHeightPx
-      ) {
-        if (
-          !shouldRenderAllSetPill ||
-          viewportHeightPx == 0 ||
-          allSetHeaderHeightPx == 0
-        ) {
-          0.dp
-        } else {
-          with(localDensity) {
-            (
-              viewportHeightPx + allSetHeaderHeightPx - contentTopPaddingPx - allSetBaseContentHeightPx
-            ).coerceAtLeast(0).toDp()
-          }
-        }
-      }
-
-      LaunchedEffect(
-        foregroundSessionGeneration,
-        shouldRenderAllSetPill,
-        hideAllSetPillOnEntry,
-        autoHideAllSetPillAfterDelay,
-        allSetScrollTargetPx
-      ) {
-        if (!shouldRenderAllSetPill || allSetScrollTargetPx == 0) return@LaunchedEffect
-
-        if (hideAllSetPillOnEntry && !hasAppliedInitialAllSetScroll) {
-          if (shouldScrollToHideAllSetPillOnEntry(scrollState.value, allSetScrollTargetPx)) {
-            scrollState.scrollTo(allSetScrollTargetPx)
-          }
-          hasAppliedInitialAllSetScroll = true
-          return@LaunchedEffect
-        }
-
-        if (autoHideAllSetPillAfterDelay && !hasHandledAutoHideAllSetPill) {
-          if (isAllSetPillHidden(scrollState.value, allSetScrollTargetPx)) {
-            if (onAllSetPillAutoHidden()) {
-              hasHandledAutoHideAllSetPill = true
-            }
-            return@LaunchedEffect
-          }
-
-          delay(4.seconds)
-          if (shouldAnimateAllSetPillAutoHide(scrollState.value, allSetScrollTargetPx)) {
-            scrollState.animateScrollTo(
-              value = allSetScrollTargetPx,
-              animationSpec = tween(
-                durationMillis = 650,
-                easing = LinearOutSlowInEasing
-              )
-            )
-          }
-          if (scrollState.value >= allSetScrollTargetPx && onAllSetPillAutoHidden()) {
-            hasHandledAutoHideAllSetPill = true
-          }
-        }
-      }
-
-      val currentHaptics by rememberUpdatedState(haptics)
-      // Observe scroll in a single effect instead of keying on scrollState.value, which would
-      // recompose this screen and restart the effect on every scrolled pixel.
-      LaunchedEffect(shouldRenderAllSetPill, allSetScrollTargetPx) {
-        snapshotFlow { scrollState.value }.collect { scrollValue ->
-          if (isAllSetPillHidden(scrollValue, allSetScrollTargetPx)) {
-            remainingAllSetRevealActivationPullPx = allSetRevealActivationThresholdPx
-            hasSeenHiddenAllSetPill = true
-            return@collect
-          }
-
-          if (
-            shouldTriggerAllSetPillRevealHaptic(
-              shouldRenderAllSetPill = shouldRenderAllSetPill,
-              allSetScrollTargetPx = allSetScrollTargetPx,
-              scrollValue = scrollValue,
-              hasSeenHiddenAllSetPill = hasSeenHiddenAllSetPill
-            )
-          ) {
-            hasSeenHiddenAllSetPill = false
-            currentHaptics?.vibrate(HapticsEffect.Selection)
-          }
-        }
-      }
-
-      // Small background to cover the bottom of the screen so the overscroll on iOS is the
-      // background color
-      Box(
-        modifier = Modifier.align(Alignment.BottomCenter)
-          .fillMaxWidth()
-          .height(300.dp)
-          .background(WalletTheme.colors.background)
+      val isExpanded = layoutWidthClassFor(getScreenSize().width) == LayoutWidthClass.Expanded
+      val hasHeaderContent = !isOffline &&
+        (
+          atRiskRecommendations.isNotEmpty() ||
+            cardsModel.cards.isNotEmpty() ||
+            recommendations.isNotEmpty() ||
+            showAllSetState
+        )
+      val hasActions = securityActions.isNotEmpty() || recoveryActions.isNotEmpty()
+      // While loading both are empty: keep the two-pane layout so the toolbar doesn't shift
+      // when content arrives. When only one side has content (offline shows no status), a second
+      // pane would sit empty, so fall back to the phone layout in a centered column.
+      val useTwoPane = isExpanded && (hasHeaderContent == hasActions)
+      // Beside a side status bar, folded or unfolded, the tabs move into the system's vertical bar,
+      // and settings to its top, in either layout.
+      val showsVerticalBar = showInVerticalBar(
+        VerticalBarModel(
+          tabs = homeVerticalBarTabs(
+            selected = VerticalBarTabId.SECURITY_HUB,
+            onMoneyHomeClick = onHomeTabClick,
+            onSecurityHubClick = {},
+            securityHubBadged = false
+          ),
+          trailing = verticalBarSettings(trailingToolbarAccessoryModel)
+        )
       )
 
-      Column(
-        modifier = Modifier
-          .fillMaxSize()
-          .thenIf(
-            hideAllSetPillOnEntry &&
-              !hasAppliedInitialAllSetScroll &&
-              (allSetScrollTargetPx == 0 || scrollState.value < allSetScrollTargetPx)
-          ) {
-            Modifier.alpha(0f)
-          }
-          .thenIf(shouldRenderAllSetPill) {
-            Modifier.nestedScroll(allSetRevealResistanceConnection)
-          }
-          .verticalScroll(scrollState)
-          .padding(top = contentTopPaddingDp)
-      ) {
+      if (useTwoPane) {
+        SecurityHubTwoPane(
+          isOffline = isOffline,
+          atRiskRecommendations = atRiskRecommendations,
+          recommendations = recommendations,
+          cardsModel = cardsModel,
+          showAllSetState = showAllSetState,
+          securityActions = securityActions.toImmutableList(),
+          recoveryActions = recoveryActions.toImmutableList(),
+          onRecommendationClick = onRecommendationClick,
+          onSecurityActionClick = onSecurityActionClick,
+          trailingToolbarAccessoryModel = trailingToolbarAccessoryModel,
+          contentTopPadding = contentTopPaddingDp,
+          showsVerticalBar = showsVerticalBar,
+          startScrollState = startPaneScrollState,
+          endScrollState = endPaneScrollState,
+          tabBar = tabBar
+        )
+      } else {
+        compactContent(
+          if (isExpanded) {
+            // Centered on the fold, not the area beside a side status bar.
+            Modifier.fillMaxHeight().singleColumnWidth().offset(x = foldCenterOffset())
+          } else {
+            Modifier.fillMaxSize()
+          },
+          showsVerticalBar
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Security Hub on an expanded window, such as the unfolded iPhone Duo.
+ *
+ * The left pane holds the security status: the at-risk or recommended-actions header with its
+ * recommendations, the "You're all set" pill, and status cards. The right pane holds the Security
+ * and Recovery tiles. Each pane scrolls independently beneath the shared toolbar, and the tab bar
+ * floats at the bottom of the right pane with its pill centered; that pane ends with a spacer so
+ * nothing hides behind it.
+ *
+ * The all-set pill doesn't auto-hide here: the status pane has room for it, and scrolling it away
+ * would leave the pane empty.
+ */
+@Composable
+private fun SecurityHubTwoPane(
+  isOffline: Boolean,
+  atRiskRecommendations: ImmutableList<SecurityActionRecommendation>,
+  recommendations: ImmutableList<SecurityActionRecommendation>,
+  cardsModel: CardListModel,
+  showAllSetState: Boolean,
+  securityActions: ImmutableList<SecurityAction>,
+  recoveryActions: ImmutableList<SecurityAction>,
+  onRecommendationClick: (SecurityActionRecommendation) -> Unit,
+  onSecurityActionClick: (SecurityAction) -> Unit,
+  trailingToolbarAccessoryModel: ToolbarAccessoryModel,
+  contentTopPadding: Dp,
+  showsVerticalBar: Boolean,
+  startScrollState: ScrollState,
+  endScrollState: ScrollState,
+  tabBar: @Composable (Modifier) -> Unit,
+) {
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(color = screenBackgroundColor(isOffline))
+  ) {
+    TwoPaneRow(
+      start = {
         Column(
           modifier = Modifier
-            .fillMaxWidth()
-            .thenIf(shouldRenderAllSetPill) {
-              Modifier.onGloballyPositioned { coordinates ->
-                allSetBaseContentHeightPx = coordinates.size.height
-              }
-            }
+            .fillMaxSize()
+            .verticalScroll(startScrollState)
+            .padding(top = contentTopPadding, bottom = AdaptiveLayout.FooterBottomPadding)
         ) {
           SecurityHubHeaderSection(
-            modifier = Modifier.thenIf(shouldRenderAllSetPill) {
-              Modifier.onGloballyPositioned { coordinates ->
-                allSetHeaderHeightPx = coordinates.size.height
-              }
-            },
             isOffline = isOffline,
             atRiskRecommendations = atRiskRecommendations,
             recommendations = recommendations,
             cardsModel = cardsModel,
             showAllSetState = showAllSetState,
-            onRecommendationClick = onRecommendationClick
+            onRecommendationClick = onRecommendationClick,
+            horizontalPadding = 0.dp
           )
-
+        }
+      },
+      end = {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(endScrollState)
+            .padding(top = contentTopPadding)
+        ) {
           SecurityHubActionsSection(
-            securityActions = securityActions.toImmutableList(),
-            recoveryActions = recoveryActions.toImmutableList(),
+            securityActions = securityActions,
+            recoveryActions = recoveryActions,
             onSecurityActionClick = onSecurityActionClick,
-            reduceTopSpacingForAllSetPill = shouldRenderAllSetPill,
-            tabBarHeightDp = tabBarHeightDp
+            // Line the first section title up with the status header in the left pane.
+            topSpacing = 8.dp,
+            bottomSpacing = securityHubBottomSpacing(showsVerticalBar),
+            horizontalPadding = 0.dp
           )
         }
-
-        if (shouldRenderAllSetPill && allSetScrollAllowanceDp > 0.dp) {
-          Spacer(modifier = Modifier.height(allSetScrollAllowanceDp))
-        }
       }
+    )
 
-      SecurityHubTopToolbar(
-        modifier = Modifier.align(Alignment.TopCenter),
-        trailingToolbarAccessoryModel = trailingToolbarAccessoryModel
+    SecurityHubTopToolbar(
+      modifier = Modifier.align(Alignment.TopCenter),
+      trailingToolbarAccessoryModel = trailingToolbarAccessoryModel.takeIf { !showsVerticalBar },
+      capContentWidth = true
+    )
+
+    if (!showsVerticalBar) {
+      // Centered under the right pane, as on Money Home.
+      TwoPaneRow(
+        start = {},
+        end = { tabBar(Modifier.align(Alignment.BottomCenter)) }
       )
+    }
+  }
+}
 
-      val tabs = listOf(
-        HomeTab.MoneyHome(
-          selected = false,
-          onSelected = onHomeTabClick
-        ),
-        HomeTab.SecurityHub(
-          selected = true,
-          onSelected = {},
-          badged = false
-        )
-      )
-      val selectedIndex = tabs.indexOfFirst { it.selected }.let {
-          index ->
-        if (index == -1) 0 else index
-      }
+/**
+ * The floating Money Home / Security Hub tab bar, with Security Hub selected.
+ */
+@Composable
+private fun SecurityHubTabBar(
+  onHomeTabClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val tabs = listOf(
+    HomeTab.MoneyHome(
+      selected = false,
+      onSelected = onHomeTabClick
+    ),
+    HomeTab.SecurityHub(
+      selected = true,
+      onSelected = {},
+      badged = false
+    )
+  )
+  val selectedIndex = tabs.indexOfFirst { it.selected }.let {
+      index ->
+    if (index == -1) 0 else index
+  }
 
-      TabBar(
-        modifier = Modifier.align(Alignment.BottomCenter)
-          .onGloballyPositioned {
-            tabBarHeightDp = with(localDensity) { it.size.height.toDp() + 36.dp }
-          },
-        selectedIndex = selectedIndex,
-        tabCount = tabs.size
+  TabBar(
+    modifier = modifier,
+    selectedIndex = selectedIndex,
+    tabCount = tabs.size
+  ) {
+    tabs.forEachIndexed { index, tab ->
+      Box(
+        modifier = Modifier.weight(1f),
+        contentAlignment = Alignment.Center
       ) {
-        tabs.forEachIndexed { index, tab ->
-          Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.Center
-          ) {
-            Tab(
-              selected = tab.selected,
-              onClick = tab.onSelected,
-              icon = tab.icon,
-              contentDescription = tab.label,
-              modifier = Modifier.offset(x = if (index == 0) 3.dp else (-3).dp)
-            )
-          }
-        }
+        Tab(
+          selected = tab.selected,
+          onClick = tab.onSelected,
+          icon = tab.icon,
+          contentDescription = tab.label,
+          modifier = Modifier.offset(x = if (index == 0) 3.dp else (-3).dp)
+        )
       }
     }
   }
@@ -417,11 +616,12 @@ private fun SecurityHubHeaderSection(
   showAllSetState: Boolean,
   onRecommendationClick: (SecurityActionRecommendation) -> Unit,
   modifier: Modifier = Modifier,
+  horizontalPadding: Dp = SECURITY_HUB_HORIZONTAL_PADDING,
 ) {
   Column(
     modifier = modifier.fillMaxWidth()
       .background(color = screenBackgroundColor(isOffline))
-      .padding(horizontal = 20.dp)
+      .padding(horizontal = horizontalPadding)
   ) {
     if (!isOffline) {
       if (atRiskRecommendations.isNotEmpty()) {
@@ -471,12 +671,20 @@ private fun SecurityHubHeaderSection(
   }
 }
 
+/**
+ * The Security Hub toolbar, overlaid on the top of the screen. Its background always spans the
+ * full width. When [capContentWidth] is set (expanded windows), the title and accessory line up
+ * with the two panes below instead of the window edges.
+ */
 @Composable
 private fun SecurityHubTopToolbar(
   modifier: Modifier = Modifier,
-  trailingToolbarAccessoryModel: ToolbarAccessoryModel,
+  trailingToolbarAccessoryModel: ToolbarAccessoryModel?,
+  capContentWidth: Boolean = false,
 ) {
   val topPadding = collapsibleToolbarTopPadding()
+  val contentHorizontalPadding =
+    if (capContentWidth) AdaptiveLayout.OuterPadding else SECURITY_HUB_HORIZONTAL_PADDING
   Box(
     modifier = modifier
       .fillMaxWidth()
@@ -495,10 +703,16 @@ private fun SecurityHubTopToolbar(
     ) {
       Box(
         modifier = Modifier
+          .thenIf(capContentWidth) {
+            Modifier
+              .fillMaxWidth()
+              .wrapContentWidth(Alignment.CenterHorizontally)
+              .widthIn(max = AdaptiveLayout.TwoPaneMaxWidth)
+          }
           .padding(
             top = topPadding,
-            start = SECURITY_HUB_HORIZONTAL_PADDING,
-            end = SECURITY_HUB_HORIZONTAL_PADDING
+            start = contentHorizontalPadding,
+            end = contentHorizontalPadding
           )
           .fillMaxWidth()
           .height(SECURITY_HUB_TOOLBAR_HEIGHT)
@@ -515,7 +729,7 @@ private fun SecurityHubTopToolbar(
         Box(
           modifier = Modifier.align(Alignment.CenterEnd)
         ) {
-          ToolbarAccessory(model = trailingToolbarAccessoryModel)
+          trailingToolbarAccessoryModel?.let { ToolbarAccessory(model = it) }
         }
       }
     }
@@ -545,19 +759,18 @@ private fun SecurityHubActionsSection(
   securityActions: ImmutableList<SecurityAction>,
   recoveryActions: ImmutableList<SecurityAction>,
   onSecurityActionClick: (SecurityAction) -> Unit,
-  reduceTopSpacingForAllSetPill: Boolean,
-  tabBarHeightDp: Dp,
+  topSpacing: Dp,
+  horizontalPadding: Dp = SECURITY_HUB_HORIZONTAL_PADDING,
+  bottomSpacing: Dp,
 ) {
   if (securityActions.isEmpty() && recoveryActions.isEmpty()) return
 
   Column(
     modifier = Modifier.background(WalletTheme.colors.background)
-      .padding(horizontal = 20.dp)
+      .padding(horizontal = horizontalPadding)
   ) {
     Spacer(
-      modifier = Modifier.height(
-        if (reduceTopSpacingForAllSetPill) 8.dp else 32.dp
-      )
+      modifier = Modifier.height(topSpacing)
     )
 
     if (securityActions.isNotEmpty()) {
@@ -577,9 +790,17 @@ private fun SecurityHubActionsSection(
         onTileClick = onSecurityActionClick
       )
     }
-    Spacer(Modifier.height(tabBarHeightDp))
+    Spacer(Modifier.height(bottomSpacing))
   }
 }
+
+/**
+ * Room under the actions so the last tile scrolls clear of the floating tab bar, or only the
+ * footer margin (above any reserved bottom inset) when the tabs are in the system's vertical bar.
+ */
+@Composable
+private fun securityHubBottomSpacing(showsVerticalBar: Boolean): Dp =
+  if (showsVerticalBar) verticalBarTabsBottomPadding() else tabBarHeight() + 36.dp
 
 @Composable
 @ReadOnlyComposable
@@ -930,10 +1151,18 @@ private fun ActionTile(
   onClick: (SecurityAction) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val state = action.state()
+  val statusDescription = stringResource(state.statusDescription())
   Box(
     modifier = modifier.fillMaxWidth()
       .height(116.dp)
-      .thenIf(action.state() != SecurityActionState.Disabled) {
+      .semantics(mergeDescendants = true) {
+        stateDescription = statusDescription
+        if (state == SecurityActionState.Disabled) {
+          disabled()
+        }
+      }
+      .thenIf(state != SecurityActionState.Disabled) {
         Modifier.scalingClickable {
           onClick(action)
         }
@@ -942,7 +1171,7 @@ private fun ActionTile(
         color = WalletTheme.colors.secondary,
         shape = RoundedCornerShape(8.dp)
       )
-      .thenIf(action.state() == SecurityActionState.Disabled) {
+      .thenIf(state == SecurityActionState.Disabled) {
         Modifier.alpha(0.3f)
       }
   ) {
@@ -961,7 +1190,7 @@ private fun ActionTile(
         modifier = Modifier
           .offset(y = 4.dp)
           .background(
-            color = action.statusColor(),
+            color = state.statusColor(),
             shape = CircleShape
           )
           .size(10.dp)
@@ -1009,8 +1238,17 @@ private fun SecurityAction.icon(): Icon =
     DELAY_NOTIFY_PERIOD -> Icon.DotSecurity
   }
 
-private fun SecurityAction.statusColor(): Color =
-  when (state()) {
+private fun SecurityActionState.statusDescription(): StringResource =
+  when (this) {
+    SecurityActionState.Secure -> Res.string.security_action_status_secure
+    SecurityActionState.HasRecommendationActions -> Res.string.security_action_status_recommended
+    SecurityActionState.HasCriticalActions -> Res.string.security_action_status_critical
+    // Automation reads this status even when accessibility services also announce the disabled state.
+    SecurityActionState.Disabled -> Res.string.security_action_status_disabled
+  }
+
+private fun SecurityActionState.statusColor(): Color =
+  when (this) {
     SecurityActionState.Secure -> SuccessGreen
     SecurityActionState.HasRecommendationActions -> WarningOrange
     SecurityActionState.HasCriticalActions -> DestructiveRed

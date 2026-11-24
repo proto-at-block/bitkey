@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "display.pb.h"
 #include "ipc.h"
 
 #include <stdbool.h>
@@ -16,7 +17,11 @@
 #include <stdint.h>
 
 // Handle size in bytes
-#define CONFIRMATION_HANDLE_SIZE 32
+#define CONFIRMATION_HANDLE_SIZE   32
+#define CONFIRMATION_UI_TOKEN_SIZE 16
+
+// Shared absolute bound for confirmation and deferred operation lifetimes.
+#define CONFIRMATION_TIMEOUT_MS (60 * 1000)
 
 // Maximum size for operation-specific data
 #define MAX_OPERATION_DATA_SIZE 256
@@ -42,6 +47,7 @@ typedef enum {
   CONFIRMATION_TYPE_UPGRADE_ROTATE_APP_AUTH_KEYS,
   CONFIRMATION_TYPE_KEYSET_REPAIR_UNSEAL_SYMMETRIC_KEY,
   CONFIRMATION_TYPE_KEYSET_REPAIR_ROTATE_HW_KEY,
+  CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT,
   CONFIRMATION_TYPE_COUNT,  // Must be last
 } confirmation_type_t;
 
@@ -125,6 +131,19 @@ bool confirmation_manager_get_operation_data(confirmation_type_t expected_type, 
  */
 void confirmation_manager_approve(void);
 
+// Only the instance shown on the trusted display may approve a commitment.
+// The token is the first 128 random bits of its confirmation handle.
+bool confirmation_manager_approve_with_token(confirmation_type_t expected_type,
+                                             const uint8_t* token, size_t token_size);
+
+// Small UI snapshot, protected by the manager mutex. No command/session memory
+// is shared with the UI thread. Reads and writes require the exact live token;
+// non-error writes additionally require approval. Clear/reset invalidates the snapshot.
+bool confirmation_manager_set_commitment_progress(const uint8_t* token, size_t token_size,
+                                                  const fwpb_display_commitment_progress* progress);
+bool confirmation_manager_get_commitment_progress(const uint8_t* token, size_t token_size,
+                                                  fwpb_display_commitment_progress* progress);
+
 /**
  * @brief Check if pending confirmation has been approved by user
  *
@@ -145,6 +164,16 @@ void confirmation_manager_clear(void);
  * @return true if a confirmation is currently pending, false otherwise
  */
 bool confirmation_manager_is_pending(void);
+
+/**
+ * @brief Check if a confirmation is pending and has not timed out
+ *
+ * Unlike confirmation_manager_is_expired(), this also treats an approved confirmation whose
+ * result was never retrieved as timed out, matching confirmation_manager_validate().
+ *
+ * @return true if a confirmation is pending and could still be validated, false otherwise
+ */
+bool confirmation_manager_is_pending_and_valid(void);
 
 /**
  * @brief Get the type of pending confirmation

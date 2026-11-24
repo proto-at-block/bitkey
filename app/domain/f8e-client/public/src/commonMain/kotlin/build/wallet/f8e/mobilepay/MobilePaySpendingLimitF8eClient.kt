@@ -5,7 +5,6 @@ import bitkey.f8e.error.code.MobilePayErrorCode
 import build.wallet.bitkey.f8e.FullAccountId
 import build.wallet.f8e.F8eEnvironment
 import build.wallet.f8e.auth.PrivilegedActionProof
-import build.wallet.ktor.result.NetworkingError
 import build.wallet.limit.SpendingLimit
 import build.wallet.platform.settings.Locale
 import com.github.michaelbull.result.Result
@@ -13,7 +12,8 @@ import com.github.michaelbull.result.Result
 interface MobilePaySpendingLimitF8eClient {
   /**
    * Asks the server to set up and establish the giving spending limit.
-   * Returns whether it was successful or not.
+   * Returns [MobilePayChangeCommitmentError] for commitment policy rejections,
+   * or the original networking error for other failures.
    */
   suspend fun setSpendingLimit(
     f8eEnvironment: F8eEnvironment,
@@ -21,7 +21,7 @@ interface MobilePaySpendingLimitF8eClient {
     limit: SpendingLimit,
     proof: PrivilegedActionProof,
     locale: Locale,
-  ): Result<Unit, NetworkingError>
+  ): Result<Unit, Error>
 
   /**
    * Disables the user's Mobile Pay. Returns 405, if unavailable.

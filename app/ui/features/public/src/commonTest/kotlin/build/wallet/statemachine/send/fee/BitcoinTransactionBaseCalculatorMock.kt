@@ -1,6 +1,5 @@
 package build.wallet.statemachine.send.fee
 
-import build.wallet.bitcoin.balance.BitcoinBalance
 import build.wallet.bitcoin.fees.BitcoinTransactionBaseCalculator
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
@@ -11,7 +10,7 @@ class BitcoinTransactionBaseCalculatorMock(
   var minimumSatsRequired: BitcoinMoney,
 ) : BitcoinTransactionBaseCalculator {
   override fun minimumSatsRequiredForTransaction(
-    walletBalance: BitcoinBalance,
+    spendableAmount: BitcoinMoney,
     sendAmount: BitcoinTransactionSendAmount,
     fees: Map<EstimatedTransactionPriority, Fee>,
   ): BitcoinMoney = minimumSatsRequired

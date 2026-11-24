@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-serialization",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-serialization-2.2.20-gradle813.jar": "74113e86718e26a3a5a5af35efbb9769ada505c55aac42e9d78c686040b7bd46"
+                        "kotlin-serialization-2.4.21-gradle96.jar": "f5b6f5fdf64ec7ae5716816e9e77baa9eda6ae76291ca17b38fe4241e99aad3c"
                     }
                 }
             ],

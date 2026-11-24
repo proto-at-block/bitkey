@@ -22,9 +22,8 @@ fun Project.android(configure: Action<AndroidExtension>): Unit =
 /**
  * Provides Android Gradle Plugin extensions specifically for an Android Library.
  */
-internal fun Project.androidLib(
-  configure: Action<com.android.build.gradle.LibraryExtension>,
-): Unit = extensions.configure("android", configure)
+internal fun Project.androidLib(configure: Action<LibraryExtension>): Unit =
+  extensions.configure("android", configure)
 
 /**
  * Provides Android Gradle Plugin extensions specifically for an Android Application.
@@ -36,7 +35,7 @@ internal fun Project.androidApp(configure: Action<ApplicationExtension>): Unit =
  * Common extension properties for the Android Application. Library and Dynamic Feature Plugins.
  * Only the Android Gradle Plugin should create instances of this interface.
  */
-internal typealias AndroidExtension = CommonExtension<*, *, *, *, *, *>
+internal typealias AndroidExtension = CommonExtension
 
 /**
  * Applies common configuration to an Android module (app or library).
@@ -69,14 +68,14 @@ private fun AndroidExtension.configureAndroidSdk(project: Project) {
   val targetSdkVersion = project.libs.versions.android.sdk.target
     .get()
     .toInt()
-  defaultConfig {
+  defaultConfig.apply {
     minSdk = project.libs.versions.android.sdk.min
       .get()
       .toInt()
     if (this is ApplicationBaseFlavor) {
       targetSdk = targetSdkVersion
     } else {
-      testOptions {
+      this@configureAndroidSdk.testOptions.apply {
         // TODO(W-4027): enable back when on AGP 8.2.0
         // targetSdk = targetSdkVersion
       }
@@ -92,26 +91,25 @@ private fun AndroidExtension.configureAndroidSdk(project: Project) {
  * We don't care to include these files in our app so we exclude them from getting packaged.
  */
 private fun AndroidExtension.configureAndroidPackagingOptions() {
-  packaging {
-    resources {
-      // For Google libraries.
-      excludes += "META-INF/DEPENDENCIES"
-
-      // For preventing kotlinx-coroutines-debug library from packaging incorrect resources.
-      excludes += "**/attach_hotspot_windows.dll"
-      excludes += "META-INF/AL2.0"
-      excludes += "META-INF/LGPL2.1"
-      excludes += "META-INF/licenses/ASM"
-    }
-  }
+  packaging.resources.excludes += ANDROID_PACKAGING_EXCLUDES
 }
+
+internal val ANDROID_PACKAGING_EXCLUDES = listOf(
+  // For Google libraries.
+  "META-INF/DEPENDENCIES",
+  // For preventing kotlinx-coroutines-debug library from packaging incorrect resources.
+  "**/attach_hotspot_windows.dll",
+  "META-INF/AL2.0",
+  "META-INF/LGPL2.1",
+  "META-INF/licenses/ASM"
+)
 
 /**
  * Adds support for Java 8 APIs on older Android APIs.
  * See https://developer.android.com/studio/write/java8-support#library-desugaring.
  */
 private fun AndroidExtension.configureJavaDesugaring(project: Project) {
-  compileOptions {
+  compileOptions.apply {
     isCoreLibraryDesugaringEnabled = true
 
     project.dependencies {
@@ -126,7 +124,7 @@ private fun AndroidExtension.configureJavaDesugaring(project: Project) {
  * https://developer.android.com/training/testing/local-tests#mocking-dependencies
  */
 private fun AndroidExtension.configureStubsInUniTests() =
-  testOptions {
+  testOptions.apply {
     unitTests.isReturnDefaultValues = true
   }
 
@@ -134,7 +132,7 @@ private fun AndroidExtension.configureStubsInUniTests() =
  * Configures the Android default test instrumentation runner.
  */
 private fun AndroidExtension.configureInstrumentationTestsRunner() {
-  defaultConfig {
+  defaultConfig.apply {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 }
@@ -144,7 +142,7 @@ private fun AndroidExtension.configureInstrumentationTestsRunner() {
  * JVM target version.
  */
 private fun AndroidExtension.configureJvmTarget(project: Project) =
-  compileOptions {
+  compileOptions.apply {
     val jvmTarget = JavaVersion.toVersion(
       project.libs.versions.jvmTarget
         .get()

@@ -2,9 +2,11 @@ package build.wallet.statemachine.limit
 
 import androidx.compose.runtime.*
 import build.wallet.analytics.events.screen.id.MobilePayEventTrackerScreenId
+import build.wallet.changecommitment.ChangeCommitmentEnrollmentError
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
 import build.wallet.f8e.auth.PrivilegedActionProof
+import build.wallet.feature.flags.ChangeCommitmentEnrollmentFeatureFlag
 import build.wallet.limit.MobilePayService
 import build.wallet.limit.SpendingLimit
 import build.wallet.money.BitcoinMoney
@@ -12,6 +14,8 @@ import build.wallet.money.FiatMoney
 import build.wallet.money.display.FiatCurrencyPreferenceRepository
 import build.wallet.money.formatter.MoneyDisplayFormatter
 import build.wallet.platform.settings.Locale
+import build.wallet.statemachine.changecommitment.ChangeCommitmentEnrollmentUiProps
+import build.wallet.statemachine.changecommitment.ChangeCommitmentEnrollmentUiStateMachine
 import build.wallet.statemachine.core.*
 import build.wallet.statemachine.core.RetreatStyle.Close
 import build.wallet.statemachine.limit.SpendingLimitUiState.*
@@ -24,6 +28,8 @@ import com.github.michaelbull.result.onSuccess
 
 @BitkeyInject(ActivityScope::class)
 class SetSpendingLimitUiStateMachineImpl(
+  private val changeCommitmentEnrollmentFeatureFlag: ChangeCommitmentEnrollmentFeatureFlag,
+  private val changeCommitmentEnrollmentUiStateMachine: ChangeCommitmentEnrollmentUiStateMachine,
   private val spendingLimitPickerUiStateMachine: SpendingLimitPickerUiStateMachine,
   private val timeZoneProvider: TimeZoneProvider,
   private val moneyDisplayFormatter: MoneyDisplayFormatter,
@@ -33,10 +39,26 @@ class SetSpendingLimitUiStateMachineImpl(
   @Composable
   override fun model(props: SpendingLimitProps): ScreenModel {
     var uiState: SpendingLimitUiState by remember {
-      mutableStateOf(PickingAndConfirmingSpendingLimitUiState(props.currentSpendingLimit))
+      val enrollFirst = changeCommitmentEnrollmentFeatureFlag.flagValue().value.value &&
+        props.account.keybox.activeSpendingKeyset.isPrivateWallet
+      mutableStateOf(
+        if (enrollFirst) {
+          EnrollingChangeCommitment
+        } else {
+          PickingAndConfirmingSpendingLimitUiState(props.currentSpendingLimit)
+        }
+      )
     }
 
     return when (val state = uiState) {
+      EnrollingChangeCommitment -> changeCommitmentEnrollmentUiStateMachine.model(
+        ChangeCommitmentEnrollmentUiProps(
+          onComplete = {
+            uiState = PickingAndConfirmingSpendingLimitUiState(props.currentSpendingLimit)
+          },
+          onCancel = props.onClose
+        )
+      )
       is PickingAndConfirmingSpendingLimitUiState ->
         PickingAndConfirmingSpendingLimitScreenModel(
           props = props,
@@ -75,7 +97,12 @@ class SetSpendingLimitUiStateMachineImpl(
                   )
               }
               .onFailure { error ->
-                uiState = ReceivedSavingErrorUiState(error)
+                uiState = if (error == ChangeCommitmentEnrollmentError.EnrollmentRequired) {
+                  // Enrollment became required after this flow opened (e.g. the flag turned on).
+                  EnrollingChangeCommitment
+                } else {
+                  ReceivedSavingErrorUiState(error)
+                }
               }
           }
         )
@@ -185,6 +212,8 @@ class SetSpendingLimitUiStateMachineImpl(
 }
 
 sealed interface SpendingLimitUiState {
+  data object EnrollingChangeCommitment : SpendingLimitUiState
+
   /**
    * Displays the spending limit picker UI allowing the user to select the limit amount.
    * In this step the user also confirms the limit with hardware.

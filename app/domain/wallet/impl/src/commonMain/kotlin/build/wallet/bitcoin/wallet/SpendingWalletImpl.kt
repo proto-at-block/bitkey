@@ -6,6 +6,7 @@ import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.address.BitcoinAddressInfo
 import build.wallet.bitcoin.balance.BitcoinBalance
 import build.wallet.bitcoin.bdk.*
+import build.wallet.bitcoin.blockchain.BitcoinBlockchain
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeePolicy
@@ -28,6 +29,7 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.michaelbull.result.flatMap
 import com.github.michaelbull.result.map
+import com.github.michaelbull.result.mapError
 import com.github.michaelbull.result.onSuccess
 import com.github.michaelbull.result.recoverIf
 import com.ionspin.kotlin.bignum.integer.toBigInteger
@@ -52,6 +54,7 @@ class SpendingWalletImpl(
   private val bdkBumpFeeTxBuilderFactory: BdkBumpFeeTxBuilderFactory,
   private val appSessionManager: AppSessionManager,
   private val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator,
+  private val bitcoinBlockchain: BitcoinBlockchain,
   private val syncContext: CoroutineContext = Dispatchers.IO,
   private val feeBumpAllowShrinkingChecker: FeeBumpAllowShrinkingChecker,
   private val walletDescriptor: WalletDescriptor,
@@ -63,6 +66,13 @@ class SpendingWalletImpl(
     MutableStateFlow<List<BitcoinTransaction>?>(null)
   private val unspentOutputsState = MutableStateFlow<List<BdkUtxo>?>(null)
 
+  // The wallet's history from the last transactions read, collected so that reading UTXOs doesn't
+  // list the wallet's transactions a second time. Reads aren't serialized with syncs, so this can
+  // be older than the UTXOs. Whether a transaction is a coinbase never changes, so an older history
+  // is only missing transactions, and a UTXO read refreshes it when it's missing a UTXO's
+  // transaction.
+  private val historyState = MutableStateFlow<TransactionHistory?>(null)
+
   override suspend fun initializeBalanceAndTransactions() {
     getBalance().onSuccess { balanceState.value = it }
     getTransactions().onSuccess { transactionsState.value = it }
@@ -71,7 +81,7 @@ class SpendingWalletImpl(
 
   override suspend fun sync(): Result<Unit, Error> = sync(waitForInFlightSync = false)
 
-  suspend fun fullScan(): Result<Unit, Error> = sync(waitForInFlightSync = true)
+  override suspend fun fullScan(): Result<Unit, Error> = sync(waitForInFlightSync = true)
 
   private suspend fun sync(waitForInFlightSync: Boolean): Result<Unit, Error> =
     coroutineBinding {
@@ -181,6 +191,7 @@ class SpendingWalletImpl(
   private suspend fun getTransactions(): Result<List<BitcoinTransaction>, BdkError> =
     coroutineBinding {
       val bdkTransactions = bdkWallet.listTransactions(includeRaw = true).result.bind()
+      historyState.value = bdkTransactions.toTransactionHistory()
 
       bdkTransactions
         .map {
@@ -263,6 +274,7 @@ class SpendingWalletImpl(
         amount = BitcoinTransactionSendAmount.SendAll,
         feePolicy = FeePolicy.Rate(feeRate)
       )
+        .mapError { it as Error }
         .recoverIf(
           predicate = { it is BdkError.InsufficientFunds },
           transform = { false }
@@ -280,8 +292,10 @@ class SpendingWalletImpl(
     amount: BitcoinTransactionSendAmount,
     feePolicy: FeePolicy,
     coinSelectionStrategy: CoinSelectionStrategy,
-  ): Result<Psbt, BdkError> =
+  ): Result<Psbt, Throwable> =
     coroutineBinding {
+      ensureSelectionIsMature(coinSelectionStrategy).bind()
+
       withContext(Dispatchers.BdkIO) {
         val bdkAddress = bdkAddressBuilder.build(recipientAddress.address, networkType.bdkNetwork)
           .result
@@ -304,9 +318,65 @@ class SpendingWalletImpl(
       }
     }
 
-  private suspend fun getUnspentOutputs(): Result<List<BdkUtxo>, Error> {
-    return bdkWallet.listUnspent().result
+  /**
+   * Reads UTXOs, using the history collected by [getTransactions]. When that isn't available or
+   * doesn't include every UTXO's transaction, the history is read again after the UTXOs.
+   *
+   * Legacy BDK doesn't report coinbase status or confirmation height for UTXOs, so they're taken
+   * from the transactions that created them.
+   */
+  private suspend fun getUnspentOutputs(): Result<List<BdkUtxo>, Error> =
+    coroutineBinding {
+      val utxos = bdkWallet.listUnspent().result.bind()
+      val history = historyState.value
+        ?.takeIf { cached -> utxos.all { it.outPoint.txid in cached.txids } }
+        ?: bdkWallet.listTransactions(includeRaw = true).result.bind()
+          .toTransactionHistory()
+          .also { historyState.value = it }
+
+      val coinbaseHeights = history.coinbaseHeights
+      utxos.map { utxo ->
+        if (utxo.outPoint.txid in coinbaseHeights) {
+          utxo.copy(isCoinbase = true, confirmationHeight = coinbaseHeights[utxo.outPoint.txid])
+        } else {
+          utxo
+        }
+      }
+    }
+
+  private suspend fun ensureSelectionIsMature(
+    coinSelectionStrategy: CoinSelectionStrategy,
+  ): Result<Unit, Throwable> {
+    if (coinSelectionStrategy !is CoinSelectionStrategy.ManuallySelected) return Ok(Unit)
+    return ensureSelectionIsMature(coinSelectionStrategy.outPoints)
   }
+
+  /**
+   * Fails when [selectedOutPoints] include immature coinbase outputs. BDK skips its coinbase
+   * maturity check for inputs added with `addUtxos`, so without this the transaction would build
+   * and sign, then be rejected at broadcast.
+   */
+  private suspend fun ensureSelectionIsMature(
+    selectedOutPoints: Set<BdkOutPoint>,
+  ): Result<Unit, Throwable> =
+    coroutineBinding {
+      // Uses the UTXOs from the last read, only reading them again when they don't cover the
+      // selection, so building a PSBT doesn't list the wallet's transactions.
+      val unspentOutputs = unspentOutputsState.value
+        ?.takeIf { cached -> cached.mapTo(HashSet()) { it.outPoint }.containsAll(selectedOutPoints) }
+        ?: getUnspentOutputs().bind()
+      val selectedCoinbaseUtxos = unspentOutputs
+        .filter { it.isCoinbase && it.outPoint in selectedOutPoints }
+      // The tip is only needed, and only fetched, when the selection has coinbase outputs.
+      if (selectedCoinbaseUtxos.isEmpty()) return@coroutineBinding
+
+      val chainTipHeight = bitcoinBlockchain.getLatestBlockHeight().bind()
+      val immatureOutPoints = selectedCoinbaseUtxos
+        .filter { it.isImmatureCoinbase(chainTipHeight) }
+        .map { it.outPoint }
+        .toSet()
+      ensure(immatureOutPoints.isEmpty()) { ImmatureCoinbaseUtxosError(immatureOutPoints) }
+    }
 
   /**
    * Creates a fee-bumped PSBT with BDK
@@ -418,6 +488,7 @@ class SpendingWalletImpl(
   ): Result<Psbt, Throwable> =
     coroutineBinding {
       ensure(utxos.isNotEmpty()) { Error("UTXOs can't be empty.") }
+      ensureSelectionIsMature(utxos.map { it.outPoint }.toSet()).bind()
 
       withContext(Dispatchers.BdkIO) {
         val bdkAddress = bdkAddressBuilder.build(recipientAddress.address, networkType.bdkNetwork)
@@ -481,3 +552,30 @@ private suspend fun BdkPartiallySignedTransaction.toPsbt(
       }
     }.bind()
   }
+
+/**
+ * Txids in the wallet's history as of one read, and the confirmation heights (null when
+ * unconfirmed) of the coinbase transactions among them, by txid.
+ */
+private data class TransactionHistory(
+  val txids: Set<String>,
+  val coinbaseHeights: Map<String, Long?>,
+)
+
+private fun List<BdkTransactionDetails>.toTransactionHistory() =
+  TransactionHistory(
+    txids = map { it.txid }.toSet(),
+    coinbaseHeights = filter { it.transaction?.isCoinbase() == true }
+      .associate { it.txid to it.confirmationTime?.height }
+  )
+
+/**
+ * Legacy BDK's transaction binding doesn't expose coinbase status. A coinbase transaction is one
+ * with a single input that spends the null outpoint.
+ */
+private fun BdkTransaction.isCoinbase(): Boolean {
+  val outPoint = input().singleOrNull()?.outpoint ?: return false
+  return outPoint.txid == NULL_OUTPOINT_TXID && outPoint.vout == UInt.MAX_VALUE
+}
+
+private val NULL_OUTPOINT_TXID = "0".repeat(64)

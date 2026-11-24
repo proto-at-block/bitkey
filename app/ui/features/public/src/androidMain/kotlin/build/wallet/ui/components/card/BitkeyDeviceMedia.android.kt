@@ -1,6 +1,7 @@
 package build.wallet.ui.components.card
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -9,6 +10,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View.INVISIBLE
@@ -17,6 +20,7 @@ import android.view.ViewConfiguration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -36,13 +40,18 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import bitkey.account.HardwareType
 import build.wallet.statemachine.core.form.FormMainContentModel.DeviceStatusCard
 import build.wallet.ui.components.video.VideoPlayer
+import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
+import com.google.android.filament.ToneMapper
 import io.github.sceneview.Scene
 import io.github.sceneview.SceneView
 import io.github.sceneview.environment.Environment
@@ -63,6 +72,7 @@ import io.github.sceneview.rememberScene
 import io.github.sceneview.rememberView
 import io.github.sceneview.safeDestroyMaterialInstance
 import io.github.sceneview.texture.ImageTexture
+import io.github.sceneview.utils.readBuffer
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -96,10 +106,12 @@ private const val BITKEY_DEVICE_CAMERA_DISTANCE = 2.7f // 1.4f * (54.0 / 28.0)
 private const val BITKEY_DEVICE_CAMERA_TARGET_OFFSET_Y = 0.0f
 private const val BITKEY_DEVICE_MODEL_SCALE = 1.0f
 
-private const val BITKEY_DEVICE_HDRI_INTENSITY_MULTIPLIER = 3.0f
+// Retune these values if the HDR asset changes.
+private const val BITKEY_DEVICE_HDRI_INTENSITY_MULTIPLIER = 3.8f
+private const val BITKEY_DEVICE_DIFFUSE_IRRADIANCE_GAIN = 1.6f
 private const val BITKEY_DEVICE_HDRI_ROTATION_DEGREES = -94.0f
 private const val BITKEY_DEVICE_HDRI_ELEVATION_DEGREES = 23.0f
-private const val BITKEY_DEVICE_FILL_LIGHT_INTENSITY = 65_000.0f
+private const val BITKEY_DEVICE_FILL_LIGHT_INTENSITY = 70_000.0f
 private const val BITKEY_DEVICE_FILL_LIGHT_AZIMUTH_DEGREES = 0.0f
 private const val BITKEY_DEVICE_FILL_LIGHT_ELEVATION_DEGREES = 35.0f
 private const val BITKEY_DEVICE_FILL_LIGHT_ENABLED = true
@@ -167,8 +179,11 @@ private object BitkeyDeviceSharedFilamentResources {
       val loader = SceneView.createEnvironmentLoader(engine, context.applicationContext)
       val environment = requireNotNull(
         loader.createHDREnvironment(
-          assetFileLocation = BITKEY_DEVICE_HDRI_ASSET_LOCATION,
-          createSkybox = false
+          buffer = context.applicationContext.assets.readBuffer(BITKEY_DEVICE_HDRI_ASSET_LOCATION),
+          createSkybox = false,
+          indirectLightApply = {
+            irradiance(1, bitkeyDeviceDiffuseIrradiance(BITKEY_DEVICE_DIFFUSE_IRRADIANCE_GAIN))
+          }
         )
       ) {
         "Failed to load Bitkey device HDR environment from assets."
@@ -183,6 +198,9 @@ private object BitkeyDeviceSharedFilamentResources {
     }
   }
 }
+
+private fun bitkeyDeviceDiffuseIrradiance(gain: Float): FloatArray =
+  floatArrayOf(0.2656f * gain, 0.2671f * gain, 0.3167f * gain)
 
 private enum class RotationMotionMode {
   MOMENTUM,
@@ -225,6 +243,7 @@ internal actual fun BitkeyDeviceMedia(
   }
 
   val androidContext = LocalContext.current
+  val sceneViewContext = remember(androidContext) { ContextWrapper(androidContext) }
   val serialNumberTypeface = remember(androidContext) {
     loadBitkeyDeviceSerialTypeface(androidContext)
   }
@@ -239,6 +258,22 @@ internal actual fun BitkeyDeviceMedia(
   }
   val engine = remember { BitkeyDeviceSharedFilamentResources.engine }
   val view = rememberView(engine)
+  DisposableEffect(engine, view) {
+    // SceneView's default view ships a Filmic grading that it never destroys. Swap in ACES and
+    // destroy the replaced grading so neither leaks when the card leaves composition.
+    val sceneViewDefaultColorGrading = view.colorGrading
+    val colorGrading = ColorGrading.Builder()
+      .toneMapper(ToneMapper.ACES())
+      .build(engine)
+    view.colorGrading = colorGrading
+    sceneViewDefaultColorGrading?.let(engine::destroyColorGrading)
+    onDispose {
+      // Filament requires detaching a ColorGrading from every View before destroying it. This
+      // runs before rememberView's disposer, so the view is still valid here.
+      view.colorGrading = null
+      engine.destroyColorGrading(colorGrading)
+    }
+  }
   val renderer = rememberRenderer(engine)
   val scene = rememberScene(engine)
   val collisionSystem = rememberCollisionSystem(view)
@@ -438,6 +473,18 @@ internal actual fun BitkeyDeviceMedia(
     }
   }
 
+  // SceneView's frame callback can keep running after destroy() and call onFrame on nodes whose
+  // gltfio assets are already freed (SIGSEGV). Detach the nodes and stop the callback. Declared
+  // after the loaders and nodes so it is disposed before them.
+  DisposableEffect(Unit) {
+    onDispose {
+      latestSceneView?.let { disposedSceneView ->
+        disposedSceneView.childNodes = emptyList()
+        stopStraySceneViewFrameCallback(disposedSceneView)
+      }
+    }
+  }
+
   SideEffect {
     indirectLight.intensity = baseHdriIntensity * BITKEY_DEVICE_HDRI_INTENSITY_MULTIPLIER
     indirectLight.setRotation(
@@ -463,186 +510,190 @@ if (cameraNode.focalLength != BITKEY_DEVICE_CAMERA_FOCAL_LENGTH_MM) {
     applyModelTransform()
   }
 
-  Scene(
-    modifier = sceneModifier,
-    childNodes = childNodes,
-    engine = engine,
-    view = view,
-    renderer = renderer,
-    scene = scene,
-    collisionSystem = collisionSystem,
-    cameraNode = cameraNode,
-    environment = environment,
-    mainLightNode = mainLightNode,
-    isOpaque = false,
-    cameraManipulator = null,
-    onGestureListener = null,
-    onTouchEvent = { motionEvent, _ ->
-      when (motionEvent.actionMasked) {
-        MotionEvent.ACTION_DOWN -> {
-          updateGestureInterception(disallowIntercept = false)
-          velocityTracker.clear()
-          velocityTracker.addMovement(motionEvent)
-          stopAllAnimation()
-          lastFrameNanos = 0L
-          initialTouchX = motionEvent.x
-          initialTouchY = motionEvent.y
-          lastTouchX = motionEvent.x
-          totalDragDeltaX = 0.0f
-          gestureIntent = null
-        }
-        MotionEvent.ACTION_MOVE -> {
-          velocityTracker.addMovement(motionEvent)
-          val totalDeltaX = motionEvent.x - initialTouchX
-          val totalDeltaY = motionEvent.y - initialTouchY
+  // SceneView sets FLAG_KEEP_SCREEN_ON on its activity's window on resume and never clears it.
+  // A non-activity context stops it finding the activity.
+  CompositionLocalProvider(LocalContext provides sceneViewContext) {
+    Scene(
+      modifier = sceneModifier,
+      childNodes = childNodes,
+      engine = engine,
+      view = view,
+      renderer = renderer,
+      scene = scene,
+      collisionSystem = collisionSystem,
+      cameraNode = cameraNode,
+      environment = environment,
+      mainLightNode = mainLightNode,
+      isOpaque = false,
+      cameraManipulator = null,
+      onGestureListener = null,
+      onTouchEvent = { motionEvent, _ ->
+        when (motionEvent.actionMasked) {
+          MotionEvent.ACTION_DOWN -> {
+            updateGestureInterception(disallowIntercept = false)
+            velocityTracker.clear()
+            velocityTracker.addMovement(motionEvent)
+            stopAllAnimation()
+            lastFrameNanos = 0L
+            initialTouchX = motionEvent.x
+            initialTouchY = motionEvent.y
+            lastTouchX = motionEvent.x
+            totalDragDeltaX = 0.0f
+            gestureIntent = null
+          }
+          MotionEvent.ACTION_MOVE -> {
+            velocityTracker.addMovement(motionEvent)
+            val totalDeltaX = motionEvent.x - initialTouchX
+            val totalDeltaY = motionEvent.y - initialTouchY
 
-          if (gestureIntent == null) {
-            val absDeltaX = abs(totalDeltaX)
-            val absDeltaY = abs(totalDeltaY)
-            val exceededTouchSlop = absDeltaX > touchSlop || absDeltaY > touchSlop
+            if (gestureIntent == null) {
+              val absDeltaX = abs(totalDeltaX)
+              val absDeltaY = abs(totalDeltaY)
+              val exceededTouchSlop = absDeltaX > touchSlop || absDeltaY > touchSlop
 
-            if (!exceededTouchSlop) {
-              return@Scene true
+              if (!exceededTouchSlop) {
+                return@Scene true
+              }
+
+              gestureIntent = if (absDeltaX > absDeltaY) {
+                RotationGestureIntent.HORIZONTAL
+              } else {
+                RotationGestureIntent.VERTICAL
+              }
+
+              if (gestureIntent == RotationGestureIntent.HORIZONTAL) {
+                updateGestureInterception(disallowIntercept = true)
+              } else {
+                updateGestureInterception(disallowIntercept = false)
+                velocityTracker.clear()
+                return@Scene false
+              }
             }
 
-            gestureIntent = if (absDeltaX > absDeltaY) {
-              RotationGestureIntent.HORIZONTAL
-            } else {
-              RotationGestureIntent.VERTICAL
-            }
-
-            if (gestureIntent == RotationGestureIntent.HORIZONTAL) {
-              updateGestureInterception(disallowIntercept = true)
-            } else {
-              updateGestureInterception(disallowIntercept = false)
-              velocityTracker.clear()
+            if (gestureIntent == RotationGestureIntent.VERTICAL) {
               return@Scene false
             }
-          }
 
-          if (gestureIntent == RotationGestureIntent.VERTICAL) {
-            return@Scene false
-          }
+            val deltaX = motionEvent.x - lastTouchX
+            lastTouchX = motionEvent.x
+            totalDragDeltaX = totalDeltaX
 
-          val deltaX = motionEvent.x - lastTouchX
-          lastTouchX = motionEvent.x
-          totalDragDeltaX = totalDeltaX
-
-          if (abs(deltaX) > 0.0f) {
-            stopAllAnimation()
-            currentModelRotationY += deltaX * BITKEY_DEVICE_ROTATION_DEGREES_PER_POINT
-            applyModelTransform()
+            if (abs(deltaX) > 0.0f) {
+              stopAllAnimation()
+              currentModelRotationY += deltaX * BITKEY_DEVICE_ROTATION_DEGREES_PER_POINT
+              applyModelTransform()
+            }
           }
-        }
-        MotionEvent.ACTION_UP -> {
-          if (gestureIntent != RotationGestureIntent.HORIZONTAL) {
-            updateGestureInterception(
-              disallowIntercept = false,
-              deferViewParentUpdate = true
-            )
-            velocityTracker.clear()
+          MotionEvent.ACTION_UP -> {
+            if (gestureIntent != RotationGestureIntent.HORIZONTAL) {
+              updateGestureInterception(
+                disallowIntercept = false,
+                deferViewParentUpdate = true
+              )
+              velocityTracker.clear()
+              lastFrameNanos = 0L
+              totalDragDeltaX = 0.0f
+              gestureIntent = null
+              return@Scene false
+            }
+
+            velocityTracker.addMovement(motionEvent)
+            velocityTracker.computeCurrentVelocity(1000)
+            angularVelocityY = velocityTracker.xVelocity * BITKEY_DEVICE_INERTIA_VELOCITY_SCALE
+            if (
+              abs(velocityTracker.xVelocity) >= minimumFlingVelocity &&
+              abs(angularVelocityY) >= BITKEY_DEVICE_INERTIA_STOP_THRESHOLD
+            ) {
+              rotationMotionMode = RotationMotionMode.MOMENTUM
+            } else if (
+              abs(totalDragDeltaX * BITKEY_DEVICE_ROTATION_DEGREES_PER_POINT) >=
+              BITKEY_DEVICE_DIRECTIONAL_SNAP_THRESHOLD_DEGREES
+            ) {
+              startDirectionalSnap(totalDragDeltaX)
+            } else {
+              startSnapToNearestAnchor()
+            }
             lastFrameNanos = 0L
+            lastTouchX = motionEvent.x
             totalDragDeltaX = 0.0f
             gestureIntent = null
-            return@Scene false
-          }
-
-          velocityTracker.addMovement(motionEvent)
-          velocityTracker.computeCurrentVelocity(1000)
-          angularVelocityY = velocityTracker.xVelocity * BITKEY_DEVICE_INERTIA_VELOCITY_SCALE
-          if (
-            abs(velocityTracker.xVelocity) >= minimumFlingVelocity &&
-            abs(angularVelocityY) >= BITKEY_DEVICE_INERTIA_STOP_THRESHOLD
-          ) {
-            rotationMotionMode = RotationMotionMode.MOMENTUM
-          } else if (
-            abs(totalDragDeltaX * BITKEY_DEVICE_ROTATION_DEGREES_PER_POINT) >=
-            BITKEY_DEVICE_DIRECTIONAL_SNAP_THRESHOLD_DEGREES
-          ) {
-            startDirectionalSnap(totalDragDeltaX)
-          } else {
-            startSnapToNearestAnchor()
-          }
-          lastFrameNanos = 0L
-          lastTouchX = motionEvent.x
-          totalDragDeltaX = 0.0f
-          gestureIntent = null
-          velocityTracker.clear()
-          updateGestureInterception(
-            disallowIntercept = false,
-            deferViewParentUpdate = true
-          )
-        }
-        MotionEvent.ACTION_CANCEL -> {
-          if (gestureIntent != RotationGestureIntent.HORIZONTAL) {
+            velocityTracker.clear()
             updateGestureInterception(
               disallowIntercept = false,
               deferViewParentUpdate = true
             )
+          }
+          MotionEvent.ACTION_CANCEL -> {
+            if (gestureIntent != RotationGestureIntent.HORIZONTAL) {
+              updateGestureInterception(
+                disallowIntercept = false,
+                deferViewParentUpdate = true
+              )
+              velocityTracker.clear()
+              totalDragDeltaX = 0.0f
+              gestureIntent = null
+              return@Scene false
+            }
+
             velocityTracker.clear()
+            if (
+              abs(totalDragDeltaX * BITKEY_DEVICE_ROTATION_DEGREES_PER_POINT) >=
+              BITKEY_DEVICE_DIRECTIONAL_SNAP_THRESHOLD_DEGREES
+            ) {
+              startDirectionalSnap(totalDragDeltaX)
+            } else {
+              startSnapToNearestAnchor()
+            }
             totalDragDeltaX = 0.0f
             gestureIntent = null
-            return@Scene false
-          }
-
-          velocityTracker.clear()
-          if (
-            abs(totalDragDeltaX * BITKEY_DEVICE_ROTATION_DEGREES_PER_POINT) >=
-            BITKEY_DEVICE_DIRECTIONAL_SNAP_THRESHOLD_DEGREES
-          ) {
-            startDirectionalSnap(totalDragDeltaX)
-          } else {
-            startSnapToNearestAnchor()
-          }
-          totalDragDeltaX = 0.0f
-          gestureIntent = null
-          updateGestureInterception(
-            disallowIntercept = false,
-            deferViewParentUpdate = true
-          )
-        }
-      }
-      true
-    },
-    onViewCreated = {
-      sceneView = this
-      showSceneView(this)
-    },
-    onViewUpdated = {
-      sceneView = this
-    },
-    onFrame = { frameTimeNanos ->
-      when (rotationMotionMode) {
-        RotationMotionMode.MOMENTUM -> {
-          val dt = frameDeltaSeconds(frameTimeNanos, lastFrameNanos)
-          lastFrameNanos = frameTimeNanos
-          currentModelRotationY += angularVelocityY * dt
-          applyModelTransform()
-
-          angularVelocityY *= exp(-BITKEY_DEVICE_INERTIA_DAMPING * dt)
-          if (abs(angularVelocityY) < BITKEY_DEVICE_INERTIA_STOP_THRESHOLD) {
-            startSnapToNearestAnchor()
+            updateGestureInterception(
+              disallowIntercept = false,
+              deferViewParentUpdate = true
+            )
           }
         }
-        RotationMotionMode.SNAP -> {
-          val dt = frameDeltaSeconds(frameTimeNanos, lastFrameNanos)
-          lastFrameNanos = frameTimeNanos
-          val deltaToTarget = snapTargetRotationY - currentModelRotationY
-          currentModelRotationY += deltaToTarget * (1.0f - exp(-BITKEY_DEVICE_ROTATION_SNAP_RATE * dt))
-          applyModelTransform()
-
-          if (abs(deltaToTarget) < BITKEY_DEVICE_ROTATION_SNAP_THRESHOLD) {
-            currentModelRotationY = snapTargetRotationY
+        true
+      },
+      onViewCreated = {
+        sceneView = this
+        showSceneView(this)
+      },
+      onViewUpdated = {
+        sceneView = this
+      },
+      onFrame = { frameTimeNanos ->
+        when (rotationMotionMode) {
+          RotationMotionMode.MOMENTUM -> {
+            val dt = frameDeltaSeconds(frameTimeNanos, lastFrameNanos)
+            lastFrameNanos = frameTimeNanos
+            currentModelRotationY += angularVelocityY * dt
             applyModelTransform()
-            startIdleMotion()
+
+            angularVelocityY *= exp(-BITKEY_DEVICE_INERTIA_DAMPING * dt)
+            if (abs(angularVelocityY) < BITKEY_DEVICE_INERTIA_STOP_THRESHOLD) {
+              startSnapToNearestAnchor()
+            }
+          }
+          RotationMotionMode.SNAP -> {
+            val dt = frameDeltaSeconds(frameTimeNanos, lastFrameNanos)
+            lastFrameNanos = frameTimeNanos
+            val deltaToTarget = snapTargetRotationY - currentModelRotationY
+            currentModelRotationY += deltaToTarget * (1.0f - exp(-BITKEY_DEVICE_ROTATION_SNAP_RATE * dt))
+            applyModelTransform()
+
+            if (abs(deltaToTarget) < BITKEY_DEVICE_ROTATION_SNAP_THRESHOLD) {
+              currentModelRotationY = snapTargetRotationY
+              applyModelTransform()
+              startIdleMotion()
+            }
+          }
+          null -> {
+            lastFrameNanos = frameTimeNanos
           }
         }
-        null -> {
-          lastFrameNanos = frameTimeNanos
-        }
       }
-    }
-  )
+    )
+  }
 }
 
 @Composable
@@ -653,6 +704,27 @@ internal actual fun BitkeyDeviceMediaInteractionOverlay(
 
 internal actual fun supportsBitkeyDevice3DMedia(hardwareType: HardwareType): Boolean =
   hardwareType == HardwareType.W3
+
+/**
+ * Stops a destroyed [SceneView]'s frame callback. The callback is private, but SceneView removes
+ * it on ON_PAUSE, so drive a throwaway lifecycle through resume and destroy. Posted as a message so
+ * it runs between frames, when the removal takes effect.
+ */
+private fun stopStraySceneViewFrameCallback(sceneView: SceneView) {
+  Handler(Looper.getMainLooper()).post {
+    if (sceneView.isAttachedToWindow) return@post
+
+    val lifecycleOwner = StraySceneViewLifecycleOwner()
+    lifecycleOwner.lifecycle.currentState = Lifecycle.State.RESUMED
+    sceneView.lifecycle = lifecycleOwner.lifecycle
+    lifecycleOwner.lifecycle.currentState = Lifecycle.State.DESTROYED
+    sceneView.lifecycle = null
+  }
+}
+
+private class StraySceneViewLifecycleOwner : LifecycleOwner {
+  override val lifecycle = LifecycleRegistry(this)
+}
 
 private fun frameDeltaSeconds(
   frameTimeNanos: Long,

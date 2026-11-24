@@ -6,15 +6,16 @@ import logging
 import sys
 import time
 
-import allure
 import bitkey.bitlog as bitlog
 import pytest
 from bitkey_proto import mfgtest_pb2 as mfgtest_pb
 from bitkey_proto import wallet_pb2 as wallet_pb
 from bitkey.comms import NFCTransaction, WalletComms
 from bitkey.wallet import Wallet
+from tasks.lib.paths import BUILD_FWUP_BUNDLE_DIR
 
 from ..conftest import PlatformConfig
+from ..fwup.test_fwup import BOOT_WAIT, RELEASE_DIR, fwup, get_active_versions
 from ..inv_commands import Inv
 from .. import util
 
@@ -60,10 +61,13 @@ class TestClassMfgFW:
 
         logger.info("Setup fixture")
 
-        self.inv_task = Inv(request, platform_config)
-        self.inv_task.clean()
-        self.inv_task.build()
-        self.inv_task.flash(targets=manufacturing_images)
+        # No clean first: it would delete the release in build/fwup-release.
+        inv_task = Inv(request, platform_config)
+        inv_task.build()
+        inv_task.flash(targets=manufacturing_images)
+
+        request.cls.inv_task = inv_task
+        request.cls.manufacturing_images = manufacturing_images
 
     def _drain_logs(self, wallet: Wallet) -> list[bitlog.BitlogEvent]:
         """Drains bitlogs from a Wallet device.
@@ -202,89 +206,28 @@ class TestClassMfgFW:
         parsed_events: list[bitlog.BitlogEvent] = self._drain_logs(wallet)
         assert any(parsed_event.event == _FUEL_GAUGE_INIT_EVENT for parsed_event in parsed_events), "Expected fuel_gauge_init log"
 
-    @pytest.mark.skip(reason="ESW-20955: FWUP tests are currently disabled.")
-    def test_mfgtest_fwup_upgrade(self, platform_config: PlatformConfig, wallet: Wallet) -> None:
-        """Verifies firmware upgrade from MFG Test image to SLOT B.
-
-        :param platform_config: platform configuration for the device under test.
-        :param wallet: Wallet device under test.
-        :returns: ``None``
-        """
-        # TODO(ESW-20955): Update this with new FWUP fixture.
-        initial_version, active_slot = self.get_active_version(wallet=wallet)
-        logger.info(
-            "Starting with version: %s, with activeSlot %s" % (
-                initial_version, active_slot)
-        )
-        assert active_slot == 1, "Expected to start active on SLOT_A"
-
-        new_version, active_slot = self._fwup_new(platform_config, wallet)
-        assert active_slot == 2, "Expected to be active on SLOT_B"
-
-    @allure.step("Bump version, build apps, and fwup")
-    def _fwup_new(self, platform_config: PlatformConfig, wallet: Wallet) -> tuple[int, int]:
-        """Bumps firmware version, builds, and performs FWUP.
-
-        :param platform_config: platform configuration for the device under test.
-        :param wallet: Wallet device under test.
-        :returns: tuple of (new_version, active_slot).
-        """
-        # TODO(ESW-20955): Update this with new FWUP fixtures.
-        logger.info("Bump, and build A & B slot")
-        self.inv_task.bump()
-        self.inv_task.clean()
-        self.inv_task.build_platforms()
-
-        logger.info("Bundle and FWUP")
-        self.inv_task.fwup_bundle()
-        self.inv_task.fwup_fwup()
-        time.sleep(_WALLET_RESET_TIME)
-
-        new_version, active_slot = self.get_active_version(wallet=wallet)
-        logger.info(
-            "Current version: %s, with activeSlot %s" % (
-                new_version, active_slot)
-        )
-        return new_version, active_slot
-
-    @allure.step("Build apps, and fwup")
-    def _fwup_current_version(self, platform_config: PlatformConfig) -> None:
-        """Builds and performs FWUP without version bump.
+    @pytest.mark.timeout(900)  # 15 minute timeout
+    def test_mfgtest_fwup_upgrade(self, platform_config: PlatformConfig) -> None:
+        """Verifies FWUP from a release's MFG Test image to the firmware under test.
 
         :param platform_config: platform configuration for the device under test.
         :returns: ``None``
         """
-        self.inv_task.build_platforms()
+        _, version = next(iter(get_active_versions(platform_config).values()))
+        self.inv_task.fwup_bundle(version=version)
 
-        logger.info("Bundle and FWUP")
-        self.inv_task.fwup_bundle()
-        self.inv_task.fwup_fwup()
+        self.inv_task.flash(targets=self.manufacturing_images,
+                            images={platform: str(RELEASE_DIR.joinpath(f"{target}.signed.elf"))
+                                    for platform, target in self.manufacturing_images})
+        time.sleep(BOOT_WAIT)
+        on_release = get_active_versions(platform_config)
 
-    @allure.step("Get version from Metadata response")
-    def get_active_version(self, wallet: Wallet) -> tuple[int, int]:
-        """Queries the device for the active firmware version and slot.
+        result = fwup(self.inv_task, BUILD_FWUP_BUNDLE_DIR)
+        assert result.succeeded, result.output
 
-        :returns: tuple of (version_patch, active_slot).
-        """
-        metadata = self.get_metadata(wallet=wallet).meta_rsp
-        active_slot = metadata.active_slot
-        if active_slot == 1:
-            return metadata.meta_slot_a.version.patch, active_slot
-        elif active_slot == 2:
-            return metadata.meta_slot_b.version.patch, active_slot
-        else:
-            raise NotImplementedError(f"Unexpected active slot: {active_slot}")
-
-    @allure.step("Get current metadata via NFC")
-    def get_metadata(self, wallet: Wallet) -> wallet_pb.wallet_rsp:
-        """Queries the device metadata over NFC.
-
-        :param wallet: connected Wallet instance.
-        :returns: metadata response from the device.
-        """
-        rsp = wallet.metadata()
-        logger.info(rsp)
-        return rsp
+        for mcu, (slot, active_version) in get_active_versions(platform_config).items():
+            assert active_version == version, f"Expected {mcu} to run {version}, not {active_version}"
+            assert slot != on_release[mcu][0], f"Expected {mcu} to switch slots"
 
 
 if __name__ == "__main__":

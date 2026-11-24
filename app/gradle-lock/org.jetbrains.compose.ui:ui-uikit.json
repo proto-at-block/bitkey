@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-uikit",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-uikit-metadata-1.10.0-rc02.jar": "1a13b39adf3ad2767f967f764ba0a0d2ed2a2d09eef310f22d2c0304d7bda6cb"
+                        "ui-uikit-metadata-1.11.1.jar": "6b197e31eb49012fd0bdcd07c558eb5d5a576246685e9541bc3d2b71335aeee8"
                     }
                 }
             ],

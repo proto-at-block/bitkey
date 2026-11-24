@@ -19,15 +19,14 @@ pub mod testapp {
     use chacha20poly1305::{aead::Aead, XChaCha20Poly1305};
     use crypto_common::KeyInit;
     use hkdf::Hkdf;
-    use p256::{ecdh::diffie_hellman, PublicKey, SecretKey};
-    use rand::rngs::OsRng;
+    use p256::{ecdh::diffie_hellman, elliptic_curve::Generate, PublicKey, SecretKey};
     use sha2::Sha256;
 
     use super::{server::SelfSovereignBackup, SsbError};
 
     pub fn generate_lka_lkn() -> (SecretKey, SecretKey) {
-        let lka = SecretKey::random(&mut OsRng);
-        let lkn = SecretKey::random(&mut OsRng);
+        let lka = SecretKey::generate();
+        let lkn = SecretKey::generate();
         (lka, lkn)
     }
 
@@ -72,7 +71,7 @@ pub mod server {
     use chacha20poly1305::{aead::Aead, AeadCore, XChaCha20Poly1305};
     use crypto_common::KeyInit;
     use hkdf::Hkdf;
-    use p256::{ecdh::EphemeralSecret, PublicKey};
+    use p256::{ecdh::EphemeralSecret, elliptic_curve::Generate, PublicKey};
     use rand::rngs::OsRng;
     use sha2::Sha256;
 
@@ -89,7 +88,7 @@ pub mod server {
         lkn_pub: [u8; 65],
         message: Vec<u8>,
     ) -> Result<SelfSovereignBackup, SsbError> {
-        let eph_secret = EphemeralSecret::random(&mut OsRng);
+        let eph_secret = EphemeralSecret::generate();
 
         let s_1 = eph_secret.diffie_hellman(&PublicKey::from_sec1_bytes(&lka_pub)?);
         let s_2 = eph_secret.diffie_hellman(&PublicKey::from_sec1_bytes(&lkn_pub)?);

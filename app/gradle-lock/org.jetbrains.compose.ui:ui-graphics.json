@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-graphics",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-graphics-1.10.0-rc02.jar": "3771d0df250c09e0e938d07073c089eaeb6612cb8ca86153bdb0d70443e04b97"
+                        "ui-graphics-1.11.1.jar": "b71a67cb2ba89978b4d10be69b290d56f96dc6e09f6a102047ef12f98141f8a7"
                     }
                 }
             ],

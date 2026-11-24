@@ -18,6 +18,7 @@ use serde::Deserialize;
 
 use crate::{ses::SESMode, sns::SNSMode};
 
+pub mod analytics_gap_backfill;
 pub mod blockchain_polling;
 pub mod coin_grinder;
 pub mod customer_notification;

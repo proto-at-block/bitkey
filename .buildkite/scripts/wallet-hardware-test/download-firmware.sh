@@ -8,6 +8,12 @@
 # way the run has to be the `firmware` workflow, be for this commit and have
 # succeeded: the artifact is uploaded before FWA and the remaining jobs run, so
 # a failed run still has one.
+#
+# On a pull request, firmware.yml's hardware tests pass the merge commit GitHub
+# built as BUILDKITE_COMMIT and their own run as WALLET_HIL_FIRMWARE_RUN_ID.
+# GitHub records that run under the pull request's head, the merge commit's
+# second parent. The run is still going, so for that merge commit it counts
+# once its Build firmware job has succeeded.
 set -euo pipefail
 
 . bin/activate-hermit
@@ -34,21 +40,35 @@ fi
   exit 1
 }
 
+# The commit the run is for, and whether an unfinished run counts. See above.
+head="${BUILDKITE_COMMIT}"
+building=false
 if [[ -n "${WALLET_HIL_FIRMWARE_RUN_ID:-}" ]]; then
   [[ "${WALLET_HIL_FIRMWARE_RUN_ID}" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid WALLET_HIL_FIRMWARE_RUN_ID" >&2; exit 1; }
   runs="$(gh api "repos/${repository}/actions/runs/${WALLET_HIL_FIRMWARE_RUN_ID}" | jq '[.]')"
+  if [[ "$(jq -r '.[0].event' <<<"${runs}")" == pull_request ]]; then
+    run_head="$(jq -r '.[0].head_sha' <<<"${runs}")"
+    if [[ "${run_head}" != "${BUILDKITE_COMMIT}" ]]; then
+      merge="$(gh api "repos/${repository}/commits/${BUILDKITE_COMMIT}" | jq --arg head "${run_head}" '(.parents | length) == 2 and .parents[1].sha == $head')"
+      [[ "${merge}" != true ]] || head="${run_head}"
+    fi
+    if [[ "${head}" != "${BUILDKITE_COMMIT}" && "$(jq -r '.[0].status' <<<"${runs}")" != completed ]]; then
+      building="$(gh api "repos/${repository}/actions/runs/${WALLET_HIL_FIRMWARE_RUN_ID}/jobs?filter=latest&per_page=100" \
+        | jq 'any(.jobs[]; .name == "Build firmware" and .conclusion == "success")')"
+    fi
+  fi
 else
   # Filtered by commit on the server, so age does not matter while the artifact is retained.
   runs="$(gh api "repos/${repository}/actions/workflows/firmware.yml/runs?head_sha=${BUILDKITE_COMMIT}&per_page=100" | jq '.workflow_runs')"
 fi
 
-jq -r --arg commit "${BUILDKITE_COMMIT}" --arg path "${firmware_workflow}" '
-  .[] | select(.head_sha != $commit or .path != $path or .conclusion != "success")
+jq -r --arg commit "${head}" --arg path "${firmware_workflow}" --argjson building "${building}" '
+  .[] | select(.head_sha != $commit or .path != $path or (.conclusion != "success" and ($building | not)))
   | "Skipping run \(.id): \(.path) \(.conclusion // .status) for \(.head_sha)"
 ' <<<"${runs}" >&2
 
-run_ids="$(jq -r --arg commit "${BUILDKITE_COMMIT}" --arg path "${firmware_workflow}" '
-  [.[] | select(.head_sha == $commit and .path == $path and .conclusion == "success")]
+run_ids="$(jq -r --arg commit "${head}" --arg path "${firmware_workflow}" --argjson building "${building}" '
+  [.[] | select(.head_sha == $commit and .path == $path and (.conclusion == "success" or $building))]
   | sort_by(.created_at) | reverse | .[].id
 ' <<<"${runs}")"
 
@@ -71,13 +91,14 @@ done
 gh api "repos/${repository}/actions/artifacts/${artifact_id}/zip" > firmware-build.zip.part
 mv firmware-build.zip.part firmware-build.zip
 
-# The fwup suite updates the device from an older release to the firmware under
-# test, so publish that release's signed application ELFs too. fw-1.2.4 is a W3
-# customer release.
-if [[ "${WALLET_HIL_TEST_SUITE:-}" == fwup ]]; then
+# The fwup and mfg_test suites update the device from an older release to the
+# firmware under test, so publish that release's signed dev and mfgtest
+# application ELFs too. fw-1.2.4 is a W3 customer release.
+if [[ "${WALLET_HIL_TEST_SUITE:-}" == fwup || "${WALLET_HIL_TEST_SUITE:-}" == mfg_test ]]; then
   release="1.2.4"
   gh release download "fw-${release}" --repo "${repository}" --pattern "firmware-build-${release}.zip"
   unzip -qj "firmware-build-${release}.zip" \
-    "*/application/${WALLET_HIL_PRODUCT:-w3}a-*-${WALLET_HIL_HARDWARE_REVISION:-pdvt}-app-a-dev.signed.elf" -d fwup-release
+    "*/application/${WALLET_HIL_PRODUCT:-w3}a-*-${WALLET_HIL_HARDWARE_REVISION:-pdvt}-app-a-dev.signed.elf" \
+    "*/application/${WALLET_HIL_PRODUCT:-w3}a-*-${WALLET_HIL_HARDWARE_REVISION:-pdvt}-app-a-mfgtest-dev.signed.elf" -d fwup-release
   rm "firmware-build-${release}.zip"
 fi

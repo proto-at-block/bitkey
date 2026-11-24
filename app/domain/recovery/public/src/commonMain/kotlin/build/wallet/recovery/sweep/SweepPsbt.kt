@@ -1,5 +1,6 @@
 package build.wallet.recovery.sweep
 
+import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.bitcoin.transactions.Psbt
 import build.wallet.bitkey.spending.SpendingKeyset
 
@@ -24,6 +25,15 @@ data class SweepPsbt(
    * The Bitcoin address where funds will be swept to.
    */
   val destinationAddress: String,
+  /**
+   * The receive index of [destinationAddress] in the destination wallet. Set only with the
+   * per-coin flag on, for a real sweep, so a sweep round can reserve its addresses.
+   */
+  val destinationAddressIndex: UInt? = null,
+  /**
+   * The fee rate [psbt] was built at. Set only with the per-coin flag on.
+   */
+  val feeRate: FeeRate? = null,
 )
 
 /**

@@ -15,7 +15,7 @@ import build.wallet.ui.model.toolbar.ToolbarModel
 /**
  * "Tap your old Bitkey to authorize the upgrade" screen.
  * Shown before the auth key rotation NFC tap, prompting the user to use
- * their old (first generation) Bitkey device.
+ * their old Bitkey.
  */
 data class W3UpgradeOldHardwareAuthRotationInstructionsBodyModel(
   override val onBack: (() -> Unit)?,
@@ -32,19 +32,19 @@ data class W3UpgradeOldHardwareAuthRotationInstructionsBodyModel(
       },
       title = w3UpgradeInstructionScreenTitle(
         eyebrow = w3UpgradeStepEyebrow(step, totalSteps),
-        title = "Tap your old Bitkey to finish the upgrade"
+        title = "Tap your old Bitkey to authorize the upgrade"
       )
     ),
     formScreenLayout = w3UpgradeInstructionLayout(),
     headerToMainContentSpacing = W3_UPGRADE_INSTRUCTION_HEADER_TO_MAIN_CONTENT_SPACING,
     header = w3UpgradeInstructionHeader(
-      subline = "Use your first generation Bitkey device to authorize the upgrade to your new device."
+      subline = "Use your old Bitkey to authorize moving your wallet to your new one."
     ),
     mainContentList = immutableListOf(
       oldHardwareAuthRotationInstructionListGroup()
     ),
     primaryButton = ButtonModel.BitkeyInteractionButtonModel(
-      text = "Continue",
+      text = "Continue with old Bitkey",
       size = ButtonModel.Size.Footer,
       onClick = StandardClick(onContinue)
     ),
@@ -65,7 +65,7 @@ private fun oldHardwareAuthRotationInstructionListGroup() =
       items = immutableListOf(
         w3UpgradeInstructionListItem(
           title = "Have your old Bitkey ready",
-          secondaryText = "You'll need to tap your first generation device to confirm.",
+          secondaryText = "You'll need to tap your old device to confirm.",
           icon = Icon.Bitkey
         )
       )

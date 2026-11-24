@@ -99,4 +99,48 @@ class CustomElectrumServerUiStateMachineImplTests : FunSpec({
       }
     }
   }
+
+  test("failing to disable custom electrum server keeps it enabled and shows an error") {
+    electrumConfigService.disableCustomElectrumServerError = Error("db write failed")
+
+    stateMachine.testWithVirtualTime(
+      props.copy(electrumServerPreferenceValue = OnElectrumServerPreferenceValueMock)
+    ) {
+      electrumConfigService.electrumServerPreference.value = OnElectrumServerPreferenceValueMock
+
+      awaitBody<CustomElectrumServerBodyModel> {
+        switchCardModel.switchModel.onCheckedChange(false)
+      }
+
+      awaitBody<CustomElectrumServerBodyModel> {
+        disableAlertModel.shouldNotBeNull().onPrimaryButtonClick()
+      }
+
+      // Disabling in flight
+      awaitBody<CustomElectrumServerBodyModel> {
+        switchCardModel.switchModel.checked.shouldBeTrue()
+        disableAlertModel.shouldBeNull()
+      }
+
+      // Write failed: switch stays on, error alert explains the server is still in use
+      awaitBody<CustomElectrumServerBodyModel> {
+        switchCardModel.switchModel.checked.shouldBeTrue()
+        with(disableAlertModel.shouldNotBeNull()) {
+          title.shouldBe("Unable to disable custom Electrum server")
+          subline.shouldBe(
+            "Your wallet is still using ssl://chicken.info:50002. Please try again."
+          )
+          onPrimaryButtonClick()
+        }
+      }
+
+      awaitBody<CustomElectrumServerBodyModel> {
+        switchCardModel.switchModel.checked.shouldBeTrue()
+        disableAlertModel.shouldBeNull()
+      }
+
+      electrumConfigService.electrumServerPreference.value
+        .shouldBe(OnElectrumServerPreferenceValueMock)
+    }
+  }
 })

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.components:components-resources",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "library-metadata-1.10.0-rc02.jar": "7d2f02d5ecc865b8c9b81cc3026db4c0ba2ccf180c1be6844896e56581045b9a"
+                        "library-metadata-1.11.1.jar": "6ab4a950f0663d763ce6a66c367d9fe54776553f6c92bceb6ce5d328db44588e"
                     }
                 }
             ],

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-gradle-plugin",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-gradle-plugin-2.2.20-gradle813.jar": "5d325b5c2c5d4bc8bf44145d24eb4d4beb060d13d11ebe48898936ed5cd1564e"
+                        "kotlin-gradle-plugin-2.4.21-gradle96.jar": "d0a11912936c8801f1773a47e8fc51835a6ab568d73e4e1d188281955a7f575b"
                     }
                 }
             ],

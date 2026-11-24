@@ -199,6 +199,30 @@ projects:
         - '*.tf*'
         - ../../../../terragrunt.hcl
         - ../../common.hcl
+        - ../../../../../../modules/pieces/rds-cluster-snapshot/*.tf*
+    dir: aws/bitkey/prod/apps/web-shop-api/db-snapshot-inv-2629
+    name: aws_bitkey_prod_apps_web-shop-api_db-snapshot-inv-2629
+    workflow: terragrunt
+    execution_order_group: 3
+  - autoplan:
+      enabled: true
+      when_modified:
+        - '*.hcl'
+        - '*.tf*'
+        - ../../../../terragrunt.hcl
+        - ../../common.hcl
+        - ../../../../../../modules/apps/web-shop-api/incident-inv2629/*.tf*
+    dir: aws/bitkey/prod/apps/web-shop-api/incident-inv2629
+    name: aws_bitkey_prod_apps_web-shop-api_incident-inv2629
+    workflow: terragrunt
+    execution_order_group: 3
+  - autoplan:
+      enabled: true
+      when_modified:
+        - '*.hcl'
+        - '*.tf*'
+        - ../../../../terragrunt.hcl
+        - ../../common.hcl
         - ../../../shared/square-il3-vpce/terragrunt.hcl
         - ../../../../../../modules/models/square-il3-vpce/*.tf*
         - ../../../../../../modules/lookup/vpc/*.tf*
@@ -452,6 +476,17 @@ projects:
         - '*.hcl'
         - '*.tf*'
         - ../../../terragrunt.hcl
+        - ../../../../../modules/models/ods-spirit-credentials/*.tf*
+    dir: aws/bitkey/prod/shared/ods-spirit-credentials
+    name: aws_bitkey_prod_shared_ods-spirit-credentials
+    workflow: terragrunt
+    execution_order_group: 3
+  - autoplan:
+      enabled: true
+      when_modified:
+        - '*.hcl'
+        - '*.tf*'
+        - ../../../terragrunt.hcl
         - ../../../../../modules/models/square-il3-vpce/*.tf*
         - ../../../../../modules/lookup/vpc/*.tf*
     dir: aws/bitkey/prod/shared/square-il3-vpce
@@ -546,6 +581,18 @@ projects:
         - ../../../../../../modules/lookup/vpc/*.tf*
     dir: aws/bitkey/stage/apps/web-shop-api/db
     name: aws_bitkey_stage_apps_web-shop-api_db
+    workflow: terragrunt
+    execution_order_group: 2
+  - autoplan:
+      enabled: true
+      when_modified:
+        - '*.hcl'
+        - '*.tf*'
+        - ../../../../terragrunt.hcl
+        - ../../common.hcl
+        - ../../../../../../modules/apps/web-shop-api/incident-inv2629/*.tf*
+    dir: aws/bitkey/stage/apps/web-shop-api/incident-inv2629
+    name: aws_bitkey_stage_apps_web-shop-api_incident-inv2629
     workflow: terragrunt
     execution_order_group: 2
   - autoplan:
@@ -752,6 +799,17 @@ projects:
         - ../../../../../modules/models/iam-role-ops/*.tf*
     dir: aws/bitkey/stage/shared/iam-role-ops
     name: aws_bitkey_stage_shared_iam-role-ops
+    workflow: terragrunt
+    execution_order_group: 2
+  - autoplan:
+      enabled: true
+      when_modified:
+        - '*.hcl'
+        - '*.tf*'
+        - ../../../terragrunt.hcl
+        - ../../../../../modules/models/ods-spirit-credentials/*.tf*
+    dir: aws/bitkey/stage/shared/ods-spirit-credentials
+    name: aws_bitkey_stage_shared_ods-spirit-credentials
     workflow: terragrunt
     execution_order_group: 2
   - autoplan:

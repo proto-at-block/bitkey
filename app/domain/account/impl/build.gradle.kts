@@ -12,6 +12,7 @@ kotlin {
   sourceSets {
     commonMain {
       dependencies {
+        implementation(projects.libs.chaincodeDelegationPublic)
         implementation(projects.libs.platformPublic)
         implementation(projects.domain.databasePublic)
         implementation(projects.libs.loggingPublic)
@@ -20,6 +21,7 @@ kotlin {
 
     commonTest {
       dependencies {
+        implementation(projects.libs.chaincodeDelegationFake)
         implementation(projects.domain.accountFake)
         implementation(projects.domain.hardwareFake)
         implementation(projects.libs.sqldelightTesting)

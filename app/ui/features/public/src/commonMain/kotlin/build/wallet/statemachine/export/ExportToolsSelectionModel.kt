@@ -12,7 +12,7 @@ import build.wallet.ui.model.list.ListGroupModel
 import build.wallet.ui.model.list.ListGroupStyle.DIVIDER
 import build.wallet.ui.model.list.ListItemAccessory.IconAccessory
 import build.wallet.ui.model.list.ListItemModel
-import build.wallet.ui.model.toolbar.ToolbarAccessoryModel.IconAccessory.Companion.CloseAccessory
+import build.wallet.ui.model.toolbar.ToolbarAccessoryModel.IconAccessory.Companion.BackAccessory
 import build.wallet.ui.model.toolbar.ToolbarTitleModel
 import build.wallet.ui.model.toolbar.ToolbarModel
 
@@ -23,7 +23,7 @@ data class ExportToolsSelectionModel(
 ) : FormBodyModel(
     onBack = onBack,
     toolbar = ToolbarModel(
-      leadingAccessory = CloseAccessory(onBack),
+      leadingAccessory = BackAccessory(onBack),
       title = ToolbarTitleModel.Inline(title = "Exports")
     ),
     mainContentList = immutableListOf(

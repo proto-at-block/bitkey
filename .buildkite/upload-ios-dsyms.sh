@@ -37,7 +37,7 @@ if ! command -v bundle >/dev/null 2>&1; then
 fi
 
 echo "Downloading ${ARCHIVE_NAME} artifact..."
-buildkite-agent artifact download "${ARCHIVE_NAME}" "${WORKDIR}"
+buildkite-agent artifact download "*${ARCHIVE_NAME}" "${WORKDIR}"
 
 ARCHIVE_PATH="$(find "${WORKDIR}" -name "${ARCHIVE_NAME}" -type f -print -quit)"
 if [[ -z "${ARCHIVE_PATH}" ]]; then

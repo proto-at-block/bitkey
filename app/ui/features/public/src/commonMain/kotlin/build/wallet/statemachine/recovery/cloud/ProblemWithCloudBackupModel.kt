@@ -37,6 +37,7 @@ sealed interface CloudBackupFailure {
 data class ProblemWithCloudBackupModel(
   override val onBack: () -> Unit,
   val onRecoverAppKey: () -> Unit,
+  val onImportEmergencyExitKit: (() -> Unit)?,
   val failure: CloudBackupFailure,
 ) : FormBodyModel(
     id = FAILURE_RESTORE_FROM_CLOUD_BACKUP,
@@ -74,7 +75,22 @@ data class ProblemWithCloudBackupModel(
               title = "Recover your wallet",
               onClick = onRecoverAppKey,
               trailingAccessory = ListItemAccessory.drillIcon(IconTint.On30)
-            )
+            ),
+            onImportEmergencyExitKit?.let {
+              ListItemModel(
+                leadingAccessory = IconAccessory(
+                  iconPadding = 12,
+                  model = IconModel(
+                    icon = Icon.Recovery,
+                    iconSize = IconSize.Small
+                  )
+                ),
+                title = "Leave Bitkey Wallet",
+                secondaryText = "Use your Bitkey hardware and Emergency Exit Kit PDF to transfer funds out of Bitkey.",
+                onClick = it,
+                trailingAccessory = ListItemAccessory.drillIcon(IconTint.On30)
+              )
+            }
           ),
           style = ListGroupStyle.DIVIDER
         )

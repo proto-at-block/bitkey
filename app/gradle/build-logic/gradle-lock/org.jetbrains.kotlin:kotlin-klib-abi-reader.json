@@ -1,0 +1,18 @@
+{
+    "module-identifier": "org.jetbrains.kotlin:kotlin-klib-abi-reader",
+    "components": [
+        {
+            "version": "2.3.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-klib-abi-reader-2.3.21.jar": "c4541b0da25452a8ea6455aff0dd590b9d567d1da68f65b2badb281ffd14ceb6"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "kotlin-compiler"
+            ]
+        }
+    ]
+}

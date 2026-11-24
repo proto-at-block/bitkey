@@ -11,6 +11,8 @@ import functools
 import unittest
 from typing import Callable, Optional
 
+import semver
+
 from . import constants, fwut
 
 # Attribute added to wrapped functions to hold filter info
@@ -68,6 +70,29 @@ def warn_only(function: Callable):
             raise Warning(str(ex))
 
     return suppress_assertion_error
+
+
+def warn_only_below_version(min_version: str):
+    """Turn test failures into Warning exceptions for firmware older than min_version.
+
+    Fails closed: if the firmware version can't be read, failures are reported as usual.
+    """
+    threshold = semver.Version.parse(min_version)
+
+    def decorator(function: Callable) -> Callable:
+        @functools.wraps(function)
+        def suppress_assertion_error_below_version(*args, **kwargs):
+            try:
+                function(*args, **kwargs)
+            except AssertionError as ex:
+                version = fwut.FirmwareUnderTest.get_version()
+                if version is None or version >= threshold:
+                    raise
+                raise Warning(f"{ex} (firmware {version} predates {threshold})")
+
+        return suppress_assertion_error_below_version
+
+    return decorator
 
 
 class FilteredFunction(object):

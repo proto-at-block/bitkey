@@ -2,11 +2,11 @@
     "module-identifier": "dev.zacsweers.redacted:redacted-compiler-plugin-gradle",
     "components": [
         {
-            "version": "1.15.0",
+            "version": "1.17.0",
             "variants": [
                 {
                     "artifacts": {
-                        "redacted-compiler-plugin-gradle-1.15.0.jar": "d329dc2b0c5fb4bab7d474586c6f62e29621ddc14fd2564c89bf3337bfdbd0fd"
+                        "redacted-compiler-plugin-gradle-1.17.0.jar": "e095532dbda95b78bbc0bddfaa2831e115bceef5a06a49c32f68aa7d991c5430"
                     }
                 }
             ],

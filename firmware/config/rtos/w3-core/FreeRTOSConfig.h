@@ -22,8 +22,15 @@
 #define configKERNEL_INTERRUPT_PRIORITY         255
 #define configRECORD_STACK_HIGH_ADDRESS         0
 
-#define configMINIMAL_STACK_SIZE             160
-#define configTOTAL_HEAP_SIZE                54000
+#define configMINIMAL_STACK_SIZE 160
+// The optional dev-only change-commitment benchmark has a larger shell stack
+// and additional static state. Borrow 12 KiB from the FreeRTOS heap only for
+// measurement images; verify runtime heap headroom with `free -v`.
+#ifdef ENABLE_CHANGE_COMMITMENT_BENCHMARK
+#define configTOTAL_HEAP_SIZE (54000 - 12288)
+#else
+#define configTOTAL_HEAP_SIZE 54000
+#endif
 #define configAPPLICATION_ALLOCATED_HEAP     1
 #define configTICK_RATE_HZ                   1000
 #define configTIMER_TASK_STACK_DEPTH         250

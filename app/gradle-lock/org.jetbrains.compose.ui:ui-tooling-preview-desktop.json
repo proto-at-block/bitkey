@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-tooling-preview-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-tooling-preview-desktop-1.10.0-rc02.jar": "b5fa6fbbeea5f896ad2a8e7703bd7eb574d3a1b5ab6d44dbe0a07536bd6af6c4"
+                        "ui-tooling-preview-desktop-1.11.1.jar": "60d3a913e550a4076248d62105cd0a8b5c6c807cf09c5de72cbaf4288dc52a90"
                     }
                 }
             ],

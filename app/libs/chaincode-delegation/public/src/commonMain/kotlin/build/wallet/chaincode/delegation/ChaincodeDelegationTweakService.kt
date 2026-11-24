@@ -12,6 +12,19 @@ import com.github.michaelbull.result.Result
  */
 interface ChaincodeDelegationTweakService {
   /**
+   * Final Mobile Pay preparation: regenerate tweaks, remove stale proofs, and attach proofs
+   * against the supplied current registration. Repeat after output construction or fee bumps.
+   * Transport and active-registration selection belong to the caller. The server enforces its
+   * spend index limit; an index-limit rejection must not trigger another registration.
+   */
+  suspend fun psbtWithTweaksAndChangeProofs(
+    psbt: Psbt,
+    appSpendingPrivateKey: ExtendedPrivateKey,
+    spendingKeyset: SpendingKeyset,
+    commitment: ChangeCommitmentState?,
+  ): Result<Psbt, ChaincodeDelegationError>
+
+  /**
    * Returns a tweaked version of the given PSBT for chaincode delegated signing, using the currently
    * active spending keyset.
    *

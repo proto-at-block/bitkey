@@ -16,10 +16,12 @@ interface FullAccountCloudBackupRestorationUiStateMachine :
  * @property onExit handler for when the flow needs to be exited completely.
  * @property onRecoverAppKey handler when the app key needs to be recovered using D&N
  * (in case if cloud backup is found but is corrupted/unusable, see W-11398).
+ * @property onImportEmergencyExitKit opens EEK recovery when available in the parent flow.
  */
 data class FullAccountCloudBackupRestorationUiProps(
   val backups: List<CloudBackup>,
   val onRecoverAppKey: () -> Unit,
+  val onImportEmergencyExitKit: (() -> Unit)?,
   val onExit: () -> Unit,
   val goToLiteAccountCreation: () -> Unit,
 )

@@ -16,9 +16,6 @@
 
 #include <string.h>
 
-// Timeout for pending confirmations: 60 seconds
-#define CONFIRMATION_TIMEOUT_MS (60 * 1000)
-
 // Static assertions to ensure sizes match proto definitions
 _Static_assert(CONFIRMATION_HANDLE_SIZE == sizeof(((fwpb_wallet_rsp*)0)->response_handle.bytes),
                "Handle size must match proto response_handle size");
@@ -36,6 +33,7 @@ typedef struct {
   uint32_t timestamp;  // Timestamp in milliseconds
   uint8_t operation_data[MAX_OPERATION_DATA_SIZE];
   size_t operation_data_size;
+  fwpb_display_commitment_progress commitment_progress;
 } pending_confirmation_t;
 
 static SHARED_TASK_BSS pending_confirmation_t pending_confirmation = {0};
@@ -48,6 +46,12 @@ static void reset_pending_confirmation(void) {
 
 // Mutex for thread-safe access to confirmation state
 static SHARED_TASK_BSS rtos_mutex_t confirmation_mutex = {0};
+
+// The timeout confirmation_manager_validate() enforces, approved or not. Caller holds the mutex.
+static bool pending_confirmation_timed_out(void) {
+  return (pending_confirmation.active == SECURE_TRUE) &&
+         ((rtos_thread_systime() - pending_confirmation.timestamp) > CONFIRMATION_TIMEOUT_MS);
+}
 
 // Handler table for confirmation result dispatch
 // Index corresponds to confirmation_type_t enum values
@@ -86,6 +90,16 @@ confirmation_manager_create(confirmation_type_t type, const void* operation_data
   }
 
   if (pending_confirmation.active == SECURE_TRUE) {
+    // A commitment approval is bound to the request which produced its screen.
+    // Neither starting it behind another screen nor replacing its live request
+    // is allowed. Other existing confirmation flows retain their behavior. A
+    // timed-out confirmation can no longer be validated, so it is replaced.
+    if (!pending_confirmation_timed_out() &&
+        (type == CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT ||
+         pending_confirmation.type == CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT)) {
+      rtos_mutex_unlock(&confirmation_mutex);
+      return CONFIRMATION_RESULT_ALREADY_PENDING;
+    }
     LOGW("Replacing confirm");
     reset_pending_confirmation();
   }
@@ -213,11 +227,70 @@ NO_OPTIMIZE void confirmation_manager_approve(void) {
   rtos_mutex_lock(&confirmation_mutex);
 
   // Approval is granted here: FAILOUT so a glitched check declines rather than grants
-  SECURE_IF_FAILOUT(pending_confirmation.active == SECURE_TRUE) {
+  SECURE_IF_FAILOUT(pending_confirmation.active == SECURE_TRUE &&
+                    pending_confirmation.type != CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT) {
     pending_confirmation.user_approved = SECURE_TRUE;
   }
 
   rtos_mutex_unlock(&confirmation_mutex);
+}
+
+NO_OPTIMIZE bool confirmation_manager_approve_with_token(confirmation_type_t expected_type,
+                                                         const uint8_t* token, size_t token_size) {
+  ASSERT(confirmation_mutex.handle != NULL);
+  rtos_mutex_lock(&confirmation_mutex);
+  bool approved = false;
+  SECURE_IF_FAILOUT(
+    pending_confirmation.active == SECURE_TRUE &&
+    expected_type == CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT &&
+    pending_confirmation.type == expected_type &&
+    pending_confirmation.commitment_progress.phase !=
+      fwpb_display_commitment_phase_DISPLAY_COMMITMENT_FAILED &&
+    token != NULL && token_size == CONFIRMATION_UI_TOKEN_SIZE &&
+    (uint32_t)(rtos_thread_systime() - pending_confirmation.timestamp) <= CONFIRMATION_TIMEOUT_MS &&
+    memcmp_s(token, pending_confirmation.confirmation_handle, CONFIRMATION_UI_TOKEN_SIZE) == 0) {
+    pending_confirmation.user_approved = SECURE_TRUE;
+    approved = true;
+  }
+  rtos_mutex_unlock(&confirmation_mutex);
+  return approved;
+}
+
+// Caller holds confirmation_mutex. Progress is presentation-only and cannot
+// grant approval or make a result retrievable.
+static bool commitment_token_matches(const uint8_t* token, size_t token_size) {
+  return pending_confirmation.active == SECURE_TRUE &&
+         pending_confirmation.type == CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT && token &&
+         token_size == CONFIRMATION_UI_TOKEN_SIZE &&
+         (uint32_t)(rtos_thread_systime() - pending_confirmation.timestamp) <=
+           CONFIRMATION_TIMEOUT_MS &&
+         memcmp_s(token, pending_confirmation.confirmation_handle, token_size) == 0;
+}
+
+bool confirmation_manager_set_commitment_progress(
+  const uint8_t* token, size_t token_size, const fwpb_display_commitment_progress* progress) {
+  ASSERT(confirmation_mutex.handle != NULL);
+  rtos_mutex_lock(&confirmation_mutex);
+  bool valid = progress && commitment_token_matches(token, token_size) &&
+               (pending_confirmation.user_approved == SECURE_TRUE ||
+                progress->phase == fwpb_display_commitment_phase_DISPLAY_COMMITMENT_FAILED);
+  if (valid) {
+    pending_confirmation.commitment_progress = *progress;
+  }
+  rtos_mutex_unlock(&confirmation_mutex);
+  return valid;
+}
+
+bool confirmation_manager_get_commitment_progress(const uint8_t* token, size_t token_size,
+                                                  fwpb_display_commitment_progress* progress) {
+  ASSERT(confirmation_mutex.handle != NULL);
+  rtos_mutex_lock(&confirmation_mutex);
+  bool valid = progress && commitment_token_matches(token, token_size);
+  if (valid) {
+    *progress = pending_confirmation.commitment_progress;
+  }
+  rtos_mutex_unlock(&confirmation_mutex);
+  return valid;
 }
 
 NO_OPTIMIZE bool confirmation_manager_is_approved(void) {
@@ -249,6 +322,16 @@ bool confirmation_manager_is_pending(void) {
   rtos_mutex_lock(&confirmation_mutex);
 
   bool result = (pending_confirmation.active == SECURE_TRUE);
+
+  rtos_mutex_unlock(&confirmation_mutex);
+  return result;
+}
+
+bool confirmation_manager_is_pending_and_valid(void) {
+  ASSERT(confirmation_mutex.handle != NULL);
+  rtos_mutex_lock(&confirmation_mutex);
+
+  bool result = (pending_confirmation.active == SECURE_TRUE) && !pending_confirmation_timed_out();
 
   rtos_mutex_unlock(&confirmation_mutex);
   return result;

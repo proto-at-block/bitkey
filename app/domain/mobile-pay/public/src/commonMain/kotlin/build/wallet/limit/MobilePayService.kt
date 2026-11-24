@@ -1,5 +1,6 @@
 package build.wallet.limit
 
+import build.wallet.changecommitment.ChangeCommitmentAuthorizer
 import bitkey.verification.TxVerificationApproval
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.transactions.Psbt
@@ -48,6 +49,7 @@ interface MobilePayService {
   suspend fun signPsbtWithMobilePay(
     psbt: Psbt,
     grant: TxVerificationApproval?,
+    authorizeChangeCommitment: ChangeCommitmentAuthorizer? = null,
   ): Result<Psbt, Error>
 
   /**

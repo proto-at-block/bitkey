@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.ui:ui-unit-iosarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "ui-unit-iosArm64Main-1.11.1.klib": "cb3486ca2a0f1e0643941ae4d463845cfb649840dba444de8efe6def2c763805"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "ui-unit-iosarm64-1.11.1-metadata.jar": "f6a4b6912d54f7d85406f1709cffea19692c86ed558adecc364355322cb86b28"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

@@ -46,7 +46,8 @@ class LiteSettingsHomeUiStateMachineImpl(
         appearancePreferenceUiStateMachine.model(
           props =
             AppearancePreferenceProps(
-              onBack = { uiState = State.ShowingAllSettingsList }
+              onBack = { uiState = State.ShowingAllSettingsList },
+              hasMoneyMovementActions = false
             )
         )
 

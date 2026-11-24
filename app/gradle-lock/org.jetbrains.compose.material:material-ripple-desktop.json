@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.material:material-ripple-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "material-ripple-desktop-1.10.0-rc02.jar": "3257697a1a58188ec3dc31f31867f1c38209900b87df1261ebac9e6a1387db83"
+                        "material-ripple-desktop-1.11.1.jar": "e24ed0a740438508cc83eb3cb07dc55d83b0a2e25f233f48ffc2a0782a72e007"
                     }
                 }
             ],

@@ -45,23 +45,35 @@ class NetworkingDebugServiceImpl(
   override val config: StateFlow<NetworkingDebugConfig> = configState.asStateFlow()
 
   /**
-   * Serializes the startup restore in [launchSync] with [setFailF8eRequests] writes so a
-   * slow restore read cannot resume after a write and clobber [configState] with stale state.
+   * Serializes the startup restore in [launchSync] with setter writes so a slow restore read
+   * cannot resume after a write and clobber [configState] with stale state.
    */
   private val lock = Mutex()
 
   override suspend fun setFailF8eRequests(value: Boolean): Result<Unit, Error> {
+    return setBoolean(FAIL_F8E_REQUESTS_KEY, value) { it.copy(failF8eRequests = value) }
+  }
+
+  override suspend fun setFailElectrumConnections(value: Boolean): Result<Unit, Error> {
+    return setBoolean(FAIL_ELECTRUM_CONNECTIONS_KEY, value) {
+      it.copy(failElectrumConnections = value)
+    }
+  }
+
+  private suspend fun setBoolean(
+    key: String,
+    value: Boolean,
+    update: (NetworkingDebugConfig) -> NetworkingDebugConfig,
+  ): Result<Unit, Error> {
     if (!debugConfigMutable) {
       // No debug menu on this variant; the config is permanently the default.
       return Ok(Unit)
     }
     return lock.withLock {
       catchingResult {
-        store().putBoolean(FAIL_F8E_REQUESTS_KEY, value)
+        store().putBoolean(key, value)
       }
-        .onSuccess {
-          configState.update { it.copy(failF8eRequests = value) }
-        }
+        .onSuccess { configState.update(update) }
         .mapError { Error(it) }
     }
   }
@@ -71,21 +83,33 @@ class NetworkingDebugServiceImpl(
       // Config stays at the compile-time default on customer builds.
       return
     }
-    // Load the persisted config once; subsequent changes go through
-    // [setFailF8eRequests], which updates [configState] directly.
+    // Load the persisted config once; subsequent changes go through the setters,
+    // which update [configState] directly.
     // A failed read must not crash app startup (this runs as an AppWorker),
     // so fall back to the compile-time default.
     lock.withLock {
-      val persistedFailF8eRequests = catchingResult {
-        store().getBoolean(
-          key = FAIL_F8E_REQUESTS_KEY,
-          defaultValue = defaultConfig.failF8eRequests
+      val persistedFailF8eRequests =
+        readBoolean(FAIL_F8E_REQUESTS_KEY, defaultConfig.failF8eRequests)
+      val persistedFailElectrumConnections =
+        readBoolean(FAIL_ELECTRUM_CONNECTIONS_KEY, defaultConfig.failElectrumConnections)
+      configState.update {
+        it.copy(
+          failF8eRequests = persistedFailF8eRequests,
+          failElectrumConnections = persistedFailElectrumConnections
         )
       }
-        .logFailure { "Failed to read networking debug config; using default" }
-        .getOr(defaultConfig.failF8eRequests)
-      configState.update { it.copy(failF8eRequests = persistedFailF8eRequests) }
     }
+  }
+
+  private suspend fun readBoolean(
+    key: String,
+    defaultValue: Boolean,
+  ): Boolean {
+    return catchingResult {
+      store().getBoolean(key = key, defaultValue = defaultValue)
+    }
+      .logFailure { "Failed to read networking debug config; using default" }
+      .getOr(defaultValue)
   }
 
   private suspend fun store() = keyValueStoreFactory.getOrCreate(STORE_NAME)
@@ -93,5 +117,6 @@ class NetworkingDebugServiceImpl(
   private companion object {
     const val STORE_NAME = "NetworkingDebugConfigStore"
     const val FAIL_F8E_REQUESTS_KEY = "fail-f8e-requests"
+    const val FAIL_ELECTRUM_CONNECTIONS_KEY = "fail-electrum-connections"
   }
 }

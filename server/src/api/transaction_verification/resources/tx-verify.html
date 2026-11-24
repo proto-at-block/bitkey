@@ -39,10 +39,18 @@
 
         <!-- Amount Confirmation Screen -->
         <div id="amountConfirmation" class="verification-container">
-            <h1>Is the amount you're sending <span class="inline-block amountSats" data-amount-sats></span>?</h1>
+            <h1>Is your total <span class="inline-block totalDebitSats" data-total-debit-sats></span>?</h1>
             <p class="subtitle">
-                That's about <span class="inline-block amountFiatRounded" data-amount-fiat-rounded></span> 
+                That's about <span class="inline-block totalDebitFiatRounded" data-total-debit-fiat-rounded></span>
                 <span class="amountCurrency" data-amount-currency></span>
+            </p>
+            <p class="subtitle">
+                Recipient amount: <span class="inline-block paymentSats" data-payment-sats></span>
+                (about <span class="inline-block paymentFiatRounded" data-payment-fiat-rounded></span>
+                <span class="amountCurrency" data-amount-currency></span>)
+            </p>
+            <p class="subtitle">
+                Network fee: <span class="inline-block minerFeeSats" data-miner-fee-sats></span>
             </p>
         </div>
 
@@ -74,9 +82,9 @@
 
             <div class="amount-card">
                 <div class="amount-card-content">
-                    <span class="amount-label">Amount</span>
+                    <span class="amount-label">Total including fee</span>
                     <div class="amount-values">
-                        <span id="amountSats" class="amountSats amount-sats" data-amount-sats></span>
+                        <span id="totalDebitSats" class="totalDebitSats amount-sats" data-total-debit-sats></span>
                     </div>
                 </div>
             </div>            
@@ -106,8 +114,11 @@
     <script type="application/json" id="verification-params">
         {
             "amountCurrency": "USD",
-            "amountFiat": 202,
-            "amountSats": 1894,
+            "paymentFiat": 202,
+            "paymentSats": 1894,
+            "minerFeeSats": 120,
+            "totalDebitFiat": 215,
+            "totalDebitSats": 2014,
             "useBip177": false,
             "cancelToken": "q9Ix7CJLTaRR6DcZNIBDSLFk0omuUjn3of1gjQeRJuAWIMEuWyKc287T6dq6krYGNW_ijWX1nJVSyLHVotiyArqLUVuAGEwr152BX7bQuiJ3TuBI6WpIsugppqk9UT_cyzzSAVbII96B3n57xkWGC0H1icldGWxLLU4SdHmdLdM",
             "confirmToken": "x_A9Rp-f2hYLDpmy0uJUvxTPgjgLbOJWm8bChdTehL2QK_ScT35OpZQRHEAlbrSv0QmE9YOUiAk8vf_sxA5rgGEISJTeSNSlBxzhr4QS-hCE5aAlu4G3_Aav3AtrwvFgew8_nw8SAMSn_kLWYhtnT6vOMsHQxzUKwx6rSCCbEw0",

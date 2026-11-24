@@ -27,7 +27,6 @@ buildAabUsingDockerContainer() {
   local docker_name="$1"
   local android_flavor="$2"
   local output_directory="$3"
-  local upload_bugsnag_mapping="$4"
 
   validateInputs "$docker_name" "$android_flavor" "$output_directory" || return $?
 
@@ -80,7 +79,6 @@ buildAabUsingDockerContainer() {
 
   docker run --platform=linux/amd64 --name "${docker_name}" \
     -e ANDROID_FLAVOR="${android_flavor}" \
-    -e UPLOAD_BUGSNAG_MAPPING="${upload_bugsnag_mapping}" \
     -e FILES_TO_REMOVE_LIST="${files_to_remove_str}" \
     "${docker_name}" "${build_script}" || return $?
 
@@ -91,7 +89,6 @@ buildApkUsingDockerContainer() {
   local docker_name="$1"
   local android_flavor="$2"
   local output_directory="$3"
-  local upload_bugsnag_mapping="$4"
 
   validateInputs "$docker_name" "$android_flavor" "$output_directory" || return $?
 
@@ -110,7 +107,6 @@ buildApkUsingDockerContainer() {
 
   docker run --platform=linux/amd64 --name "${docker_name}" \
     -e ANDROID_FLAVOR="${android_flavor}" \
-    -e UPLOAD_BUGSNAG_MAPPING="${upload_bugsnag_mapping}" \
     "${docker_name}" "${build_script}" || return $?
 
   docker cp "${docker_name}:${build_outputs}" "${output_directory}" || return $?

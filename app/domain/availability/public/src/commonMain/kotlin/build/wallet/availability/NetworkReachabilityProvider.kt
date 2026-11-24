@@ -37,6 +37,12 @@ interface NetworkReachabilityProvider {
   fun f8eReachabilityFlow(environment: F8eEnvironment): StateFlow<NetworkReachability>
 
   /**
+   * Flow of the [NetworkReachability] of the Bitcoin network, based on consecutive failed
+   * wallet syncs while the internet is reachable.
+   */
+  fun bitcoinNetworkReachabilityFlow(): StateFlow<NetworkReachability>
+
+  /**
    * Updates the [NetworkReachability] for the given [NetworkConnection]
    */
   suspend fun updateNetworkReachabilityForConnection(

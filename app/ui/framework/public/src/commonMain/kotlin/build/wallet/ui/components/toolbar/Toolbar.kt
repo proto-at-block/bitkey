@@ -5,6 +5,7 @@ package build.wallet.ui.components.toolbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -15,6 +16,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toIntSize
@@ -45,14 +48,16 @@ fun Toolbar(
   designSystemChromeBackgroundColor: Color = WalletTheme.colors.background,
   showDesignSystemBottomGradient: Boolean = true,
 ) {
+  val inVerticalBar = showToolbarInVerticalBar(model)
   Toolbar(
     modifier = modifier,
     showDesignSystemChrome = showDesignSystemChrome,
     designSystemChromeBackgroundColor = designSystemChromeBackgroundColor,
     showDesignSystemBottomGradient = showDesignSystemBottomGradient,
+    showsRow = !toolbarRowInVerticalBar(model),
     leadingContent = {
       model.leadingAccessory?.let {
-        ToolbarAccessory(it)
+        ToolbarAccessory(it, toolbarInVerticalBar = inVerticalBar)
       }
     },
     middleContent = {
@@ -73,14 +78,22 @@ fun Toolbar(
     },
     trailingContent = {
       model.trailingAccessory?.let {
-        ToolbarAccessory(it)
+        ToolbarAccessory(it, toolbarInVerticalBar = inVerticalBar)
       }
     }
   )
 }
 
+/**
+ * Draws [model], unless [toolbarInVerticalBar] (from [showToolbarInVerticalBar]) says the vertical
+ * bar shows it instead.
+ */
 @Composable
-fun ToolbarAccessory(model: ToolbarAccessoryModel) {
+fun ToolbarAccessory(
+  model: ToolbarAccessoryModel,
+  toolbarInVerticalBar: Boolean = false,
+) {
+  if (toolbarInVerticalBar && model.verticalBarButton() != null) return
   when (model) {
     is ButtonAccessory -> Button(model.model)
     is IconAccessory -> {
@@ -117,6 +130,8 @@ fun ToolbarAccessory(model: ToolbarAccessoryModel) {
  * └────────────────────────────────────────────┘
  * ```
  *
+ * Without [showsRow], the slots and the row's height are left out, keeping only the chrome's
+ * padding, for a row with nothing to show (see [toolbarRowInVerticalBar]).
  */
 // Modifier intentionally targets the toolbar content row inside the chrome.
 @Suppress("ModifierNotUsedAtRoot")
@@ -126,6 +141,7 @@ fun Toolbar(
   showDesignSystemChrome: Boolean = true,
   designSystemChromeBackgroundColor: Color = WalletTheme.colors.background,
   showDesignSystemBottomGradient: Boolean = true,
+  showsRow: Boolean = true,
   leadingContent: @Composable (() -> Unit)? = null,
   middleContent: @Composable (() -> Unit)? = null,
   trailingContent: @Composable (() -> Unit)? = null,
@@ -158,6 +174,7 @@ fun Toolbar(
   ) {
     if (showDesignSystemChrome) {
       val hasHeroImage = backgroundDrawable != null
+      val topPadding = toolbarTopPadding()
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -166,8 +183,8 @@ fun Toolbar(
           modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(
-              minHeight = ToolbarTopPadding +
-                ToolbarHeight +
+              minHeight = topPadding +
+                (if (showsRow) ToolbarHeight else 0.dp) +
                 ToolbarBottomPadding
             )
             .thenIf(!hasHeroImage) {
@@ -178,22 +195,24 @@ fun Toolbar(
             modifier = Modifier
               .fillMaxWidth()
               .padding(
-                top = ToolbarTopPadding,
+                top = topPadding,
                 bottom = ToolbarBottomPadding
               )
           ) {
-            ToolbarContainer {
-              Box(
-                modifier = modifier.fillMaxWidth()
-              ) {
-                ToolbarSlotBox(modifier = Modifier.align(Alignment.CenterStart)) {
-                  movableLeading?.invoke()
-                }
-                ToolbarSlotBox(modifier = Modifier.align(Alignment.Center)) {
-                  movableMiddle?.invoke()
-                }
-                ToolbarSlotBox(modifier = Modifier.align(Alignment.CenterEnd)) {
-                  movableTrailing?.invoke()
+            if (showsRow) {
+              ToolbarContainer {
+                Box(
+                  modifier = modifier.fillMaxWidth()
+                ) {
+                  ToolbarSlotBox(modifier = Modifier.align(Alignment.CenterStart)) {
+                    movableLeading?.invoke()
+                  }
+                  ToolbarSlotBox(modifier = Modifier.align(Alignment.Center)) {
+                    movableMiddle?.invoke()
+                  }
+                  ToolbarSlotBox(modifier = Modifier.align(Alignment.CenterEnd)) {
+                    movableTrailing?.invoke()
+                  }
                 }
               }
             }
@@ -218,7 +237,7 @@ fun Toolbar(
           )
         }
       }
-    } else {
+    } else if (showsRow) {
       ToolbarContainer {
         Box(
           modifier = modifier.fillMaxWidth()
@@ -239,6 +258,7 @@ fun Toolbar(
 }
 
 @Composable
+@NonRestartableComposable
 fun EmptyToolbar(modifier: Modifier = Modifier) {
   Toolbar(modifier = modifier)
 }
@@ -274,3 +294,20 @@ private val ToolbarHeight = 48.dp
 private val ToolbarTopPadding = 24.dp
 private val ToolbarBottomPadding = 8.dp
 private val ToolbarBottomGradientHeight = 20.dp
+
+/**
+ * Top padding used when no status bar sits above the window and it's beside the app instead
+ * (unfolded iPhone Duo in landscape). Matches the side and bottom margins there.
+ */
+private val ToolbarTopPaddingWithoutStatusBar = 32.dp
+
+@Composable
+private fun toolbarTopPadding(): Dp {
+  val density = LocalDensity.current
+  val layoutDirection = LocalLayoutDirection.current
+  val hasTopInset = WindowInsets.statusBars.getTop(density) > 0
+  val hasHorizontalInset =
+    WindowInsets.safeDrawing.getLeft(density, layoutDirection) > 0 ||
+      WindowInsets.safeDrawing.getRight(density, layoutDirection) > 0
+  return if (!hasTopInset && hasHorizontalInset) ToolbarTopPaddingWithoutStatusBar else ToolbarTopPadding
+}

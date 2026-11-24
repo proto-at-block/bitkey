@@ -6,7 +6,6 @@ import build.wallet.feature.FeatureFlag
 import build.wallet.feature.FeatureFlagDao
 import build.wallet.feature.FeatureFlagValue
 import build.wallet.feature.flags.*
-import build.wallet.platform.config.AppVariant
 import me.tatarka.inject.annotations.Provides
 import software.amazon.lastmile.kotlin.inject.anvil.ContributesTo
 
@@ -24,6 +23,19 @@ import software.amazon.lastmile.kotlin.inject.anvil.ContributesTo
 interface FeatureFlagsComponent {
   @Provides
   @SingleIn(AppScope::class)
+  fun changeCommitmentSigningFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    ChangeCommitmentSigningFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
+  fun changeCommitmentWindowSizeFeatureFlag(featureFlagDao: FeatureFlagDao) = ChangeCommitmentWindowSizeFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
+  fun changeCommitmentEnrollmentFeatureFlag(featureFlagDao: FeatureFlagDao) = ChangeCommitmentEnrollmentFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
   fun asyncNfcSigningFeatureFlag(featureFlagDao: FeatureFlagDao) =
     AsyncNfcSigningFeatureFlag(featureFlagDao)
 
@@ -31,6 +43,16 @@ interface FeatureFlagsComponent {
   @SingleIn(AppScope::class)
   fun coachmarksGlobalFeatureFlag(featureFlagDao: FeatureFlagDao) =
     CoachmarksGlobalFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
+  fun coinControlFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    CoinControlFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
+  fun coinSlideToLockFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    CoinSlideToLockFeatureFlag(featureFlagDao)
 
   @Provides
   @SingleIn(AppScope::class)
@@ -178,6 +200,11 @@ interface FeatureFlagsComponent {
 
   @Provides
   @SingleIn(AppScope::class)
+  fun plaintextElectrumServerFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    PlaintextElectrumServerFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
   fun speedUpTransactionFeatureFlag(featureFlagDao: FeatureFlagDao) =
     SpeedUpTransactionFeatureFlag(featureFlagDao)
 
@@ -188,10 +215,8 @@ interface FeatureFlagsComponent {
 
   @Provides
   @SingleIn(AppScope::class)
-  fun ageRangeVerificationFeatureFlag(
-    featureFlagDao: FeatureFlagDao,
-    appVariant: AppVariant,
-  ) = AgeRangeVerificationFeatureFlag(featureFlagDao, appVariant)
+  fun partnerCountryFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    PartnerCountryFeatureFlag(featureFlagDao)
 
   @Provides
   @SingleIn(AppScope::class)
@@ -200,8 +225,18 @@ interface FeatureFlagsComponent {
 
   @Provides
   @SingleIn(AppScope::class)
+  fun walletFundedBackfillFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    WalletFundedBackfillFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
   fun sweepKeysetReconciliationFeatureFlag(featureFlagDao: FeatureFlagDao) =
     SweepKeysetReconciliationFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
+  fun sweepPerCoinFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    SweepPerCoinFeatureFlag(featureFlagDao)
 
   @Provides
   @SingleIn(AppScope::class)
@@ -229,13 +264,25 @@ interface FeatureFlagsComponent {
 
   @Provides
   @SingleIn(AppScope::class)
+  fun hideHomeActionsFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    HideHomeActionsFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
   fun wipeHardwareLoggedOutFeatureFlag(featureFlagDao: FeatureFlagDao) =
     WipeHardwareLoggedOutFeatureFlag(featureFlagDao)
+
+  @Provides
+  @SingleIn(AppScope::class)
+  fun loggedOutCustomElectrumServerFeatureFlag(featureFlagDao: FeatureFlagDao) =
+    LoggedOutCustomElectrumServerFeatureFlag(featureFlagDao)
 
   @Provides
   fun featureFlags(
     asyncNfcSigningFeatureFlag: AsyncNfcSigningFeatureFlag,
     coachmarksGlobalFeatureFlag: CoachmarksGlobalFeatureFlag,
+    coinControlFeatureFlag: CoinControlFeatureFlag,
+    coinSlideToLockFeatureFlag: CoinSlideToLockFeatureFlag,
     expectedTransactionsPhase2FeatureFlag: ExpectedTransactionsPhase2FeatureFlag,
     firmwareCommsLoggingFeatureFlag: FirmwareCommsLoggingFeatureFlag,
     nfcHapticsOnConnectedIsEnabledFeatureFlag: NfcHapticsOnConnectedIsEnabledFeatureFlag,
@@ -267,21 +314,30 @@ interface FeatureFlagsComponent {
     updateToPrivateWalletOnRecoveryFeatureFlag: UpdateToPrivateWalletOnRecoveryFeatureFlag,
     sharedCloudBackupsFeatureFlag: SharedCloudBackupsFeatureFlag,
     bdk2FeatureFlag: Bdk2FeatureFlag,
+    plaintextElectrumServerFeatureFlag: PlaintextElectrumServerFeatureFlag,
     speedUpTransactionFeatureFlag: SpeedUpTransactionFeatureFlag,
     cashAppFeePromotionFeatureFlag: CashAppFeePromotionFeatureFlag,
     keysetRepairFeatureFlag: KeysetRepairFeatureFlag,
+    walletFundedBackfillFeatureFlag: WalletFundedBackfillFeatureFlag,
     sweepKeysetReconciliationFeatureFlag: SweepKeysetReconciliationFeatureFlag,
-    ageRangeVerificationFeatureFlag: AgeRangeVerificationFeatureFlag,
+    sweepPerCoinFeatureFlag: SweepPerCoinFeatureFlag,
     preBuiltPsbtFlowFeatureFlag: PreBuiltPsbtFlowFeatureFlag,
     cloudBackupForceReuploadTimestampFeatureFlag: CloudBackupForceReuploadTimestampFeatureFlag,
     w3MidUpgradeRecoveryGuardFeatureFlag: W3MidUpgradeRecoveryGuardFeatureFlag,
     iosCloudKitBackupFeatureFlag: IosCloudKitBackupFeatureFlag,
     vaultsFeatureFlag: VaultsFeatureFlag,
     wipeHardwareLoggedOutFeatureFlag: WipeHardwareLoggedOutFeatureFlag,
+    loggedOutCustomElectrumServerFeatureFlag: LoggedOutCustomElectrumServerFeatureFlag,
+    changeCommitmentSigningFeatureFlag: ChangeCommitmentSigningFeatureFlag,
+    changeCommitmentEnrollmentFeatureFlag: ChangeCommitmentEnrollmentFeatureFlag,
+    changeCommitmentWindowSizeFeatureFlag: ChangeCommitmentWindowSizeFeatureFlag,
     appKeyWalletFeatureFlag: AppKeyWalletFeatureFlag,
+    partnerCountryFeatureFlag: PartnerCountryFeatureFlag,
+    hideHomeActionsFeatureFlag: HideHomeActionsFeatureFlag,
   ): List<FeatureFlag<out FeatureFlagValue>> {
     return listOf(
       bdk2FeatureFlag,
+      plaintextElectrumServerFeatureFlag,
       speedUpTransactionFeatureFlag,
       preBuiltPsbtFlowFeatureFlag,
       softwareWalletIsEnabledFeatureFlag,
@@ -308,11 +364,14 @@ interface FeatureFlagsComponent {
       sharedCloudBackupsFeatureFlag,
       cashAppFeePromotionFeatureFlag,
       keysetRepairFeatureFlag,
+      walletFundedBackfillFeatureFlag,
       sweepKeysetReconciliationFeatureFlag,
-      ageRangeVerificationFeatureFlag,
+      sweepPerCoinFeatureFlag,
       iosCloudKitBackupFeatureFlag,
       utxoMaxConsolidationCountFeatureFlag,
       coachmarksGlobalFeatureFlag,
+      coinControlFeatureFlag,
+      coinSlideToLockFeatureFlag,
       nfcHapticsOnConnectedIsEnabledFeatureFlag,
       nfcSessionRetryAttemptsFeatureFlag,
       fwupNfcCooldownPeriodSecondsFeatureFlag,
@@ -322,7 +381,13 @@ interface FeatureFlagsComponent {
       cloudBackupForceReuploadTimestampFeatureFlag,
       vaultsFeatureFlag,
       wipeHardwareLoggedOutFeatureFlag,
-      appKeyWalletFeatureFlag
+      loggedOutCustomElectrumServerFeatureFlag,
+      changeCommitmentSigningFeatureFlag,
+      changeCommitmentEnrollmentFeatureFlag,
+      changeCommitmentWindowSizeFeatureFlag,
+      appKeyWalletFeatureFlag,
+      partnerCountryFeatureFlag,
+      hideHomeActionsFeatureFlag
     )
   }
 }

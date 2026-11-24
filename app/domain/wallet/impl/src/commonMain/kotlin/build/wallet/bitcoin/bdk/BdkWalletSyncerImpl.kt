@@ -168,10 +168,13 @@ class BdkWalletSyncerImpl(
         )
       }
       .onFailure {
-        networkReachabilityProvider.updateNetworkReachabilityForConnection(
-          connection = NetworkConnection.ElectrumSyncerNetworkConnection,
-          reachability = NetworkReachability.UNREACHABLE
-        )
+        // Local failures (like persisting the wallet) say nothing about the Bitcoin network.
+        if (it is BdkError.Electrum) {
+          networkReachabilityProvider.updateNetworkReachabilityForConnection(
+            connection = NetworkConnection.ElectrumSyncerNetworkConnection,
+            reachability = NetworkReachability.UNREACHABLE
+          )
+        }
       }
   }
 }

@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.ui:ui-tooling-data",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-tooling-data-metadata-1.10.0.jar": "ae2f6c690e7ca045942b8e31af6f4fab29f7b24843388a7073741838bceefe94"
+                        "ui-tooling-data-metadata-1.11.2.jar": "62ccc2f21ad712a36359f799aaf5a3eb659c077dbdda224e985302d40dbd0392"
                     }
                 }
             ],

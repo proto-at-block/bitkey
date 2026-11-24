@@ -109,6 +109,27 @@ class HomeStatusBannerUiStateMachineImplTests : FunSpec({
     }
   }
 
+  mapOf(
+    false to "Balance last updated date-time",
+    true to "Check your server settings →"
+  ).forEach { (usingCustomServer, subtitle) ->
+    test("Model when LimitedFunctionality - Bitcoin network unreachable, custom server $usingCustomServer") {
+      stateMachine.test(props) {
+        awaitItem().shouldBeNull()
+        appFunctionalityService.status.emit(
+          AppFunctionalityStatus.LimitedFunctionality(
+            cause = BitcoinNetworkUnreachable(usingCustomServer, lastSyncTime = Instant.DISTANT_PAST)
+          )
+        )
+
+        awaitItem().shouldNotBeNull().apply {
+          title.shouldBe("Unable to reach the Bitcoin network")
+          this.subtitle.shouldBe(subtitle)
+        }
+      }
+    }
+  }
+
   test("Model when LimitedFunctionality - Emergency Exit Kit") {
     stateMachine.test(props) {
       awaitItem().shouldBeNull()

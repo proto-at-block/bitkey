@@ -30,6 +30,7 @@ import build.wallet.statemachine.moneyhome.card.gettingstarted.GettingStartedTil
 import build.wallet.ui.model.icon.IconImage
 import build.wallet.ui.model.icon.IconTint
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -56,6 +57,7 @@ class GettingStartedCardUiStateMachineImplTests : FunSpec({
   val props =
     GettingStartedCardUiProps(
       onAddBitcoin = { onAddBitcoinCalls += Unit },
+      isBuyVisible = true,
       onEnableSpendingLimit = { onEnableSpendingLimitCalls += Unit },
       onUpdateFirmware = { onUpdateFirmwareCalls += Unit },
       showUpdateFirmwareTile = false,
@@ -116,6 +118,69 @@ class GettingStartedCardUiStateMachineImplTests : FunSpec({
       awaitItem().shouldNotBeNull().asGettingStarted().expect(
         tasks = listOf(GettingStartedTask(AddBitcoin, state = Incomplete))
       )
+    }
+  }
+
+  test("hides Add bitcoin when Buy is hidden") {
+    stateMachine.test(props.copy(isBuyVisible = false)) {
+      awaitItem().shouldBeNull()
+      gettingStartedTaskDao.addTasks(
+        listOf(GettingStartedTask(AddBitcoin, state = Incomplete))
+      )
+      expectNoEvents()
+    }
+  }
+
+  test("clears completed tasks but keeps a hidden Add bitcoin task when Buy is hidden") {
+    stateMachine.test(props.copy(isBuyVisible = false)) {
+      awaitItem().shouldBeNull()
+      gettingStartedTaskDao.addTasks(
+        listOf(
+          GettingStartedTask(AddBitcoin, state = Incomplete),
+          GettingStartedTask(EnableSpendingLimit, state = Incomplete)
+        )
+      )
+      awaitItem().shouldNotBeNull().asGettingStarted().tiles.single().id
+        .shouldBe(GettingStartedTileModel.Id.EnableSpendingLimit)
+
+      gettingStartedTaskDao.updateTask(EnableSpendingLimit, Complete)
+      awaitItem().shouldNotBeNull().asGettingStarted().expect(
+        tasks = listOf(GettingStartedTask(EnableSpendingLimit, state = Complete))
+      )
+
+      // The hidden, incomplete Add bitcoin task doesn't keep the completed tile on Home.
+      awaitItem().shouldBeNull()
+      gettingStartedTaskDao.gettingStartedTasks.value.shouldContainExactly(
+        GettingStartedTask(AddBitcoin, state = Incomplete)
+      )
+
+      // Add bitcoin still tracks funding through Receive and then finishes Getting Started.
+      bitcoinWalletService.transactionsData.value = TransactionsDataMock
+      eventTracker.eventCalls.awaitItem().shouldBe(TrackedAction(ACTION_APP_WALLET_FUNDED))
+      gettingStartedTaskDao.clearTasksCalls.awaitItem()
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_GETTINGSTARTED_COMPLETED)
+      )
+      expectNoEvents()
+    }
+  }
+
+  test("clears a hidden Add bitcoin task once the wallet is funded") {
+    stateMachine.test(props.copy(isBuyVisible = false)) {
+      awaitItem().shouldBeNull()
+      gettingStartedTaskDao.addTasks(
+        listOf(GettingStartedTask(AddBitcoin, state = Incomplete))
+      )
+
+      // Funded through Receive while Buy, and so Add bitcoin, is hidden.
+      bitcoinWalletService.transactionsData.value = TransactionsDataMock
+      eventTracker.eventCalls.awaitItem().shouldBe(TrackedAction(ACTION_APP_WALLET_FUNDED))
+
+      gettingStartedTaskDao.clearTasksCalls.awaitItem()
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_GETTINGSTARTED_COMPLETED)
+      )
+      expectNoEvents()
     }
   }
 

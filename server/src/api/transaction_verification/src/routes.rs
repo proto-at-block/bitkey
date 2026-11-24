@@ -19,11 +19,11 @@ use crate::{
     static_handler::{get_template, static_handler},
 };
 
-use account::service::{
-    tests::default_electrum_rpc_uris, FetchAccountInput, Service as AccountService,
-};
+use account::service::{FetchAccountInput, Service as AccountService};
 use authn_authz::{Authorization, AuthorizationRequirements};
-use bdk_utils::{bdk::bitcoin::psbt::Psbt, generate_electrum_rpc_uris, DescriptorKeyset};
+use bdk_utils::{
+    bdk::bitcoin::psbt::Psbt, generate_electrum_rpc_uris, DescriptorKeyset, WalletDebit,
+};
 use errors::ApiError;
 use exchange_rate::{
     currency_conversion::money_for_sats, select_exchange_rate_provider,
@@ -62,7 +62,8 @@ use types::{
             TransactionVerificationView,
         },
         service::{
-            DescriptorKeysetWalletProvider, PrivateKeysetWalletProvider, VerificationWalletProvider,
+            DescriptorKeysetWalletProvider, PrivateKeysetWalletProvider,
+            TransactionVerificationWallet, VerificationWalletProvider,
         },
         TransactionVerificationId,
     },
@@ -478,6 +479,9 @@ async fn initiate_transaction_verification(
         })
         .await?;
     let signing_keyset_id = request.signing_keyset_id;
+    if signing_keyset_id != account.active_keyset_id {
+        return Err(TransactionVerificationError::InactiveSpendingKeyset.into());
+    }
 
     let spending_keyset = account
         .spending_keysets
@@ -548,6 +552,33 @@ pub struct TransactionVerificationInterfaceParams {
     web_auth_token: String,
 }
 
+#[allow(clippy::too_many_arguments)]
+fn verification_interface_params<R: Serialize>(
+    verification_id: &TransactionVerificationId,
+    debit: &WalletDebit,
+    payment_fiat: u64,
+    total_debit_fiat: u64,
+    amount_currency: &CurrencyCode,
+    recipient: R,
+    confirm_token: &str,
+    cancel_token: &str,
+    use_bip_177: bool,
+) -> serde_json::Value {
+    serde_json::json!({
+        "verificationId": verification_id,
+        "paymentSats": debit.payment_amount,
+        "paymentFiat": payment_fiat,
+        "minerFeeSats": debit.fee_amount,
+        "totalDebitSats": debit.total_amount,
+        "totalDebitFiat": total_debit_fiat,
+        "amountCurrency": amount_currency.to_string(),
+        "recipient": recipient,
+        "confirmToken": confirm_token,
+        "cancelToken": cancel_token,
+        "useBip177": use_bip_177
+    })
+}
+
 pub async fn get_transaction_verification_interface(
     State(transaction_verification_service): State<TransactionVerificationService>,
     State(account_service): State<AccountService>,
@@ -566,33 +597,22 @@ pub async fn get_transaction_verification_interface(
         })
         .await
         .map_err(|e| html_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let active_keyset = account
-        .active_spending_keyset()
-        .ok_or(html_error(StatusCode::BAD_REQUEST, "Invalid keyset state"))?;
-
-    let wallet_provider: VerificationWalletProvider = match active_keyset {
-        SpendingKeyset::LegacyMultiSig(legacy) => {
-            let electrum_rpc_uris = default_electrum_rpc_uris();
-            let source_descriptor: DescriptorKeyset = legacy.clone().into();
-            DescriptorKeysetWalletProvider::new(source_descriptor, electrum_rpc_uris).into()
-        }
-        SpendingKeyset::PrivateMultiSig(private) => {
-            PrivateKeysetWalletProvider::new(private.clone()).into()
-        }
-    };
-    let wallet = wallet_provider
-        .into_wallet()
-        .map_err(|e| html_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let psbt = &tx_verification.common_fields.psbt;
-
-    let to_currency_code = tx_verification.fiat_currency;
-    let amount_sats = wallet
-        .total_outflow_sats(psbt)
+    let (wallet, debit) = TransactionVerificationWallet::verified_for_account(&account, psbt)
         .map_err(|e| html_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let amount_fiat = cents_for_sats(
+    let to_currency_code = tx_verification.fiat_currency;
+    let payment_fiat = cents_for_sats(
         &config,
         &exchange_rate_service,
-        amount_sats,
+        debit.payment_amount,
+        &to_currency_code,
+    )
+    .await
+    .map_err(|e| html_error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let total_debit_fiat = cents_for_sats(
+        &config,
+        &exchange_rate_service,
+        debit.total_amount,
         &to_currency_code,
     )
     .await
@@ -620,16 +640,17 @@ pub async fn get_transaction_verification_interface(
     let cancel_token = &tx_verification.cancellation_token;
 
     let html_template = get_template();
-    let verification_params = serde_json::json!({
-        "verificationId": tx_verification.common_fields.id,
-        "amountSats": amount_sats,
-        "amountFiat": amount_fiat,
-        "amountCurrency": to_currency_code.to_string(),
-        "recipient": recipient,
-        "confirmToken": confirm_token,
-        "cancelToken": cancel_token,
-        "useBip177": tx_verification.use_bip_177
-    });
+    let verification_params = verification_interface_params(
+        &tx_verification.common_fields.id,
+        &debit,
+        payment_fiat,
+        total_debit_fiat,
+        &to_currency_code,
+        recipient,
+        confirm_token,
+        cancel_token,
+        tx_verification.use_bip_177,
+    );
 
     let html =
         inject_json_into_template(&html_template, "verification-params", verification_params)
@@ -662,6 +683,7 @@ async fn cents_for_sats(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bdk_utils::WalletDebit;
     use serde_json::json;
     use types::account::money::Money;
     use types::currencies::CurrencyCode::{BTC, EUR, GBP, USD};
@@ -671,6 +693,43 @@ mod tests {
             amount,
             currency_code,
         })
+    }
+
+    #[test]
+    fn verification_page_renders_payment_fee_and_total_debit() {
+        let verification_id = TransactionVerificationId::gen().unwrap();
+        let debit = WalletDebit {
+            payment_amount: 1_000,
+            fee_amount: 95_999_000,
+            total_amount: 96_000_000,
+            change_amount: 0,
+        };
+        let params = verification_interface_params(
+            &verification_id,
+            &debit,
+            25,
+            2_400_000,
+            &USD,
+            "tb1qrecipient",
+            "confirm-token",
+            "cancel-token",
+            false,
+        );
+
+        assert_eq!(params["paymentSats"], 1_000);
+        assert_eq!(params["minerFeeSats"], 95_999_000);
+        assert_eq!(params["totalDebitSats"], 96_000_000);
+        assert_eq!(params["paymentFiat"], 25);
+        assert_eq!(params["totalDebitFiat"], 2_400_000);
+
+        let html =
+            inject_json_into_template(&get_template(), "verification-params", params).unwrap();
+        assert!(html.contains("Recipient amount:"));
+        assert!(html.contains("Network fee:"));
+        assert!(html.contains("Is your total <span class=\"inline-block totalDebitSats\""));
+        assert!(html.contains("Total including fee"));
+        assert!(html.contains("\"minerFeeSats\":95999000"));
+        assert!(html.contains("\"totalDebitSats\":96000000"));
     }
 
     #[test]

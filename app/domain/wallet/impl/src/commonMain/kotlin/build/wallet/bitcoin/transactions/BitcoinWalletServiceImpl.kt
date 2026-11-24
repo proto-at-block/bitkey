@@ -7,6 +7,8 @@ import build.wallet.account.AccountService
 import build.wallet.account.AccountStatus
 import build.wallet.account.AccountStatus.*
 import build.wallet.asLoadableValue
+import build.wallet.bdk.bindings.BdkError
+import build.wallet.bdk.bindings.BdkOutPoint
 import build.wallet.bdk.bindings.BdkUtxo
 import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.balance.BitcoinBalance
@@ -18,6 +20,7 @@ import build.wallet.bitcoin.transactions.BitcoinTransaction.ConfirmationStatus.C
 import build.wallet.bitcoin.transactions.BitcoinWalletServiceImpl.Balances.LoadedBalance
 import build.wallet.bitcoin.utxo.Utxos
 import build.wallet.bitcoin.wallet.CoinSelectionStrategy
+import build.wallet.bitcoin.wallet.ImmatureCoinbaseUtxosError
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.SpendingWalletV2Impl
 import build.wallet.bitcoin.wallet.WalletInitialSyncStatus
@@ -28,6 +31,7 @@ import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.ensureNotNull
 import build.wallet.keybox.wallet.AppSpendingWalletProvider
+import build.wallet.logging.LogLevel.Warn
 import build.wallet.logging.logFailure
 import build.wallet.money.FiatMoney
 import build.wallet.money.currency.FiatCurrency
@@ -98,13 +102,15 @@ class BitcoinWalletServiceImpl(
       }
 
       launch {
-        // Manually sync whenever the app is foregrounded to ensure we're as up to date as possible.
+        // Manually sync whenever the app is foregrounded (which includes launch) to ensure we're as
+        // up to date as possible. This also checks a wider window of unrevealed addresses than the
+        // periodic sync does.
         combine(
           spendingWallet,
           appSessionManager.appSessionState
         ) { wallet, appSessionState ->
           if (wallet != null && appSessionState == AppSessionState.FOREGROUND) {
-            wallet.sync()
+            wallet.syncWithWideLookahead()
           }
         }.collectLatest {}
       }
@@ -129,6 +135,10 @@ class BitcoinWalletServiceImpl(
 
   override suspend fun sync(): Result<Unit, Error> {
     return spendingWallet.value?.sync() ?: Ok(Unit)
+  }
+
+  override suspend fun syncWithWideLookahead(): Result<Unit, Error> {
+    return spendingWallet.value?.syncWithWideLookahead() ?: Ok(Unit)
   }
 
   private fun SpendingWallet?.toTransactionsData(): Flow<TransactionsData?> {
@@ -232,10 +242,23 @@ class BitcoinWalletServiceImpl(
     psbt: Psbt,
     estimatedTransactionPriority: EstimatedTransactionPriority,
   ): Result<BroadcastDetail, Error> {
-    val isBdk2 = spendingWallet.value is SpendingWalletV2Impl
+    val wallet = spendingWallet.value
+    val isBdk2 = wallet is SpendingWalletV2Impl
 
     return coroutineBinding {
-      val broadcastDetail = bitcoinBlockchain.broadcast(psbt = psbt).bind()
+      // BDK2 builds don't reserve their change, so reserve it before publishing, in case the
+      // transaction is published but the response is lost. Then record the published transaction
+      // in the wallet rather than rely on the sync below, which can fail. Publishing and recording
+      // run to completion even if the caller is cancelled, such as the send screen closing, so a
+      // published transaction is always recorded.
+      val broadcastDetail = withContext(NonCancellable) {
+        wallet?.reserveChange(psbt = psbt)
+          ?.logFailure(logLevel = Warn) { "Failed to reserve change before broadcast" }
+        bitcoinBlockchain.broadcast(psbt = psbt).onSuccess { detail ->
+          wallet?.recordBroadcastTransaction(psbt = psbt, broadcastTime = detail.broadcastTime)
+            ?.logFailure(logLevel = Warn) { "Failed to record broadcast transaction" }
+        }
+      }.bind()
 
       // When we successfully broadcast the transaction, store the transaction details and
       // exchange rate.
@@ -267,6 +290,7 @@ class BitcoinWalletServiceImpl(
   override suspend fun createPsbtsForSendAmount(
     sendAmount: BitcoinTransactionSendAmount,
     recipientAddress: BitcoinAddress,
+    selectedOutPoints: Set<BdkOutPoint>,
   ): Result<PsbtsForSendAmount, Error> =
     coroutineBinding {
       val wallet = spendingWallet.value
@@ -286,12 +310,14 @@ class BitcoinWalletServiceImpl(
           wallet = wallet,
           recipientAddress = recipientAddress,
           sendAmount = sendAmount,
-          feeRates = feeRates
+          feeRates = feeRates,
+          selectedOutPoints = selectedOutPoints
         ).bind()
         is BitcoinTransactionSendAmount.SendAll -> createSendAllPsbts(
           wallet = wallet,
           recipientAddress = recipientAddress,
-          feeRates = feeRates
+          feeRates = feeRates,
+          selectedOutPoints = selectedOutPoints
         ).bind()
       }
     }
@@ -300,15 +326,16 @@ class BitcoinWalletServiceImpl(
     wallet: SpendingWallet,
     recipientAddress: BitcoinAddress,
     feeRates: FeeRatesByPriority,
+    selectedOutPoints: Set<BdkOutPoint>,
   ) = coroutineBinding {
     val sixtyMinutesPsbt = wallet.createSignedPsbt(
       constructionType = SpendingWallet.PsbtConstructionMethod.Regular(
         recipientAddress = recipientAddress,
         amount = BitcoinTransactionSendAmount.SendAll,
         feePolicy = FeePolicy.Rate(feeRate = feeRates.hourFeeRate),
-        coinSelectionStrategy = CoinSelectionStrategy.Default
+        coinSelectionStrategy = manualSelectionOr(selectedOutPoints) { CoinSelectionStrategy.Default }
       )
-    ).mapError { Error("Error creating PSBT for 60 minutes") }
+    ).mapError { error -> psbtCreationError("60 minutes", error, selectedOutPoints) }
       .bind()
 
     val thirtyMinutesPsbt = wallet.createSignedPsbt(
@@ -316,20 +343,31 @@ class BitcoinWalletServiceImpl(
         recipientAddress = recipientAddress,
         amount = BitcoinTransactionSendAmount.SendAll,
         feePolicy = FeePolicy.Rate(feeRate = feeRates.halfHourFeeRate),
-        coinSelectionStrategy = CoinSelectionStrategy.Default
+        coinSelectionStrategy = manualSelectionOr(selectedOutPoints) { CoinSelectionStrategy.Default }
       )
-    ).mapError { Error("Error creating PSBT for 30 minutes") }
-      .bind()
+    ).getOrElse {
+      // Faster rates can leave too little to fund the drain output. Keep the slower option.
+      return@coroutineBinding PsbtsForSendAmount(
+        fastest = null,
+        thirtyMinutes = null,
+        sixtyMinutes = sixtyMinutesPsbt
+      )
+    }
 
     val fastestPsbt = wallet.createSignedPsbt(
       constructionType = SpendingWallet.PsbtConstructionMethod.Regular(
         recipientAddress = recipientAddress,
         amount = BitcoinTransactionSendAmount.SendAll,
         feePolicy = FeePolicy.Rate(feeRate = feeRates.fastestFeeRate),
-        coinSelectionStrategy = CoinSelectionStrategy.Default
+        coinSelectionStrategy = manualSelectionOr(selectedOutPoints) { CoinSelectionStrategy.Default }
       )
-    ).mapError { Error("Error creating PSBT for fastest") }
-      .bind()
+    ).getOrElse {
+      return@coroutineBinding PsbtsForSendAmount(
+        fastest = null,
+        thirtyMinutes = thirtyMinutesPsbt,
+        sixtyMinutes = sixtyMinutesPsbt
+      )
+    }
 
     PsbtsForSendAmount(
       fastest = fastestPsbt,
@@ -343,6 +381,7 @@ class BitcoinWalletServiceImpl(
     recipientAddress: BitcoinAddress,
     sendAmount: BitcoinTransactionSendAmount.ExactAmount,
     feeRates: FeeRatesByPriority,
+    selectedOutPoints: Set<BdkOutPoint>,
   ): Result<PsbtsForSendAmount, Error> =
     coroutineBinding {
       // Build the slowest psbt we support
@@ -351,9 +390,9 @@ class BitcoinWalletServiceImpl(
           recipientAddress = recipientAddress,
           amount = sendAmount,
           feePolicy = FeePolicy.Rate(feeRate = feeRates.hourFeeRate),
-          coinSelectionStrategy = CoinSelectionStrategy.Default
+          coinSelectionStrategy = manualSelectionOr(selectedOutPoints) { CoinSelectionStrategy.Default }
         )
-      ).mapError { Error("Error creating PSBT for 60 minutes") }
+      ).mapError { error -> psbtCreationError("60 minutes", error, selectedOutPoints) }
         .bind()
 
       // BDK's default coin selection isn't deterministic so we need to use the inputs from the
@@ -365,7 +404,9 @@ class BitcoinWalletServiceImpl(
           recipientAddress = recipientAddress,
           amount = sendAmount,
           feePolicy = FeePolicy.Rate(feeRate = feeRates.halfHourFeeRate),
-          coinSelectionStrategy = CoinSelectionStrategy.Preselected(sixtyMinutesPsbt.inputs)
+          coinSelectionStrategy = manualSelectionOr(selectedOutPoints) {
+            CoinSelectionStrategy.Preselected(sixtyMinutesPsbt.inputs)
+          }
         )
       ).getOrElse {
         return@coroutineBinding PsbtsForSendAmount(
@@ -381,7 +422,9 @@ class BitcoinWalletServiceImpl(
           recipientAddress = recipientAddress,
           amount = sendAmount,
           feePolicy = FeePolicy.Rate(feeRate = feeRates.fastestFeeRate),
-          coinSelectionStrategy = CoinSelectionStrategy.Preselected(thirtyMinutesPsbt.inputs)
+          coinSelectionStrategy = manualSelectionOr(selectedOutPoints) {
+            CoinSelectionStrategy.Preselected(thirtyMinutesPsbt.inputs)
+          }
         )
       ).getOrElse {
         return@coroutineBinding PsbtsForSendAmount(
@@ -397,6 +440,50 @@ class BitcoinWalletServiceImpl(
         sixtyMinutes = sixtyMinutesPsbt
       )
     }
+
+  /**
+   * Uses the customer's manual UTXO selection when present. Otherwise falls back to [automatic].
+   *
+   * Manual selection is applied to every priority so all three PSBTs spend the same inputs.
+   */
+  private inline fun manualSelectionOr(
+    selectedOutPoints: Set<BdkOutPoint>,
+    automatic: () -> CoinSelectionStrategy,
+  ): CoinSelectionStrategy =
+    if (selectedOutPoints.isEmpty()) {
+      automatic()
+    } else {
+      CoinSelectionStrategy.ManuallySelected(selectedOutPoints)
+    }
+
+  /**
+   * Builds the error returned when a PSBT can't be created.
+   *
+   * The BDK cause is deliberately not attached. BDK error messages and their nested causes can
+   * include wallet amounts, such as the needed and available values on insufficient funds, and
+   * callers log this error to telemetry. Only the cause's type is kept.
+   *
+   * [ImmatureCoinbaseUtxosError] is returned as is, because its message has no wallet data.
+   */
+  private fun psbtCreationError(
+    priority: String,
+    cause: Throwable,
+    selectedOutPoints: Set<BdkOutPoint>,
+  ): Error {
+    if (cause is ImmatureCoinbaseUtxosError) return cause
+
+    return when {
+      cause is BdkError.InsufficientFunds && selectedOutPoints.isNotEmpty() ->
+        InsufficientFundsForSendError(
+          "Error creating PSBT for $priority. Selected UTXOs do not contain enough spendable value."
+        )
+      cause is BdkError.InsufficientFunds ->
+        InsufficientFundsForSendError(
+          "Error creating PSBT for $priority. Wallet does not contain enough spendable value."
+        )
+      else -> Error("Error creating PSBT for $priority (${cause::class.simpleName})")
+    }
+  }
 
   /**
    * A simple private wrapper around bitcoin and fiat balances.

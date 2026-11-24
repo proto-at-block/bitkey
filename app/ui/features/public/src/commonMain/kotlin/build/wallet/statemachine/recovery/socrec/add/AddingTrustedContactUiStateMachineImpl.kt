@@ -244,7 +244,7 @@ class AddingTrustedContactUiStateMachineImpl(
           tosInfo = TosInfo(
             tosLink = {
               inAppBrowserNavigator.open(
-                url = "https://bitkey.world/en-US/legal/terms-of-service",
+                url = "https://bitkey.world/legal/terms-of-service",
                 onClose = {}
               )
             },

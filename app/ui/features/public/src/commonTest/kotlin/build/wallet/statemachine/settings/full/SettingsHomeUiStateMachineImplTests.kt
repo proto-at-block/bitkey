@@ -9,9 +9,21 @@ import build.wallet.coroutines.turbine.turbines
 import build.wallet.feature.FeatureFlagDaoFake
 import build.wallet.feature.FeatureFlagValue.BooleanFlag
 import build.wallet.feature.flags.AppKeyWalletFeatureFlag
+import build.wallet.feature.flags.CoinControlFeatureFlag
+import build.wallet.feature.flags.PartnerCountryFeatureFlag
+import build.wallet.partnerships.PartnerCountryPreference
+import build.wallet.partnerships.PartnerCountryPreferenceRepositoryFake
+import app.cash.turbine.ReceiveTurbine
+import build.wallet.statemachine.core.ScreenModel
+import build.wallet.statemachine.BodyModelMock
+import build.wallet.statemachine.ui.awaitUntilScreenWithBody
 import build.wallet.platform.config.AppVariant
 import build.wallet.statemachine.BodyStateMachineMock
 import build.wallet.statemachine.ScreenStateMachineMock
+import build.wallet.statemachine.coincontrol.labels.CoinLabelsUiProps
+import build.wallet.statemachine.coincontrol.labels.CoinLabelsUiStateMachine
+import build.wallet.statemachine.coincontrol.management.UtxoManagementUiProps
+import build.wallet.statemachine.coincontrol.management.UtxoManagementUiStateMachine
 import build.wallet.statemachine.core.test
 import build.wallet.statemachine.export.ExportToolsUiProps
 import build.wallet.statemachine.export.ExportToolsUiStateMachine
@@ -29,6 +41,8 @@ import build.wallet.statemachine.recovery.socrec.TrustedContactManagementScreen
 import build.wallet.statemachine.settings.SettingsListUiProps
 import build.wallet.statemachine.settings.SettingsListUiProps.SettingsListRow.DebugMenu
 import build.wallet.statemachine.settings.SettingsListUiStateMachine
+import build.wallet.statemachine.settings.country.PartnerCountryProps
+import build.wallet.statemachine.settings.country.PartnerCountryUiStateMachine
 import build.wallet.statemachine.settings.full.appkeywallet.AppKeyWalletUiProps
 import build.wallet.statemachine.settings.full.appkeywallet.AppKeyWalletUiStateMachine
 import build.wallet.statemachine.settings.full.electrum.CustomElectrumServerProps
@@ -47,6 +61,7 @@ import build.wallet.statemachine.utxo.UtxoConsolidationUiStateMachine
 import build.wallet.statemachine.walletmigration.PrivateWalletMigrationUiProps
 import build.wallet.statemachine.walletmigration.PrivateWalletMigrationUiStateMachine
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeTypeOf
@@ -65,10 +80,22 @@ class SettingsHomeUiStateMachineImplTests : FunSpec({
 
   val navigatorPresenter = NavigatorPresenterFake()
   val appKeyWalletFeatureFlag = AppKeyWalletFeatureFlag(FeatureFlagDaoFake())
+  val partnerCountryFeatureFlag = PartnerCountryFeatureFlag(FeatureFlagDaoFake())
+  val partnerCountryRepository = PartnerCountryPreferenceRepositoryFake()
+  val coinControlFeatureFlag = CoinControlFeatureFlag(FeatureFlagDaoFake())
+
+  beforeTest {
+    appKeyWalletFeatureFlag.reset()
+    coinControlFeatureFlag.reset()
+    partnerCountryFeatureFlag.setFlagValue(BooleanFlag(true))
+    partnerCountryRepository.reset()
+  }
 
   fun stateMachine(appVariant: AppVariant = AppVariant.Customer) =
     SettingsHomeUiStateMachineImpl(
       appVariant = appVariant,
+      partnerCountryUiStateMachine = object : PartnerCountryUiStateMachine,
+        ScreenStateMachineMock<PartnerCountryProps>("partner-country") {},
       mobilePaySettingsUiStateMachine = object : MobilePaySettingsUiStateMachine,
         ScreenStateMachineMock<MobilePaySettingsUiProps>("mobile-txn") {},
       notificationPreferencesUiStateMachine = object : NotificationPreferencesUiStateMachine,
@@ -102,8 +129,15 @@ class SettingsHomeUiStateMachineImplTests : FunSpec({
           "private-wallet-migration"
         ) {},
       appKeyWalletFeatureFlag = appKeyWalletFeatureFlag,
+      partnerCountryFeatureFlag = partnerCountryFeatureFlag,
+      partnerCountryPreferenceRepository = partnerCountryRepository,
       appKeyWalletUiStateMachine = object : AppKeyWalletUiStateMachine,
-        ScreenStateMachineMock<AppKeyWalletUiProps>("app-key-wallet") {}
+        ScreenStateMachineMock<AppKeyWalletUiProps>("app-key-wallet") {},
+      coinControlFeatureFlag = coinControlFeatureFlag,
+      coinLabelsUiStateMachine = object : CoinLabelsUiStateMachine,
+        ScreenStateMachineMock<CoinLabelsUiProps>("coin-labels") {},
+      utxoManagementUiStateMachine = object : UtxoManagementUiStateMachine,
+        ScreenStateMachineMock<UtxoManagementUiProps>("utxo-management") {}
     )
 
   test("onBack calls props onBack") {
@@ -124,6 +158,7 @@ class SettingsHomeUiStateMachineImplTests : FunSpec({
             setOf(
               SettingsListUiProps.SettingsListRow.CustomElectrumServer::class,
               SettingsListUiProps.SettingsListRow.AppearancePreference::class,
+              SettingsListUiProps.SettingsListRow.PartnerCountry::class,
               SettingsListUiProps.SettingsListRow.HelpCenter::class,
               SettingsListUiProps.SettingsListRow.MobilePay::class,
               SettingsListUiProps.SettingsListRow.NotificationPreferences::class,
@@ -140,6 +175,47 @@ class SettingsHomeUiStateMachineImplTests : FunSpec({
     }
   }
 
+  test("partner country stays hidden before rollout when no override exists") {
+    partnerCountryFeatureFlag.setFlagValue(BooleanFlag(false))
+    stateMachine().test(props) {
+      awaitPartnerCountryRow(visible = false)
+    }
+  }
+
+  test("partner country responds to live rollout flag updates") {
+    partnerCountryFeatureFlag.setFlagValue(BooleanFlag(false))
+    stateMachine().test(props) {
+      awaitPartnerCountryRow(visible = false)
+      partnerCountryFeatureFlag.setFlagValue(BooleanFlag(true))
+      awaitPartnerCountryRow(visible = true)
+      partnerCountryFeatureFlag.setFlagValue(BooleanFlag(false))
+      awaitPartnerCountryRow(visible = false)
+    }
+  }
+
+  test("an existing override can be reset even when rollout is disabled") {
+    partnerCountryFeatureFlag.setFlagValue(BooleanFlag(false))
+    partnerCountryRepository.preference = PartnerCountryPreference.Selected("GB")
+    stateMachine().test(props) {
+      awaitPartnerCountryRow(visible = true).supportedRows
+        .first { row -> row is SettingsListUiProps.SettingsListRow.PartnerCountry }.onClick()
+      awaitBodyMock<PartnerCountryProps> {
+        partnerCountryRepository.preference = PartnerCountryPreference.System
+        onBack()
+      }
+      awaitPartnerCountryRow(visible = false)
+    }
+  }
+
+  test("open and close partner country settings") {
+    stateMachine().test(props) {
+      awaitPartnerCountryRow(visible = true).supportedRows
+        .first { row -> row is SettingsListUiProps.SettingsListRow.PartnerCountry }.onClick()
+      awaitBodyMock<PartnerCountryProps> { onBack() }
+      awaitPartnerCountryRow(visible = true)
+    }
+  }
+
   test("App Key Wallet row reacts to live feature flag updates") {
     stateMachine().test(props) {
       awaitBodyMock<SettingsListUiProps> {
@@ -149,6 +225,60 @@ class SettingsHomeUiStateMachineImplTests : FunSpec({
       awaitBodyMock<SettingsListUiProps> {
         supportedRows.any { it is SettingsListUiProps.SettingsListRow.AppKeyWallet }.shouldBe(true)
       }
+    }
+  }
+
+  test("no Coin labels row in Settings while coin control is available") {
+    coinControlFeatureFlag.setFlagValue(BooleanFlag(true))
+    stateMachine().test(props) {
+      awaitBodyMock<SettingsListUiProps> {
+        supportedRows.map { it::class.simpleName }.shouldNotContain("CoinLabels")
+      }
+    }
+  }
+
+  test("Labels in UTXO management opens coin labels, and back returns to UTXO management") {
+    coinControlFeatureFlag.setFlagValue(BooleanFlag(true))
+    stateMachine().test(props) {
+      awaitBodyMock<SettingsListUiProps> {
+        supportedRows.first { it is SettingsListUiProps.SettingsListRow.UtxoManagement }
+          .onClick()
+      }
+      awaitBodyMock<UtxoManagementUiProps> {
+        onShowLabels()
+      }
+      awaitBodyMock<CoinLabelsUiProps> {
+        onBack()
+      }
+      awaitBodyMock<UtxoManagementUiProps> {
+        onBack()
+      }
+      awaitBodyMock<SettingsListUiProps>()
+    }
+  }
+
+  test("UTXO management replaces consolidation while coin control is available") {
+    stateMachine().test(props) {
+      awaitBodyMock<SettingsListUiProps> {
+        supportedRows.any { it is SettingsListUiProps.SettingsListRow.UtxoConsolidation }
+          .shouldBe(true)
+        supportedRows.none { it is SettingsListUiProps.SettingsListRow.UtxoManagement }
+          .shouldBe(true)
+      }
+      coinControlFeatureFlag.setFlagValue(BooleanFlag(true))
+      awaitBodyMock<SettingsListUiProps> {
+        supportedRows.none { it is SettingsListUiProps.SettingsListRow.UtxoConsolidation }
+          .shouldBe(true)
+        supportedRows.first { it is SettingsListUiProps.SettingsListRow.UtxoManagement }
+          .onClick()
+      }
+      awaitBodyMock<UtxoManagementUiProps> {
+        account.shouldBe(FullAccountMock)
+        onConsolidationSuccess()
+        propsOnBackCalls.awaitItem()
+        onBack()
+      }
+      awaitBodyMock<SettingsListUiProps>()
     }
   }
 
@@ -298,3 +428,17 @@ class SettingsHomeUiStateMachineImplTests : FunSpec({
     }
   }
 })
+
+private suspend fun ReceiveTurbine<ScreenModel>.awaitPartnerCountryRow(
+  visible: Boolean,
+): SettingsListUiProps {
+  val screen = awaitUntilScreenWithBody<BodyModelMock<*>>(
+    matchingBody = { body ->
+      val props = body.latestProps as? SettingsListUiProps
+      props != null && props.supportedRows.any { row ->
+        row is SettingsListUiProps.SettingsListRow.PartnerCountry
+      } == visible
+    }
+  )
+  return (screen.body as BodyModelMock<*>).latestProps as SettingsListUiProps
+}

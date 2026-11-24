@@ -1,0 +1,41 @@
+-- Coin control metadata: UTXO labels, label assignments, and freeze state.
+CREATE TABLE walletMetadataUtxoLabelEntity(
+  accountId         TEXT NOT NULL,
+  labelId           TEXT NOT NULL,
+  name              TEXT NOT NULL,
+  inheritsToChange  INTEGER NOT NULL,
+  createdAt         TEXT NOT NULL,
+  updatedAt         TEXT NOT NULL,
+  PRIMARY KEY(accountId, labelId)
+);
+
+CREATE TABLE walletMetadataUtxoLabelTombstoneEntity(
+  accountId TEXT NOT NULL,
+  labelId   TEXT NOT NULL,
+  deletedAt TEXT NOT NULL,
+  PRIMARY KEY(accountId, labelId)
+);
+
+CREATE TABLE walletMetadataUtxoLabelAssignmentEntity(
+  accountId   TEXT NOT NULL,
+  txid        TEXT NOT NULL,
+  vout        INTEGER NOT NULL,
+  labelId     TEXT NOT NULL,
+  isAssigned  INTEGER NOT NULL,
+  updatedAt   TEXT NOT NULL,
+  PRIMARY KEY(accountId, txid, vout, labelId)
+);
+
+CREATE INDEX walletMetadataUtxoLabelAssignmentByLabel
+ON walletMetadataUtxoLabelAssignmentEntity(accountId, labelId);
+
+CREATE TABLE walletMetadataUtxoFreezeStateEntity(
+  accountId TEXT NOT NULL,
+  txid      TEXT NOT NULL,
+  vout      INTEGER NOT NULL,
+  isFrozen  INTEGER NOT NULL,
+  updatedAt TEXT NOT NULL,
+  PRIMARY KEY(accountId, txid, vout)
+);
+
+PRAGMA foreign_key_check;

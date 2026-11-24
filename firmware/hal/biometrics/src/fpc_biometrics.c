@@ -300,8 +300,17 @@ bool bio_wait_for_finger_blocking(bio_gesture_t gesture) {
   return true;
 }
 
+// Enrolls the image only if the caller accepts the press.
+NO_OPTIMIZE static fpc_bep_result_t enroll_image(fpc_bep_image_t* image,
+                                                 fpc_bep_enrollment_status_t* enroll_status,
+                                                 bio_enroll_finger_press_cb_t on_finger_press) {
+  volatile secure_bool_t press_allowed = on_finger_press();
+  SECURE_IF_FAILIN(press_allowed != SECURE_TRUE) { return FPC_BEP_RESULT_CANCELLED; }
+  return fpc_bep_enroll(image, enroll_status);
+}
+
 bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
-                       bio_enroll_stats_t* stats) {
+                       bio_enroll_stats_t* stats, bio_enroll_finger_press_cb_t on_finger_press) {
   bio_sensor_lock();
   perf_count(perf.enroll);
   perf_reset(perf.enroll_pass);
@@ -349,7 +358,11 @@ bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
     }
 
     // Enroll fingerprint
-    result = fpc_bep_enroll(image, &enroll_status);
+    result = enroll_image(image, &enroll_status, on_finger_press);
+    if (result == FPC_BEP_RESULT_CANCELLED) {
+      LOGW("Enroll stopped");
+      goto fail;
+    }
     if (result != FPC_BEP_RESULT_OK) {
       BITLOG_EVENT(bio_enroll_error, result);
 

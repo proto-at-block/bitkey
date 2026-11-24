@@ -2,6 +2,7 @@ package build.wallet.ui.app.nfc
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
@@ -19,6 +20,7 @@ import platform.UIKit.UIImageView
 import platform.UIKit.UIView
 
 @Composable
+@ReadOnlyComposable
 internal actual fun fwupUpdateHeroVideoResource(
   hardwareType: HardwareType,
   theme: Theme,

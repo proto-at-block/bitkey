@@ -162,7 +162,7 @@ class AppUiStateMachineImpl(
       }
     }
 
-    var screenModel = when (val state = uiState) {
+    val childScreenModel = when (val state = uiState) {
       State.ShowingSplashScreen -> {
         LaunchedEffect("show-splash-for-animation") {
           delay(splashScreenDelay.value)
@@ -329,20 +329,19 @@ class AppUiStateMachineImpl(
       )
     }
 
-    LogScreenModelEffect(screenModel)
-    TrackScreenEvents(screenModel)
+    LogScreenModelEffect(childScreenModel)
+    TrackScreenEvents(childScreenModel)
 
     // If we are showing the Splash screen and then try to show a loading screen,
     // continue to show the Splash screen for more seamless app startup experience
-    val shouldContinueToShowSplashScreen = remember(previousScreenModel, screenModel) {
-      val loadingBody = screenModel.body as? LoadingSuccessBodyModel
+    val shouldContinueToShowSplashScreen = remember(previousScreenModel, childScreenModel) {
+      val loadingBody = childScreenModel.body as? LoadingSuccessBodyModel
       (previousScreenModel?.body is SplashBodyModel) &&
         loadingBody?.state == LoadingSuccessBodyModel.State.Loading &&
         loadingBody.id != MONEY_HOME_RELOADING_WALLET_HISTORY
     }
-    if (shouldContinueToShowSplashScreen) {
-      screenModel = SplashScreenModel()
-    }
+    val screenModel =
+      if (shouldContinueToShowSplashScreen) SplashScreenModel() else childScreenModel
 
     // Set up an app-wide handler to show the debug menu.
     var isShowingDebugMenu by remember { mutableStateOf(false) }
@@ -353,10 +352,10 @@ class AppUiStateMachineImpl(
       )
     }
 
-    // On iOS with real hardware, NFC screens are hidden and the previous screen is
-    // preserved because the system CoreNFC sheet is shown natively. With fake hardware
-    // there is no native CoreNFC sheet, so we skip preservation to allow the NFC
-    // screen (and any emulated prompt bottom sheet) to render normally.
+    // On iOS, NFC screens are hidden and the previous screen is preserved because the system
+    // CoreNFC sheet is shown natively over it. Fake hardware has no CoreNFC sheet, but still
+    // preserves the previous screen so the NFC screen's background never shows; an emulated
+    // prompt bottom sheet from the NFC screen is shown over the previous screen instead.
     // Lite accounts do not carry hardware config, so dev/team Lite -> Full upgrades need
     // defaultConfig as the fake-hardware fallback while other flows use activeOrDefaultConfig.
     val accountConfig by remember { accountConfigService.activeOrDefaultConfig() }.collectAsState()
@@ -369,20 +368,24 @@ class AppUiStateMachineImpl(
       )
     }
 
-    val isIosWithRealHardware = remember(deviceInfo, isHardwareFake) {
-      deviceInfo.devicePlatform == DevicePlatform.IOS && !isHardwareFake
-    }
-
     val isNfcScreen = (screenModel.body as? NfcBodyModel)?.showNativeSheetOnIos == true ||
       ((screenModel.body as? FwupNfcBodyModel)?.showNativeSheetOnIos == true &&
         (screenModel.body as? FwupNfcBodyModel)?.status?.isActiveSession == true) ||
       (screenModel.body as? SignTransactionNfcBodyModel)?.showNativeSheetOnIos == true
 
-    val shouldPreservePreviousScreenForPlatformNfc = isIosWithRealHardware &&
-      isNfcScreen
+    val shouldPreservePreviousScreenForPlatformNfc =
+      deviceInfo.devicePlatform == DevicePlatform.IOS && isNfcScreen
 
     val targetModel = when {
-      shouldPreservePreviousScreenForPlatformNfc -> previousScreenModel ?: screenModel
+      shouldPreservePreviousScreenForPlatformNfc -> {
+        val emulatedPromptSheet = screenModel.bottomSheetModel.takeIf { isHardwareFake }
+        when (val preservedScreenModel = previousScreenModel) {
+          null -> screenModel
+          else ->
+            emulatedPromptSheet?.let { preservedScreenModel.copy(bottomSheetModel = it) }
+              ?: preservedScreenModel
+        }
+      }
       else -> {
         previousScreenModel = screenModel
         screenModel

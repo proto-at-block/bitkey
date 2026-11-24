@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -169,8 +170,8 @@ private class ComposeAnimatedAmountTransitionState(
   var previous by mutableStateOf<AnimatedAmount?>(null)
   var mask by mutableStateOf<AnimatedAmountTransitionMask?>(null)
   var direction by mutableStateOf(AnimatedAmountDirection.Increase)
-  var enterDurationMs by mutableStateOf(0)
-  var exitDurationMs by mutableStateOf(0)
+  var enterDurationMs by mutableIntStateOf(0)
+  var exitDurationMs by mutableIntStateOf(0)
   val elapsedMs = Animatable(0f)
 
   suspend fun update(

@@ -264,8 +264,8 @@ class PairNewHardwareW3OnboardingUiStateMachineImplTests : FunSpec({
         onBack.shouldNotBeNull().invoke()
       }
 
-      awaitItem().apply {
-        body.shouldBeInstanceOf<PairNewHardwareBodyModel>()
+      // Learn more also makes two writes, so a duplicate help frame can arrive before this one.
+      awaitUntilScreenWithBody<PairNewHardwareBodyModel> {
         bottomSheetModel.shouldBeNull()
       }
     }
@@ -283,29 +283,17 @@ class PairNewHardwareW3OnboardingUiStateMachineImplTests : FunSpec({
           .onClick()
       }
 
-      val firstItemAfterNoScreen = awaitItem().apply {
+      // The click marks the sheet seen and switches state in two separate writes, so it can
+      // recompose more than once: maybe an intermediate V2 frame first, maybe a duplicate legacy
+      // frame after.
+      awaitUntilScreenWithBody<PairNewHardwareBodyModel>(
+        id = PairHardwareEventTrackerScreenId.HW_ACTIVATION_INSTRUCTIONS
+      ) {
         bottomSheetModel.shouldBeNull()
+        body.shouldBeInstanceOf<PairNewHardwareBodyModel>()
+          .header.headline.shouldBe("Wake your Bitkey device")
       }
-      val firstScreenId = firstItemAfterNoScreen.body
-        .shouldBeInstanceOf<PairNewHardwareBodyModel>()
-        .eventTrackerScreenInfo.shouldNotBeNull()
-        .eventTrackerScreenId
-
-      val legacyActivationItem = when (firstScreenId) {
-        PairHardwareEventTrackerScreenId.HW_ACTIVATION_INSTRUCTIONS_V2 -> awaitItem()
-        PairHardwareEventTrackerScreenId.HW_ACTIVATION_INSTRUCTIONS -> firstItemAfterNoScreen
-        else -> error("Unexpected screen ID after no-screen selection: $firstScreenId")
-      }
-
-      legacyActivationItem.apply {
-        bottomSheetModel.shouldBeNull()
-        body.shouldBeInstanceOf<PairNewHardwareBodyModel>().apply {
-          eventTrackerScreenInfo.shouldNotBeNull()
-            .eventTrackerScreenId
-            .shouldBeEqual(PairHardwareEventTrackerScreenId.HW_ACTIVATION_INSTRUCTIONS)
-          header.headline.shouldBe("Wake your Bitkey device")
-        }
-      }
+      cancelAndIgnoreRemainingEvents()
     }
 
     w3StateMachine.test(props) {

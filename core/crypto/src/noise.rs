@@ -1,6 +1,7 @@
 use p256::ecdh::diffie_hellman;
-use p256::elliptic_curve::sec1::{FromEncodedPoint, ToEncodedPoint};
-use p256::{EncodedPoint, PublicKey, SecretKey};
+use p256::elliptic_curve::sec1::{FromSec1Point, ToSec1Point};
+use p256::elliptic_curve::Generate;
+use p256::{PublicKey, Sec1Point, SecretKey};
 use snow::{
     params::{CipherChoice, DHChoice, HashChoice, NoiseParams},
     resolvers::{CryptoResolver, DefaultResolver},
@@ -161,9 +162,7 @@ impl Dh for SoftwareP256DhAdapter {
     }
 
     fn generate(&mut self, _: &mut dyn Random) {
-        self.private_key = SecretKey::random(&mut rand::thread_rng())
-            .to_bytes()
-            .to_vec();
+        self.private_key = SecretKey::generate().to_bytes().to_vec();
         self.public_key = compute_pubkey(&self.private_key).expect("Invalid private key");
     }
 
@@ -433,16 +432,12 @@ impl NoiseContext {
 
 fn sec1_uncompressed_to_compressed(sec1_uncompressed: &[u8]) -> Result<Vec<u8>, DhError> {
     let encoded_point =
-        EncodedPoint::from_bytes(sec1_uncompressed).map_err(|_| DhError::InvalidPublicKey)?;
+        Sec1Point::from_bytes(sec1_uncompressed).map_err(|_| DhError::InvalidPublicKey)?;
 
-    let public_key = PublicKey::from_encoded_point(&encoded_point);
+    let public_key = PublicKey::from_sec1_point(&encoded_point);
 
     if public_key.is_some().into() {
-        Ok(public_key
-            .unwrap()
-            .to_encoded_point(true)
-            .as_bytes()
-            .to_vec())
+        Ok(public_key.unwrap().to_sec1_point(true).as_bytes().to_vec())
     } else {
         Err(DhError::InvalidPublicKey)
     }
@@ -451,17 +446,13 @@ fn sec1_uncompressed_to_compressed(sec1_uncompressed: &[u8]) -> Result<Vec<u8>, 
 fn sec1_compressed_to_uncompressed(sec1_compressed: &[u8]) -> Result<Vec<u8>, DhError> {
     // Parse the compressed public key (it should start with 0x02 or 0x03)
     let encoded_point =
-        EncodedPoint::from_bytes(sec1_compressed).map_err(|_| DhError::InvalidPublicKey)?;
+        Sec1Point::from_bytes(sec1_compressed).map_err(|_| DhError::InvalidPublicKey)?;
 
     // Create a `PublicKey` from the encoded point
-    let public_key = PublicKey::from_encoded_point(&encoded_point);
+    let public_key = PublicKey::from_sec1_point(&encoded_point);
 
     if public_key.is_some().into() {
-        Ok(public_key
-            .unwrap()
-            .to_encoded_point(false)
-            .as_bytes()
-            .to_vec())
+        Ok(public_key.unwrap().to_sec1_point(false).as_bytes().to_vec())
     } else {
         Err(DhError::InvalidPublicKey)
     }

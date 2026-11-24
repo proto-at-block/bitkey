@@ -11,12 +11,16 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 ulid = { workspace = true }
 utoipa = { workspace = true }
-utoipa-swagger-ui = { workspace = true }
 
 # path dependencies
 feature_flags = { workspace = true }
 wallet-telemetry = { workspace = true }
 wsm-rust-client = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true, features = ["util"] }
 
 [lints]
 workspace = true

@@ -2,11 +2,11 @@
     "module-identifier": "com.android:signflinger",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "signflinger-8.10.1.jar": "c1dca2c683634ee1a294298f9c7179578af6a86e080bdc40f961915bc5c8142f"
+                        "signflinger-9.5.1.jar": "7d82126c9483b540173a65b0354fe27f067ec85c8e64676795873640a06b288d"
                     }
                 }
             ],

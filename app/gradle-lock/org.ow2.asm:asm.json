@@ -11,8 +11,33 @@
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
+                "build-classpath"
+            ]
+        },
+        {
+            "version": "9.9",
+            "variants": [
+                {
+                    "artifacts": {
+                        "asm-9.9.jar": "03d99a74ad1ee5c71334ef67437f4ef4fe3488caa7c96d8645abc73c8e2017d4"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
                 "gradle-plugins[bitkey]"
+            ]
+        },
+        {
+            "version": "9.9.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "asm-9.9.1.jar": "6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-toolchain"
             ]
         }
     ]

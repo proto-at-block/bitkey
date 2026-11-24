@@ -2,16 +2,29 @@
     "module-identifier": "org.ow2.asm:asm-tree",
     "components": [
         {
-            "version": "9.7.1",
+            "version": "9.9",
             "variants": [
                 {
                     "artifacts": {
-                        "asm-tree-9.7.1.jar": "9929881f59eb6b840e86d54570c77b59ce721d104e6dfd7a40978991c2d3b41f"
+                        "asm-tree-9.9.jar": "42178f3775c9c63f9e5e1446747d29b4eca4d91bd6e75e5c43cfa372a47d38c6"
                     }
                 }
             ],
             "dependency-locking-groups": [
                 "gradle-plugins[bitkey]"
+            ]
+        },
+        {
+            "version": "9.9.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "asm-tree-9.9.1.jar": "0f3555096b720b820bbacab0b515589bee0200bee099bda14c561738ae837ba1"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-toolchain"
             ]
         }
     ]

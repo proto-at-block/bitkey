@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.foundation:foundation-layout-android",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "foundation-layout.aar": "85513652dc9e458be47683dc0e61473e0bbbe24417d18c4eaf15b0c25a60318c"
+                        "foundation-layout.aar": "3e9ee399dea7fb8334dceb6fedf5e20f7e2f619719f68ea056fed1166551ed48"
                     }
                 }
             ],

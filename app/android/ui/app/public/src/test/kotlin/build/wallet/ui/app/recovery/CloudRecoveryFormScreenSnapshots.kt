@@ -6,6 +6,8 @@ import build.wallet.kotest.paparazzi.paparazziExtension
 import build.wallet.platform.device.DevicePlatform.Android
 import build.wallet.statemachine.core.Icon
 import build.wallet.statemachine.recovery.cloud.CloudBackupFoundModel
+import build.wallet.statemachine.recovery.cloud.CloudBackupFailure
+import build.wallet.statemachine.recovery.cloud.ProblemWithCloudBackupModel
 import build.wallet.statemachine.recovery.cloud.CloudBackupItemModel
 import build.wallet.statemachine.recovery.cloud.CloudBackupNotFoundBodyModel
 import build.wallet.statemachine.recovery.cloud.CloudNotSignedInBodyModel
@@ -29,6 +31,19 @@ class CloudRecoveryFormScreenSnapshots : FunSpec({
             onLostBitkeyClick = {},
             showSocRecButton = true
           )
+      )
+    }
+  }
+
+  test("cloud backup restoration failed screen") {
+    paparazzi.snapshot {
+      FormScreen(
+        model = ProblemWithCloudBackupModel(
+          onBack = {},
+          onRecoverAppKey = {},
+          onImportEmergencyExitKit = {},
+          failure = CloudBackupFailure.AppCantPerformPostRestorationSteps
+        )
       )
     }
   }

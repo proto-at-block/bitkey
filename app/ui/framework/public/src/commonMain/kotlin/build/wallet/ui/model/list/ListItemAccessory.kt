@@ -102,11 +102,18 @@ sealed interface ListItemAccessory {
     val text: String,
   ) : ListItemAccessory
 
+  /**
+   * @property accessibilityLabel what the checkbox chooses, for a row whose tap does something
+   * else. When set, screen readers focus the checkbox on its own, read it with this label, and
+   * can toggle it apart from the row. Leave it `null` when tapping the row also toggles the
+   * checkbox, so the row is read as one item.
+   */
   data class CheckboxAccessory(
     val isChecked: Boolean,
     val onClick: () -> Unit,
     val isEnabled: Boolean = true,
     val testTag: String? = null,
+    val accessibilityLabel: String? = null,
   ) : ListItemAccessory
 
   /**

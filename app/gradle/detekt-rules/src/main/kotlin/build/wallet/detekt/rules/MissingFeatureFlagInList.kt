@@ -1,12 +1,9 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.CodeSmell
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.api.Debt
-import io.gitlab.arturbosch.detekt.api.Entity
-import io.gitlab.arturbosch.detekt.api.Issue
-import io.gitlab.arturbosch.detekt.api.Rule
-import io.gitlab.arturbosch.detekt.api.Severity
+import dev.detekt.api.Config
+import dev.detekt.api.Entity
+import dev.detekt.api.Finding
+import dev.detekt.api.Rule
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
@@ -19,14 +16,10 @@ import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 
 class MissingFeatureFlagInList(
   config: Config = Config.empty,
-) : Rule(config) {
-  override val issue: Issue = Issue(
-    id = "MissingFeatureFlagInList",
-    severity = Severity.Defect,
-    description =
-      "FeatureFlagsComponent.featureFlags() must include all provided FeatureFlag bindings.",
-    debt = Debt.FIVE_MINS
-  )
+) : Rule(
+  config,
+  "FeatureFlagsComponent.featureFlags() must include all provided FeatureFlag bindings."
+) {
 
   override fun visitKtFile(file: org.jetbrains.kotlin.psi.KtFile) {
     val component =
@@ -64,7 +57,7 @@ class MissingFeatureFlagInList(
     if (missingTypes.isNotEmpty()) {
       val message =
         "featureFlags() is missing: ${missingTypes.sorted().joinToString(", ")}"
-      report(CodeSmell(issue, Entity.from(featureFlagsFunction), message))
+      report(Finding(Entity.from(featureFlagsFunction), message))
     }
   }
 }

@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.runtime:runtime-iosarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "runtime-iosArm64Main-1.11.1.klib": "a9360864b31fbc5f7199936906d90dd1a7d8e390f623f4e575baec904d9ca606"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "runtime-iosarm64-1.11.1-metadata.jar": "16e2086c9029404595c8d16753a0691dbd80bb625dee87948d5d869c0b339d56"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

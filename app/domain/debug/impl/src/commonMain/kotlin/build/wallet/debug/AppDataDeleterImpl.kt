@@ -10,8 +10,10 @@ import build.wallet.auth.AuthKeyRotationAttemptDao
 import build.wallet.auth.AuthTokensService
 import build.wallet.availability.F8eAuthSignatureStatusProvider
 import build.wallet.bitcoin.AppPrivateKeyDao
+import build.wallet.bitcoin.metadata.CoinControlPreference
 import build.wallet.bitcoin.transactions.OutgoingTransactionDetailDao
 import build.wallet.bitcoin.transactions.TransactionPriorityPreference
+import build.wallet.chaincode.delegation.ChangeCommitmentService
 import build.wallet.cloud.backup.csek.CsekDao
 import build.wallet.cloud.backup.local.CloudBackupDao
 import build.wallet.coachmark.CoachmarkService
@@ -31,6 +33,7 @@ import build.wallet.logging.logDebug
 import build.wallet.money.display.BitcoinDisplayPreferenceRepository
 import build.wallet.money.display.FiatCurrencyPreferenceRepository
 import build.wallet.notifications.NotificationTouchpointDao
+import build.wallet.pricechart.HomeActionVisibilityPreference
 import build.wallet.onboarding.OnboardingKeyboxHardwareKeysDao
 import build.wallet.onboarding.OnboardingKeyboxSealedCsekDao
 import build.wallet.onboarding.OnboardingKeyboxSealedSsekDao
@@ -50,6 +53,7 @@ class AppDataDeleterImpl(
   private val appVariant: AppVariant,
   private val appPrivateKeyDao: AppPrivateKeyDao,
   private val accountService: AccountService,
+  private val changeCommitmentService: ChangeCommitmentService,
   private val authTokensService: AuthTokensService,
   private val gettingStartedTaskDao: GettingStartedTaskDao,
   private val keyboxDao: KeyboxDao,
@@ -64,6 +68,7 @@ class AppDataDeleterImpl(
   private val firmwareDeviceInfoDao: FirmwareDeviceInfoDao,
   private val firmwareMetadataDao: FirmwareMetadataDao,
   private val transactionPriorityPreference: TransactionPriorityPreference,
+  private val coinControlPreference: CoinControlPreference,
   private val onboardingAppKeyKeystore: OnboardingAppKeyKeystore,
   private val fiatCurrencyPreferenceRepository: FiatCurrencyPreferenceRepository,
   private val bitcoinDisplayPreferenceRepository: BitcoinDisplayPreferenceRepository,
@@ -76,6 +81,7 @@ class AppDataDeleterImpl(
   private val recoveryDao: RecoveryDao,
   private val authSignatureStatusProvider: F8eAuthSignatureStatusProvider,
   private val hideBalancePreference: HideBalancePreference,
+  private val homeActionVisibilityPreference: HomeActionVisibilityPreference,
   private val biometricPreference: BiometricPreference,
   private val inheritanceClaimsDao: InheritanceClaimsDao,
   private val metricTrackerService: MetricTrackerService,
@@ -91,6 +97,7 @@ class AppDataDeleterImpl(
       check(appVariant != Customer) {
         "Not allowed to delete app data in Customer builds."
       }
+      changeCommitmentService.clearChangeCommitmentCache()
       appPrivateKeyDao.clear()
       gettingStartedTaskDao.clearTasks()
       notificationTouchpointDao.clear()
@@ -105,6 +112,7 @@ class AppDataDeleterImpl(
       firmwareMetadataDao.clear()
       authTokensService.clear()
       transactionPriorityPreference.clear()
+      coinControlPreference.clear()
       onboardingAppKeyKeystore.clear()
       fiatCurrencyPreferenceRepository.clear()
       bitcoinDisplayPreferenceRepository.clear()
@@ -118,6 +126,7 @@ class AppDataDeleterImpl(
       authSignatureStatusProvider.clear()
       biometricPreference.clear()
       hideBalancePreference.clear()
+      homeActionVisibilityPreference.clear()
       inheritanceClaimsDao.clear()
       metricTrackerService.clearMetrics()
       hardwareUnlockInfoService.clear()

@@ -1,5 +1,6 @@
 package build.wallet.statemachine.send.fee
 
+import build.wallet.bdk.bindings.BdkOutPoint
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority
 import build.wallet.money.BitcoinMoney
@@ -18,6 +19,8 @@ interface FeeOptionListUiStateMachine : StateMachine<FeeOptionListProps, FeeOpti
  * @property fees map of priority to amount in fees
  * @property defaultPriority pre-selected priority in the fee option screen
  * @property exchangeRates exchange rates locked in from the start of the send flow
+ * @property selectedOutPoints UTXOs the customer picked. When non-empty, options are checked against
+ *   the selected UTXOs' total instead of the wallet balance.
  * @property onOptionSelected callback when customer affirms their fee option selection
  */
 data class FeeOptionListProps(
@@ -25,5 +28,6 @@ data class FeeOptionListProps(
   val fees: ImmutableMap<EstimatedTransactionPriority, Fee>,
   val defaultPriority: EstimatedTransactionPriority,
   val exchangeRates: ImmutableList<ExchangeRate>?,
+  val selectedOutPoints: Set<BdkOutPoint> = emptySet(),
   val onOptionSelected: (EstimatedTransactionPriority) -> Unit,
 )

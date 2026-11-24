@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-backhandler",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-backhandler-metadata-1.10.0-rc02.jar": "a32331b48694e76791cf41b1e161947ecd73b1cc36f6292c1bbbc73cc411776b"
+                        "ui-backhandler-metadata-1.11.1.jar": "9e2fd2f93e42e24a7089d4b1d55229a767f51b532ca44a830e98e49d6adde834"
                     }
                 }
             ],

@@ -3,7 +3,7 @@ package build.wallet.coroutines.turbine
 import app.cash.turbine.Turbine
 import io.kotest.core.listeners.AfterTestListener
 import io.kotest.core.test.TestCase
-import io.kotest.core.test.TestResult
+import io.kotest.engine.test.TestResult
 
 internal class TurbineExtensionImpl(
   val turbinesMap: TurbinesMap,

@@ -1,6 +1,7 @@
 import bitkey_fwa
 from bitkey_fwa.constants import (
     ENV_NON_MFGTEST,
+    MIN_VERSION_WSM_KEY_AND_ASSERT_HANDLER_BINDING,
     PRODUCT_W3A_UXC,
     SECURITY_DEV,
     SECURITY_PROD,
@@ -34,6 +35,7 @@ WSM_INTEGRITY_PUBKEYS = {
 class KeyChecks(bitkey_fwa.TestCase):
     """Check that various keys are present and establish a root of trust"""
 
+    @bitkey_fwa.warn_only_below_version(MIN_VERSION_WSM_KEY_AND_ASSERT_HANDLER_BINDING)
     @bitkey_fwa.product("w1a", "w3a-core")
     @bitkey_fwa.asset("app")
     @bitkey_fwa.environment(ENV_NON_MFGTEST)

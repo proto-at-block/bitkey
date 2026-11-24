@@ -33,6 +33,7 @@ deps = [
   assert_dep,
   auth_dep,
   confirmation_dep,
+  sap_core_dep,
   langpack_dep,
   log_dep,
   protos_dep,

@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools:ninepatch",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.0.0",
             "variants": [
                 {
                     "artifacts": {
-                        "ninepatch-31.10.1.jar": "12cbb4cb936157728076660320c7e1bc7ea14eb925421e4f7029a9a5a350a2c0"
+                        "ninepatch-32.0.0.jar": "f45709cc67cb355f013e05263ae2acba2d45d66876921031ef0414f82072e785"
                     }
                 }
             ],

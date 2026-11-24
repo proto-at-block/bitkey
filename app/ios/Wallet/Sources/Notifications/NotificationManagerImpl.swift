@@ -126,9 +126,13 @@ public class NotificationManagerImpl: NSObject, NotificationManager {
 
         switch response.actionIdentifier {
         case UNNotificationDefaultActionIdentifier:
-            eventTracker.track(action: .actionAppPushNotificationOpen, context: nil)
+            eventTracker.track(action: .actionAppPushNotificationOpen, context: nil, eventTime: nil)
         case UNNotificationDismissActionIdentifier:
-            eventTracker.track(action: .actionAppPushNotificationDismiss, context: nil)
+            eventTracker.track(
+                action: .actionAppPushNotificationDismiss,
+                context: nil,
+                eventTime: nil
+            )
         default:
             break
         }

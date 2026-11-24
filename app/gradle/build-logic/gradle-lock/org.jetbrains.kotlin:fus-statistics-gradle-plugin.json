@@ -2,17 +2,29 @@
     "module-identifier": "org.jetbrains.kotlin:fus-statistics-gradle-plugin",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "fus-statistics-gradle-plugin-2.2.20-gradle813.jar": "3a69595b6c75fbf92d320168745c698ff7114b8607841050d48498823006e871"
+                        "fus-statistics-gradle-plugin-2.3.21-gradle813.jar": "73379b384d9da66419b5f4d5c83de1a99dd7f195662bc45c39443859e63e18b2"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
                 "gradle-plugins[build-logic]"
+            ]
+        },
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "fus-statistics-gradle-plugin-2.4.21-gradle96.jar": "44a07b9203eb2c75ceb2d33327f89b991f2d35095a96a0f1c224a012c5465367"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
             ]
         }
     ]

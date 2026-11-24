@@ -12,6 +12,7 @@ import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount.ExactAmoun
 import build.wallet.bitcoin.wallet.CoinSelectionStrategy
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.WatchingWallet
+import build.wallet.ktor.result.NetworkingError
 import build.wallet.logging.logTesting
 import build.wallet.money.BitcoinMoney
 import build.wallet.money.matchers.shouldBeGreaterThanOrEqualTo
@@ -41,6 +42,16 @@ class TreasuryWalletImpl(
     waitForConfirmation: Boolean,
   ): FundingResult {
     val address = destinationWallet.getNewAddress().unwrap()
+    return fund(destinationWallet, address, amount, waitForConfirmation)
+  }
+
+  override suspend fun fund(
+    destinationWallet: WatchingWallet,
+    depositAddress: BitcoinAddress,
+    amount: BitcoinMoney,
+    waitForConfirmation: Boolean,
+  ): FundingResult {
+    val address = depositAddress
     logTesting { "TreasuryWallet: using Treasury to fund $address with $amount" }
 
     // Retry double-spends caused by concurrent test runs trying to spend from the same
@@ -51,7 +62,6 @@ class TreasuryWalletImpl(
           duration = 180.seconds
           interval = 5.seconds
           retries = 10
-          expectedExceptions = setOf(BdkError::class)
           listener = {
               k,
               throwable,
@@ -62,7 +72,14 @@ class TreasuryWalletImpl(
           }
         }
       ) {
-        fund(address, amount)
+        try {
+          fund(address, amount)
+        } catch (e: BdkError) {
+          // BdkError and NetworkingError extend Error, which eventually rethrows without retrying.
+          throw RetryableFundingException(e)
+        } catch (e: NetworkingError) {
+          throw RetryableFundingException(e)
+        }
       }
 
     if (waitForConfirmation) {
@@ -162,3 +179,5 @@ class TreasuryWalletImpl(
     return spendingWallet.sync()
   }
 }
+
+private class RetryableFundingException(cause: Error) : Exception(cause.message, cause)

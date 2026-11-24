@@ -259,6 +259,37 @@ mod tests {
     }
 
     #[test]
+    fn register_change_commitment_payload() {
+        let entity_id = "e".repeat(64);
+        let root = "ab".repeat(32);
+        let token_binding = "cd".repeat(32);
+        let bindings = [
+            ("eid", entity_id.as_str()),
+            ("lv", "1"),
+            ("n", "0f"),
+            ("range", "2147483647..2147483648"),
+            ("root", root.as_str()),
+            ("tb", token_binding.as_str()),
+        ];
+        let payload = build_payload(Action::RegisterChangeCommitment, None, &bindings).unwrap();
+        let expected = concat!(
+            "ACTIONPROOF\x1f1\x1fRegisterChangeCommitment\x1f\x1f",
+            "eid=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            ",lv=1,n=0f,range=2147483647..2147483648",
+            ",root=abababababababababababababababababababababababababababababababab",
+            ",tb=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+        );
+        assert_eq!(payload, expected.as_bytes());
+        assert_eq!(payload.len(), 285);
+        assert_eq!(expected.rsplit('\x1f').next().unwrap().len(), 245);
+        assert_eq!(Action::RegisterChangeCommitment.value_format(), None);
+        let parsed = parse_payload(&payload).unwrap();
+        assert_eq!(parsed.action, Action::RegisterChangeCommitment);
+        assert_eq!(parsed.value, None);
+        assert_eq!(parsed.bindings, bindings);
+    }
+
+    #[test]
     fn build_rejects_unsorted_bindings() {
         let result = build_payload(
             Action::AddRecoveryContact,

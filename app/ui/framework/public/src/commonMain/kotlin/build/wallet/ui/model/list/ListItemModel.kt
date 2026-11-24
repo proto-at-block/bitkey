@@ -41,6 +41,16 @@ data class ListItemModel(
   val isLoading: Boolean = false,
   val explainer: ListItemExplainer? = null,
   val titleSingleLine: Boolean = false,
+  /**
+   * Set for a row that the customer checks or unchecks by tapping it, so assistive technology
+   * announces it as a checkbox in this state. `null` for other rows.
+   */
+  val checked: Boolean? = null,
+  /**
+   * When `true`, [trailingAccessory] fades and slides in or out when it's added or removed. Off by
+   * default, so the accessory appears and disappears at once.
+   */
+  val animateTrailingAccessory: Boolean = false,
 )
 
 /**

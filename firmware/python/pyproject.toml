@@ -49,6 +49,7 @@ bip32 = "^4.0"
 pytest-repeat = "^0.9.1"
 pytest-timeout = "^2.1.0"
 pygdbmi = "^0.11.0.0"
+pyocd = "^0.44.0"
 
 [tool.poetry.scripts]
 bitkey-cli = "bitkey.cli:cli"

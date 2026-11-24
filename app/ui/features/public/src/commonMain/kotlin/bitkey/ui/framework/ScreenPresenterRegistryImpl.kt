@@ -52,6 +52,8 @@ class ScreenPresenterRegistryImpl(
   private val demoModeEnabledScreenPresenter: DemoModeEnabledScreenPresenter,
   private val demoModeCodeEntryScreenPresenter: DemoModeCodeEntryScreenPresenter,
   private val demoModeDisabledScreenPresenter: DemoModeDisabledScreenPresenter,
+  private val loggedOutCustomElectrumServerScreenPresenter:
+    LoggedOutCustomElectrumServerScreenPresenter,
   private val demoCodeEntrySubmissionScreenPresenter: DemoCodeEntrySubmissionScreenPresenter,
   private val bitcoinWalletDebugScreenPresenter: BitcoinWalletDebugScreenPresenter,
   private val debugMenuScreenPresenter: DebugMenuScreenPresenter,
@@ -78,6 +80,7 @@ class ScreenPresenterRegistryImpl(
       is DemoModeEnabledScreen -> demoModeEnabledScreenPresenter
       is DemoModeCodeEntryScreen -> demoModeCodeEntryScreenPresenter
       is DemoModeDisabledScreen -> demoModeDisabledScreenPresenter
+      is LoggedOutCustomElectrumServerScreen -> loggedOutCustomElectrumServerScreenPresenter
       is DemoCodeEntrySubmissionScreen -> demoCodeEntrySubmissionScreenPresenter
       is BitcoinWalletDebugScreen -> bitcoinWalletDebugScreenPresenter
       is DebugMenuScreen -> debugMenuScreenPresenter

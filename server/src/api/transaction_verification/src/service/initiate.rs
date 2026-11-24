@@ -32,7 +32,6 @@ use types::{
         entities::TransactionVerification, service::InitiateVerificationResult,
     },
 };
-use wsm_compat::{bdk_pubkey_from_wsm, bdk_signature_from_wsm};
 
 impl Service {
     #[instrument(skip(self, wallet_provider, psbt))]
@@ -56,10 +55,12 @@ impl Service {
             &self.feature_flags_service,
             context_key,
         )?;
+        let wallet = wallet_provider.into_wallet()?;
+        let debit = wallet.wallet_debit(&psbt)?;
         let account_id = account.id.clone();
 
         let needs_verify = self
-            .is_verification_required(account, wallet_provider, &psbt)
+            .is_verification_required(account, debit.total_amount)
             .await?;
 
         let result = if !needs_verify {
@@ -69,21 +70,13 @@ impl Service {
                 .await
                 .map_err(TransactionVerificationError::from)?;
 
-            let hw_auth_public_key =
-                bdk_pubkey_from_wsm(&grant.hw_auth_public_key).map_err(|_| {
-                    TransactionVerificationError::InvalidTransactionVerificationGrantData
-                })?;
-            let signature = bdk_signature_from_wsm(&grant.signature).map_err(|_| {
-                TransactionVerificationError::InvalidTransactionVerificationGrantData
-            })?;
-
             InitiateVerificationResult::SignedWithoutVerification {
                 psbt,
                 hw_grant: TransactionVerificationGrantView {
                     version: grant.version,
-                    hw_auth_public_key,
+                    hw_auth_public_key: grant.hw_auth_public_key,
                     commitment: grant.commitment,
-                    signature,
+                    signature: grant.signature,
                     reverse_hash_chain: grant.reverse_hash_chain,
                 },
             }
@@ -100,6 +93,7 @@ impl Service {
                     expiration: tx_verification.common_fields().expires_at,
                 });
             }
+
             let tx_verification = TransactionVerification::new_pending(
                 &account_id,
                 psbt,
@@ -139,6 +133,8 @@ impl Service {
             .fetch_full_account(FetchAccountInput { account_id })
             .await?;
 
+        TransactionVerificationWallet::verified_for_account(&account, &psbt)?;
+
         self.screener_service.screen_psbt_for_sanctions(
             &psbt,
             network,
@@ -176,8 +172,7 @@ impl Service {
     async fn is_verification_required(
         &self,
         account: &FullAccount,
-        wallet_provider: VerificationWalletProvider,
-        psbt: &Psbt,
+        debit_sats: u64,
     ) -> Result<bool, TransactionVerificationError> {
         let policy_opt = account.transaction_verification_policy.clone();
 
@@ -186,10 +181,7 @@ impl Service {
             Some(policy) => match policy {
                 Never => false,
                 Always => true,
-                Threshold(threshold) => {
-                    self.is_above_threshold(wallet_provider, psbt, threshold)
-                        .await?
-                }
+                Threshold(threshold) => self.is_above_threshold(debit_sats, threshold).await?,
             },
         };
         Ok(result)
@@ -197,16 +189,9 @@ impl Service {
 
     async fn is_above_threshold(
         &self,
-        wallet_provider: VerificationWalletProvider,
-        psbt: &Psbt,
+        debit_sats: u64,
         threshold: Money,
     ) -> Result<bool, TransactionVerificationError> {
-        let wallet: TransactionVerificationWallet = wallet_provider
-            .into_wallet()
-            .map_err(TransactionVerificationError::BdkUtils)?;
-        let total_spend_sats = wallet
-            .total_outflow_sats(psbt)
-            .map_err(TransactionVerificationError::BdkUtils)?;
         let threshold_sats = sats_for_amount(
             threshold,
             self.config.use_local_currency_exchange,
@@ -214,7 +199,7 @@ impl Service {
         )
         .await
         .map_err(TransactionVerificationError::ExchangeRateError)?;
-        Ok(total_spend_sats >= threshold_sats)
+        Ok(debit_sats >= threshold_sats)
     }
 
     async fn send_verification_notification(

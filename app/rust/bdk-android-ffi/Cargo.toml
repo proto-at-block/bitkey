@@ -6,7 +6,7 @@ authors = [
 edition = "2018"
 license = "MIT OR Apache-2.0"
 name = "bdk-android-ffi"
-rust-version = "1.77.1"
+rust-version = "1.89"
 version = "0.32.1"
 
 [lib]
@@ -14,12 +14,7 @@ crate-type = ["cdylib", "lib", "staticlib"]
 name = "bdkffi"
 
 [dependencies]
-bdk = { version = "0.30.2", features = [
-  "all-keys",
-  "rpc",
-  "sqlite-bundled",
-  "use-esplora-ureq",
-] }
+bdk = { workspace = true }
 uniffi = { workspace = true }
 
 [build-dependencies]

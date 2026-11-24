@@ -1,0 +1,23 @@
+{
+    "module-identifier": "com.github.ajalt.mordant:mordant-core-iossimulatorarm64",
+    "components": [
+        {
+            "version": "3.0.2",
+            "variants": [
+                {
+                    "artifacts": {
+                        "mordant-iossimulatorarm64-metadata.jar": "646cd7df160563c8b4843f8fe0a9158c4ff11d975b3c6e17df0b2aa5f6c1f777"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "mordant.klib": "5d0782f3e4cd211f87f4ad53388fdc340a7cc780ca3abd6d9a1150c452b69a90"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

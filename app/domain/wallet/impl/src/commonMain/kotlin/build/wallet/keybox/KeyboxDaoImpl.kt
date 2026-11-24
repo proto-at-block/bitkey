@@ -160,6 +160,36 @@ class KeyboxDaoImpl(
       account.keybox().bind()
     }.logFailure { "Failed to update appGlobalAuthKeyHwSignature" }
 
+  override suspend fun updateChangeCommitmentMetadata(
+    keyboxId: String,
+    keyset: SpendingKeyset,
+  ): Result<Boolean, DbError> = databaseProvider.database().awaitTransactionWithResult {
+    val current = fullAccountQueries.getActiveFullAccount().executeAsOneOrNull()
+      ?: fullAccountQueries.getOnboardingFullAccount().executeAsOneOrNull()
+    if (current == null || !current.matchesSpendingKeyset(keyboxId, keyset)) {
+      false
+    } else {
+      spendingKeysetQueries.updateServerMetadata(
+        current.serverKey.copy(
+          changeCommitment = keyset.f8eSpendingKeyset.changeCommitment
+        ),
+        keyset.localId
+      )
+      true
+    }
+  }
+
+  private fun FullAccountView.matchesSpendingKeyset(
+    keyboxId: String,
+    keyset: SpendingKeyset,
+  ): Boolean =
+    this.keyboxId == keyboxId &&
+      spendingPublicKeysetId == keyset.localId &&
+      appKey == keyset.appKey &&
+      hardwareKey == keyset.hardwareKey &&
+      serverKey.copy(changeCommitment = null) ==
+      keyset.f8eSpendingKeyset.copy(changeCommitment = null)
+
   override suspend fun clear(): Result<Unit, DbError> {
     return databaseProvider.database()
       .awaitTransaction {

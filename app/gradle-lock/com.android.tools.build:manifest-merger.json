@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.build:manifest-merger",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "manifest-merger-31.10.1.jar": "e10ecb16187c2e8a4a65b1211b9ef2adee0b54efcf361687235eb2e860201f07"
+                        "manifest-merger-32.5.1.jar": "d76a84a56e4dd1e5d29e3862a5a603a8d5b29e0f7f09f8e22ca5ee7811d9515d"
                     }
                 }
             ],

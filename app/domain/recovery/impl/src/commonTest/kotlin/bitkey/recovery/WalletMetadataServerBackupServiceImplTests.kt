@@ -6,6 +6,11 @@ import bitkey.f8e.account.WalletMetadataBackup
 import bitkey.f8e.account.WalletMetadataBackupF8eClientFake
 import build.wallet.account.AccountServiceFake
 import build.wallet.bitcoin.metadata.TransactionNote
+import build.wallet.bitcoin.metadata.UtxoFreezeState
+import build.wallet.bitcoin.metadata.UtxoLabel
+import build.wallet.bitcoin.metadata.UtxoLabelAssignment
+import build.wallet.bitcoin.metadata.UtxoLabelId
+import build.wallet.bitcoin.metadata.WalletUtxoOutPoint
 import build.wallet.bitcoin.metadata.WalletMetadataAccountId
 import build.wallet.bitcoin.metadata.WalletMetadataDao
 import build.wallet.bitcoin.metadata.WalletMetadataDaoImpl
@@ -23,6 +28,7 @@ import build.wallet.encrypt.SymmetricKeyEncryptorFake
 import build.wallet.feature.FeatureFlagDaoFake
 import build.wallet.feature.FeatureFlagValue.DoubleFlag
 import build.wallet.feature.setFlagValue
+import build.wallet.feature.flags.CoinControlFeatureFlag
 import build.wallet.feature.flags.TransactionNotesFeatureFlag
 import build.wallet.feature.flags.TransactionNotesSyncFrequencySecondsFeatureFlag
 import build.wallet.f8e.F8eEnvironment.Production
@@ -37,13 +43,23 @@ import build.wallet.testing.shouldBeOk
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.collections.shouldNotContainNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import okio.ByteString.Companion.encodeUtf8
 
 class WalletMetadataServerBackupServiceImplTests : FunSpec({
@@ -59,6 +75,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
   lateinit var storeFactory: EncryptedKeyValueStoreFactoryFake
   lateinit var symmetricKeyEncryptor: SymmetricKeyEncryptorFake
   lateinit var transactionNotesFeatureFlag: TransactionNotesFeatureFlag
+  lateinit var coinControlFeatureFlag: CoinControlFeatureFlag
   lateinit var transactionNotesSyncFrequencySecondsFeatureFlag:
     TransactionNotesSyncFrequencySecondsFeatureFlag
   lateinit var service: WalletMetadataServerBackupServiceImpl
@@ -66,7 +83,23 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
   // FullAccountMock's server-derived metadata account id.
   val metadataAccountId = WalletMetadataAccountId.fromAccountId(FullAccountMock.accountId)
   val sealedSsek: SealedSsek = "sealed-ssek".encodeUtf8()
-  val transactionId = BitcoinTransactionId("txid-1")
+  val transactionId = testTxid("txid-1")
+
+  fun createService() =
+    WalletMetadataServerBackupServiceImpl(
+      accountService = accountService,
+      accountConfigService = accountConfigService,
+      walletMetadataBackupF8eClient = f8eClient,
+      listKeysetsF8eClient = listKeysetsF8eClient,
+      walletMetadataDao = walletMetadataDao,
+      ssekDao = ssekDao,
+      symmetricKeyEncryptor = symmetricKeyEncryptor,
+      encryptedKeyValueStoreFactory = storeFactory,
+      transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
+      transactionNotesSyncFrequencySecondsFeatureFlag =
+        transactionNotesSyncFrequencySecondsFeatureFlag
+    )
 
   beforeTest {
     databaseProvider = BitkeyDatabaseProviderImpl(sqlDriver.factory)
@@ -80,6 +113,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     symmetricKeyEncryptor = SymmetricKeyEncryptorFake()
     transactionNotesFeatureFlag = TransactionNotesFeatureFlag(FeatureFlagDaoFake())
     transactionNotesFeatureFlag.setFlagValue(true)
+    coinControlFeatureFlag = CoinControlFeatureFlag(FeatureFlagDaoFake())
     transactionNotesSyncFrequencySecondsFeatureFlag =
       TransactionNotesSyncFrequencySecondsFeatureFlag(FeatureFlagDaoFake())
 
@@ -93,6 +127,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = storeFactory,
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -135,7 +170,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       .filterIsInstance<build.wallet.worker.RunStrategy.OnEvent>()
     transactionNotesSyncFrequencySecondsFeatureFlag.setFlagValue(DoubleFlag(5.0))
 
-    schedules.forEach { it.observer.shouldNotBeNull() }
+    schedules.map { it.observer }.shouldNotContainNull()
     // The periodic observer reads the flag inside its loop; construction did not create a
     // Periodic with the old fifteen-minute default. Timing behavior is covered by
     // AppWorkerExecutor tests.
@@ -187,7 +222,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     val oldSsek = Ssek(key = SymmetricKeyImpl(raw = "old-raw-ssek".encodeUtf8()))
     val newSealedSsek = "new-sealed-ssek".encodeUtf8()
     val remoteNote = TransactionNote(
-      transactionId = BitcoinTransactionId("remote-tx"),
+      transactionId = testTxid("remote-tx"),
       note = "Remote",
       createdAt = Instant.fromEpochMilliseconds(1),
       updatedAt = Instant.fromEpochMilliseconds(1)
@@ -305,6 +340,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = storeFactory,
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -336,6 +372,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = storeFactory,
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -389,6 +426,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = storeFactory,
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -438,6 +476,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = storeFactory,
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -488,7 +527,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
         accountId = metadataAccountId,
         transactionNotes = setOf(
           TransactionNote(
-            transactionId = BitcoinTransactionId("remote-tx"),
+            transactionId = testTxid("remote-tx"),
             note = "Recovered note",
             createdAt = Instant.fromEpochMilliseconds(1),
             updatedAt = Instant.fromEpochMilliseconds(1)
@@ -526,7 +565,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
         accountId = metadataAccountId,
         transactionNotes = setOf(
           TransactionNote(
-            transactionId = BitcoinTransactionId("remote-tx"),
+            transactionId = testTxid("remote-tx"),
             note = "Remote",
             createdAt = Instant.fromEpochMilliseconds(1),
             updatedAt = Instant.fromEpochMilliseconds(1)
@@ -545,13 +584,13 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
   test("SSEK rotation preserves existing remote notes and tombstones under new key") {
     val oldSealedSsek = "old-sealed-ssek".encodeUtf8()
     val oldSsek = Ssek(key = SymmetricKeyImpl(raw = "old-raw-ssek".encodeUtf8()))
-    val deletedId = BitcoinTransactionId("deleted-tx")
+    val deletedId = testTxid("deleted-tx")
     ssekDao.set(oldSealedSsek, oldSsek)
     val remoteSnapshot = WalletMetadataSnapshot(
       accountId = metadataAccountId,
       transactionNotes = setOf(
         TransactionNote(
-          transactionId = BitcoinTransactionId("remote-tx"),
+          transactionId = testTxid("remote-tx"),
           note = "Preserve me",
           createdAt = Instant.fromEpochMilliseconds(1),
           updatedAt = Instant.fromEpochMilliseconds(2)
@@ -580,12 +619,175 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     rotated.sealedSsek.shouldBe(sealedSsek)
     service.restoreFromPrefetchedBackup(FullAccountMock.accountId, rotated).shouldBeOk { snapshot ->
       snapshot.shouldNotBeNull().transactionNotes
-        .single { it.transactionId == BitcoinTransactionId("remote-tx") }
+        .single { it.transactionId == testTxid("remote-tx") }
         .note.shouldBe("Preserve me")
       snapshot.tombstones.single()
         .shouldBeInstanceOf<WalletMetadataTombstone.DeletedTransactionNote>()
         .transactionId.shouldBe(deletedId)
     }
+  }
+
+  test("same install re-seals the backup under the new descriptor SSEK after Lost Hardware") {
+    // Onboarding sealed the backup under the original SSEK, and this install recorded that key.
+    service.provision(FullAccountMock.accountId, sealedSsek, FullAccountMock.config.f8eEnvironment)
+      .shouldBeOk()
+    f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(sealedSsek)
+
+    // Lost Hardware on the same install: tap 1 stores the new SSEK's plaintext, and the descriptor
+    // upload moves the account's descriptor SSEK to it. The original SSEK is now retired with the
+    // lost hardware.
+    val newSealedSsek = "new-sealed-ssek".encodeUtf8()
+    ssekDao.set(newSealedSsek, Ssek(key = SymmetricKeyImpl(raw = "new-raw-ssek".encodeUtf8())))
+    listKeysetsF8eClient.result = Ok(
+      ListKeysetsResponse(
+        keysets = emptyList(),
+        wrappedSsek = newSealedSsek,
+        descriptorBackups = emptyList(),
+        activeKeysetId = "active"
+      )
+    )
+
+    // The app relaunches on the same install: same local store, new process.
+    service = createService()
+    service.syncPendingBackups().shouldBeOk()
+
+    val resealed = f8eClient.storedBackup.shouldNotBeNull()
+    resealed.sealedSsek.shouldBe(newSealedSsek)
+    service.restoreFromPrefetchedBackup(FullAccountMock.accountId, resealed).shouldBeOk { snapshot ->
+      snapshot.shouldNotBeNull().transactionNotes.single().note.shouldBe("Coffee")
+    }
+  }
+
+  test("the descriptor SSEK is checked once per launch, not on every pass") {
+    service.provision(FullAccountMock.accountId, sealedSsek, FullAccountMock.config.f8eEnvironment)
+      .shouldBeOk()
+
+    service.syncPendingBackups().shouldBeOk()
+    listKeysetsF8eClient.listKeysetsCalls.shouldBe(1)
+
+    // Periodic and edit-triggered passes keep the steady-state shortcut.
+    service.requestBackup(metadataAccountId).shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+    listKeysetsF8eClient.listKeysetsCalls.shouldBe(1)
+
+    // The next launch checks again.
+    service = createService()
+    service.syncPendingBackups().shouldBeOk()
+    listKeysetsF8eClient.listKeysetsCalls.shouldBe(2)
+    f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(sealedSsek)
+  }
+
+  test("a failed descriptor SSEK check doesn't fail the pass, and the next pass checks again") {
+    service.provision(FullAccountMock.accountId, sealedSsek, FullAccountMock.config.f8eEnvironment)
+      .shouldBeOk()
+    val newSealedSsek = "new-sealed-ssek".encodeUtf8()
+    ssekDao.set(newSealedSsek, Ssek(key = SymmetricKeyImpl(raw = "new-raw-ssek".encodeUtf8())))
+    listKeysetsF8eClient.result = Err(HttpError.NetworkError(Throwable("offline")))
+
+    service.syncPendingBackups().shouldBeOk()
+    f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(sealedSsek)
+
+    listKeysetsF8eClient.result = Ok(
+      ListKeysetsResponse(
+        keysets = emptyList(),
+        wrappedSsek = newSealedSsek,
+        descriptorBackups = emptyList(),
+        activeKeysetId = "active"
+      )
+    )
+    service.syncPendingBackups().shouldBeOk()
+    f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(newSealedSsek)
+    listKeysetsF8eClient.listKeysetsCalls.shouldBe(2)
+  }
+
+  test("recordSsekRotation is local only, and the next pass re-seals under the new SSEK") {
+    service.provision(FullAccountMock.accountId, sealedSsek, FullAccountMock.config.f8eEnvironment)
+      .shouldBeOk()
+    // This launch has already checked the descriptor SSEK, so the rotation can't rely on it.
+    service.syncPendingBackups().shouldBeOk()
+    val listKeysetsCallsBefore = listKeysetsF8eClient.listKeysetsCalls
+    val getCallsBefore = f8eClient.getCalls.size
+    val putCallsBefore = f8eClient.putCalls.size
+    val newSealedSsek = "new-sealed-ssek".encodeUtf8()
+    ssekDao.set(newSealedSsek, Ssek(key = SymmetricKeyImpl(raw = "new-raw-ssek".encodeUtf8())))
+
+    service.recordSsekRotation(FullAccountMock.accountId, newSealedSsek).shouldBeOk()
+
+    f8eClient.getCalls.size.shouldBe(getCallsBefore)
+    f8eClient.putCalls.size.shouldBe(putCallsBefore)
+    f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(sealedSsek)
+
+    service.syncPendingBackups().shouldBeOk()
+
+    val resealed = f8eClient.storedBackup.shouldNotBeNull()
+    resealed.sealedSsek.shouldBe(newSealedSsek)
+    service.restoreFromPrefetchedBackup(FullAccountMock.accountId, resealed).shouldBeOk { snapshot ->
+      snapshot.shouldNotBeNull().transactionNotes.single().note.shouldBe("Coffee")
+    }
+    listKeysetsF8eClient.listKeysetsCalls.shouldBe(listKeysetsCallsBefore)
+  }
+
+  test("a rotation recorded while a pass is uploading isn't lost") {
+    service.provision(FullAccountMock.accountId, sealedSsek, FullAccountMock.config.f8eEnvironment)
+      .shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+    val newSealedSsek = "new-sealed-ssek".encodeUtf8()
+    ssekDao.set(newSealedSsek, Ssek(key = SymmetricKeyImpl(raw = "new-raw-ssek".encodeUtf8())))
+    // A local edit the server doesn't have yet, so the next pass uploads.
+    walletMetadataDao.upsertTransactionNote(
+      accountId = metadataAccountId,
+      note = TransactionNote(
+        transactionId = testTxid("txid-2"),
+        note = "Lunch",
+        createdAt = Instant.fromEpochMilliseconds(1),
+        updatedAt = Instant.fromEpochMilliseconds(1)
+      )
+    ).shouldBeOk()
+    service.requestBackup(metadataAccountId).shouldBeOk()
+    val putStarted = CompletableDeferred<Unit>()
+    val releasePut = CompletableDeferred<Unit>()
+    f8eClient.onPut = {
+      putStarted.complete(Unit)
+      releasePut.await()
+    }
+
+    withTimeout(10.seconds) {
+      // A pass that has already read "no pending target" and is uploading under the old key.
+      val sync = async { service.syncPendingBackups() }
+      putStarted.await()
+      f8eClient.onPut = null
+      val rotation = async { service.recordSsekRotation(FullAccountMock.accountId, newSealedSsek) }
+      delay(10.milliseconds)
+      releasePut.complete(Unit)
+      sync.await().shouldBeOk()
+      rotation.await().shouldBeOk()
+    }
+
+    service.syncPendingBackups().shouldBeOk()
+    f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(newSealedSsek)
+  }
+
+  test("a failed local key read after the descriptor check leaves the check for the retry") {
+    service.provision(FullAccountMock.accountId, sealedSsek, FullAccountMock.config.f8eEnvironment)
+      .shouldBeOk()
+    val newSealedSsek = "new-sealed-ssek".encodeUtf8()
+    ssekDao.set(newSealedSsek, Ssek(key = SymmetricKeyImpl(raw = "new-raw-ssek".encodeUtf8())))
+    listKeysetsF8eClient.result = Ok(
+      ListKeysetsResponse(
+        keysets = emptyList(),
+        wrappedSsek = newSealedSsek,
+        descriptorBackups = emptyList(),
+        activeKeysetId = "active"
+      )
+    )
+    ssekDao.getErrResult = Err(Throwable("keystore unavailable"))
+
+    service.syncPendingBackups().shouldBeErrOfType<Error>()
+
+    ssekDao.getErrResult = null
+    service.syncPendingBackups().shouldBeOk()
+    f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(newSealedSsek)
   }
 
   test("reinstall mid-rotation re-rotates the backup to the descriptor SSEK") {
@@ -595,7 +797,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     val oldSealedSsek = "old-sealed-ssek".encodeUtf8()
     val oldSsek = Ssek(key = SymmetricKeyImpl(raw = "old-raw-ssek".encodeUtf8()))
     val remoteNote = TransactionNote(
-      transactionId = BitcoinTransactionId("remote-tx"),
+      transactionId = testTxid("remote-tx"),
       note = "Sealed under the retired key",
       createdAt = Instant.fromEpochMilliseconds(1),
       updatedAt = Instant.fromEpochMilliseconds(1)
@@ -614,6 +816,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = storeFactory,
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -676,6 +879,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = storeFactory,
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -690,7 +894,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
             accountId = metadataAccountId,
             transactionNotes = setOf(
               TransactionNote(
-                transactionId = BitcoinTransactionId("remote-tx"),
+                transactionId = testTxid("remote-tx"),
                 note = "Old note",
                 createdAt = Instant.fromEpochMilliseconds(1),
                 updatedAt = Instant.fromEpochMilliseconds(1)
@@ -726,7 +930,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     // Hardware unseals the old key: notes restore and the rotation completes under the target.
     service.remediateWithUnsealedSsek(FullAccountMock.accountId, oldSealedSsek, oldSsek)
       .shouldBeOk()
-    walletMetadataDao.transactionNote(metadataAccountId, BitcoinTransactionId("remote-tx"))
+    walletMetadataDao.transactionNote(metadataAccountId, testTxid("remote-tx"))
       .shouldBeOk()?.note.shouldBe("Old note")
     f8eClient.storedBackup.shouldNotBeNull().sealedSsek.shouldBe(sealedSsek)
     service.remediation.value.shouldBe(WalletMetadataRemediation.None)
@@ -735,7 +939,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
   test("sync bootstraps an empty fresh install from remote metadata") {
     databaseProvider.database().walletMetadataQueries.clear()
     val remoteNote = TransactionNote(
-      transactionId = BitcoinTransactionId("remote-tx"),
+      transactionId = testTxid("remote-tx"),
       note = "From another device",
       createdAt = Instant.fromEpochMilliseconds(1),
       updatedAt = Instant.fromEpochMilliseconds(2)
@@ -759,7 +963,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
 
   test("sync uploads the union when local and remote contain different records") {
     val remoteNote = TransactionNote(
-      transactionId = BitcoinTransactionId("remote-tx"),
+      transactionId = testTxid("remote-tx"),
       note = "Remote",
       createdAt = Instant.fromEpochMilliseconds(1),
       updatedAt = Instant.fromEpochMilliseconds(2)
@@ -828,7 +1032,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
   test("unsupported remote snapshot version is skipped and never downgraded") {
     f8eClient.getResult = Ok(
       sealedJson(
-        """{"version":2,"accountId":"${metadataAccountId.value}","transactionNotes":[],"tombstones":[],"updatedAt":"1970-01-01T00:00:00Z","futureField":"keep-me"}"""
+        """{"version":3,"accountId":"${metadataAccountId.value}","transactionNotes":[],"tombstones":[],"updatedAt":"1970-01-01T00:00:00Z","futureField":"keep-me"}"""
       )
     )
     service.requestBackup(metadataAccountId).shouldBeOk()
@@ -839,16 +1043,41 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     f8eClient.putCalls shouldBe emptyList()
   }
 
+  test("an unsupported snapshot version on a retired SSEK is checked once per launch") {
+    f8eClient.getResult = Ok(
+      sealedJson(
+        """{"version":3,"accountId":"${metadataAccountId.value}","transactionNotes":[],"tombstones":[],"updatedAt":"1970-01-01T00:00:00Z"}"""
+      )
+    )
+    service.recordSealedSsek(metadataAccountId, sealedSsek).shouldBeOk()
+    val newSealedSsek = "new-sealed-ssek".encodeUtf8()
+    ssekDao.set(newSealedSsek, Ssek(key = SymmetricKeyImpl(raw = "new-raw-ssek".encodeUtf8())))
+    listKeysetsF8eClient.result = Ok(
+      ListKeysetsResponse(
+        keysets = emptyList(),
+        wrappedSsek = newSealedSsek,
+        descriptorBackups = emptyList(),
+        activeKeysetId = "active"
+      )
+    )
+
+    service.syncPendingBackups().shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+
+    listKeysetsF8eClient.listKeysetsCalls.shouldBe(1)
+    f8eClient.putCalls shouldBe emptyList()
+  }
+
   test("invalid remote records are skipped while valid records merge") {
     f8eClient.getResult = Ok(
       sealedJson(
-        """{"version":1,"accountId":"${metadataAccountId.value}","transactionNotes":[{"transactionId":"valid","note":"Good","createdAt":"1970-01-01T00:00:00Z","updatedAt":"1970-01-01T00:00:01Z"},{"transactionId":"","note":"secret invalid content","createdAt":"1970-01-01T00:00:00Z","updatedAt":"1970-01-01T00:00:01Z"}],"tombstones":[],"updatedAt":"1970-01-01T00:00:01Z"}"""
+        """{"version":1,"accountId":"${metadataAccountId.value}","transactionNotes":[{"transactionId":"${testTxid("valid").value}","note":"Good","createdAt":"1970-01-01T00:00:00Z","updatedAt":"1970-01-01T00:00:01Z"},{"transactionId":"","note":"secret invalid content","createdAt":"1970-01-01T00:00:00Z","updatedAt":"1970-01-01T00:00:01Z"}],"tombstones":[],"updatedAt":"1970-01-01T00:00:01Z"}"""
       )
     )
 
     service.syncPendingBackups().shouldBeOk()
 
-    walletMetadataDao.transactionNote(metadataAccountId, BitcoinTransactionId("valid"))
+    walletMetadataDao.transactionNote(metadataAccountId, testTxid("valid"))
       .shouldBeOk()?.note shouldBe "Good"
     // Preserve the malformed server object rather than sanitizing it destructively.
     f8eClient.putCalls.shouldBe(emptyList())
@@ -856,7 +1085,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
 
   test("an edit landing during pull and merge remains pending and is uploaded") {
     val remoteNote = TransactionNote(
-      transactionId = BitcoinTransactionId("remote-tx"),
+      transactionId = testTxid("remote-tx"),
       note = "Remote",
       createdAt = Instant.fromEpochMilliseconds(1),
       updatedAt = Instant.fromEpochMilliseconds(2)
@@ -871,7 +1100,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       )
     )
     val concurrentNote = TransactionNote(
-      transactionId = BitcoinTransactionId("concurrent-tx"),
+      transactionId = testTxid("concurrent-tx"),
       note = "Concurrent",
       createdAt = Instant.fromEpochMilliseconds(3),
       updatedAt = Instant.fromEpochMilliseconds(3)
@@ -906,7 +1135,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     service.syncPendingBackups().shouldBeOk()
     val backup = f8eClient.putCalls.last().second
     val laterLocalNote = TransactionNote(
-      transactionId = BitcoinTransactionId("later-local"),
+      transactionId = testTxid("later-local"),
       note = "Keep me",
       createdAt = Instant.fromEpochMilliseconds(5),
       updatedAt = Instant.fromEpochMilliseconds(5)
@@ -943,12 +1172,13 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = EncryptedKeyValueStoreFactoryFake(),
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
     firstInstallationService.provision(FullAccountMock.accountId, sealedSsek, FullAccountMock.config.f8eEnvironment).shouldBeOk()
     val postRecoveryNote = TransactionNote(
-      transactionId = BitcoinTransactionId("post-recovery-note"),
+      transactionId = testTxid("post-recovery-note"),
       note = "Made after recovery",
       createdAt = Instant.fromEpochMilliseconds(10),
       updatedAt = Instant.fromEpochMilliseconds(10)
@@ -971,6 +1201,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
       symmetricKeyEncryptor = symmetricKeyEncryptor,
       encryptedKeyValueStoreFactory = EncryptedKeyValueStoreFactoryFake(),
       transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
       transactionNotesSyncFrequencySecondsFeatureFlag =
         transactionNotesSyncFrequencySecondsFeatureFlag
     )
@@ -1027,7 +1258,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
 
   test("restoreFromServerBackup fetches, unseals, and persists the restored notes") {
     val remoteNote = TransactionNote(
-      transactionId = BitcoinTransactionId("restored-tx"),
+      transactionId = testTxid("restored-tx"),
       note = "Restored",
       createdAt = Instant.fromEpochMilliseconds(1),
       updatedAt = Instant.fromEpochMilliseconds(2)
@@ -1065,7 +1296,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
           accountId = metadataAccountId,
           transactionNotes = setOf(
             TransactionNote(
-              transactionId = BitcoinTransactionId("restored-tx"),
+              transactionId = testTxid("restored-tx"),
               note = "Restored",
               createdAt = Instant.fromEpochMilliseconds(1),
               updatedAt = Instant.fromEpochMilliseconds(1)
@@ -1103,7 +1334,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
           accountId = WalletMetadataAccountId("someone-elses-account"),
           transactionNotes = setOf(
             TransactionNote(
-              transactionId = BitcoinTransactionId("foreign-tx"),
+              transactionId = testTxid("foreign-tx"),
               note = "Not yours",
               createdAt = Instant.fromEpochMilliseconds(1),
               updatedAt = Instant.fromEpochMilliseconds(1)
@@ -1117,7 +1348,7 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
     service.restoreFromServerBackup(FullAccountMock.accountId).shouldBeErrOfType<Error>()
 
     // The foreign note must not have been persisted locally.
-    walletMetadataDao.transactionNote(metadataAccountId, BitcoinTransactionId("foreign-tx"))
+    walletMetadataDao.transactionNote(metadataAccountId, testTxid("foreign-tx"))
       .shouldBeOk() shouldBe null
   }
 
@@ -1139,12 +1370,393 @@ class WalletMetadataServerBackupServiceImplTests : FunSpec({
 
     service.isRestoring.value shouldBe false
   }
+
+  fun lastUploadedJson(): String = f8eClient.putCalls.last().second.sealedWalletMetadataSnapshot.value
+
+  suspend fun writeCoinControlMetadata() {
+    walletMetadataDao.upsertUtxoLabel(metadataAccountId, savingsLabel).shouldBeOk()
+    walletMetadataDao.deleteUtxoLabel(
+      metadataAccountId,
+      UtxoLabelId("label-deleted"),
+      Instant.fromEpochSeconds(20)
+    ).shouldBeOk()
+    walletMetadataDao.setLabelAssignments(
+      metadataAccountId,
+      setOf(
+        UtxoLabelAssignment(labeledOutPoint, savingsLabel.id, isAssigned = true, Instant.fromEpochSeconds(30)),
+        UtxoLabelAssignment(frozenOutPoint, savingsLabel.id, isAssigned = false, Instant.fromEpochSeconds(31))
+      )
+    ).shouldBeOk()
+    walletMetadataDao.setFreezeStates(
+      metadataAccountId,
+      setOf(UtxoFreezeState(frozenOutPoint, isFrozen = true, Instant.fromEpochSeconds(40)))
+    ).shouldBeOk()
+  }
+
+  test("notes-only snapshots are still uploaded in the v1 format") {
+    f8eClient.storedBackup = sealedBackup(WalletMetadataSnapshot(accountId = metadataAccountId))
+    service.requestBackup(metadataAccountId).shouldBeOk()
+
+    service.syncPendingBackups().shouldBeOk()
+
+    lastUploadedJson().shouldContain("\"version\":1")
+    lastUploadedJson().shouldNotContain("utxoLabels")
+  }
+
+  test("coin control metadata is uploaded as v2 and restores on another device") {
+    writeCoinControlMetadata()
+    val local = walletMetadataDao.snapshot(metadataAccountId).shouldBeOk().shouldNotBeNull()
+    f8eClient.storedBackup = sealedBackup(WalletMetadataSnapshot(accountId = metadataAccountId))
+    service.requestBackup(metadataAccountId).shouldBeOk()
+
+    service.syncPendingBackups().shouldBeOk()
+
+    lastUploadedJson().shouldContain("\"version\":2")
+    val uploaded = f8eClient.putCalls.last().second
+    databaseProvider.database().walletMetadataQueries.clear()
+    service.restoreFromPrefetchedBackup(FullAccountMock.accountId, uploaded).shouldBeOk(local)
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk(local)
+  }
+
+  test("v2 backups that already match local metadata are not re-uploaded") {
+    writeCoinControlMetadata()
+    f8eClient.storedBackup = sealedBackup(WalletMetadataSnapshot(accountId = metadataAccountId))
+    service.requestBackup(metadataAccountId).shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+    f8eClient.putCalls.size.shouldBe(1)
+
+    service.syncPendingBackups().shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+
+    f8eClient.putCalls.size.shouldBe(1)
+  }
+
+  test("remote coin control metadata merges with local edits") {
+    writeCoinControlMetadata()
+    f8eClient.storedBackup = sealedBackup(WalletMetadataSnapshot(accountId = metadataAccountId))
+    service.requestBackup(metadataAccountId).shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+    val remote = f8eClient.putCalls.last().second
+
+    // A second device starts from the backup, then unfreezes the UTXO after the remote freeze.
+    databaseProvider.database().walletMetadataQueries.clear()
+    val unfrozen = UtxoFreezeState(frozenOutPoint, isFrozen = false, Instant.fromEpochSeconds(50))
+    walletMetadataDao.setFreezeStates(metadataAccountId, setOf(unfrozen)).shouldBeOk()
+    f8eClient.storedBackup = remote
+    service.syncPendingBackups().shouldBeOk()
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk { snapshot ->
+      snapshot.shouldNotBeNull().freezeStates.shouldBe(setOf(unfrozen))
+      snapshot.utxoLabels.shouldBe(setOf(savingsLabel))
+    }
+    lastUploadedJson().shouldContain("\"isFrozen\":false")
+  }
+
+  /**
+   * Backs up this device's coin control metadata, then replaces the device with a fresh install
+   * that has only what a completed recovery leaves behind: an active account, the plaintext SSEK
+   * (restored from the cloud backup or unsealed by the hardware tap) and the server backup. Local
+   * metadata, the recorded SSEK and pending sync state are all gone. Returns the backed-up
+   * snapshot.
+   */
+  suspend fun backUpCoinControlMetadataThenReinstall(): WalletMetadataSnapshot {
+    coinControlFeatureFlag.setFlagValue(true)
+    writeCoinControlMetadata()
+    val backedUp = walletMetadataDao.snapshot(metadataAccountId).shouldBeOk().shouldNotBeNull()
+    f8eClient.storedBackup = sealedBackup(WalletMetadataSnapshot(accountId = metadataAccountId))
+    service.requestBackup(metadataAccountId).shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+    lastUploadedJson().shouldContain("\"version\":2")
+
+    databaseProvider.database().walletMetadataQueries.clear()
+    storeFactory = EncryptedKeyValueStoreFactoryFake()
+    ssekDao = SsekDaoFake()
+    ssekDao.set(sealedSsek, Ssek(key = SymmetricKeyImpl(raw = "raw-ssek".encodeUtf8())))
+    service = WalletMetadataServerBackupServiceImpl(
+      accountService = accountService,
+      accountConfigService = accountConfigService,
+      walletMetadataBackupF8eClient = f8eClient,
+      listKeysetsF8eClient = listKeysetsF8eClient,
+      walletMetadataDao = walletMetadataDao,
+      ssekDao = ssekDao,
+      symmetricKeyEncryptor = symmetricKeyEncryptor,
+      encryptedKeyValueStoreFactory = storeFactory,
+      transactionNotesFeatureFlag = transactionNotesFeatureFlag,
+      coinControlFeatureFlag = coinControlFeatureFlag,
+      transactionNotesSyncFrequencySecondsFeatureFlag =
+        transactionNotesSyncFrequencySecondsFeatureFlag
+    )
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk(null)
+    return backedUp
+  }
+
+  test("labels, assignments, deleted labels and locks come back through the post-recovery sync") {
+    // Hardware cloud restore and Lost App recovery don't call a restore method. They rely on this
+    // worker pass, which runs once the recovered account becomes active.
+    val backedUp = backUpCoinControlMetadataThenReinstall()
+    val putsBeforeRestore = f8eClient.putCalls.size
+
+    service.executeWork()
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk { restored ->
+      restored.shouldBe(backedUp)
+      restored.shouldNotBeNull()
+      restored.utxoLabels.shouldBe(setOf(savingsLabel))
+      restored.labelAssignments.map { it.outPoint to it.isAssigned }.toSet().shouldBe(
+        setOf(labeledOutPoint to true, frozenOutPoint to false)
+      )
+      restored.tombstones.shouldContain(
+        WalletMetadataTombstone.DeletedUtxoLabel(
+          labelId = UtxoLabelId("label-deleted"),
+          deletedAt = Instant.fromEpochSeconds(20)
+        )
+      )
+      restored.freezeStates.map { it.outPoint to it.isFrozen }.toSet()
+        .shouldBe(setOf(frozenOutPoint to true))
+    }
+    service.remediation.value.shouldBe(WalletMetadataRemediation.None)
+    // The restored metadata already matches the server, so the fresh install doesn't rewrite it.
+    f8eClient.putCalls.size.shouldBe(putsBeforeRestore)
+  }
+
+  test("social recovery restore brings back labels, assignments, deleted labels and locks") {
+    val backedUp = backUpCoinControlMetadataThenReinstall()
+
+    service.restoreFromServerBackup(FullAccountMock.accountId).shouldBeOk(backedUp)
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk(backedUp)
+  }
+
+  test("a restored deleted-label record removes a stale copy of the label and its assignments") {
+    val backedUp = backUpCoinControlMetadataThenReinstall()
+    // A copy of the label written before it was deleted, for example merged from another device.
+    val staleLabel = UtxoLabel(
+      id = UtxoLabelId("label-deleted"),
+      name = "Old",
+      createdAt = Instant.fromEpochSeconds(1),
+      updatedAt = Instant.fromEpochSeconds(2)
+    )
+    val staleAssignment = UtxoLabelAssignment(
+      outPoint = labeledOutPoint,
+      labelId = staleLabel.id,
+      isAssigned = true,
+      updatedAt = Instant.fromEpochSeconds(3)
+    )
+    walletMetadataDao.upsertUtxoLabel(metadataAccountId, staleLabel).shouldBeOk()
+    walletMetadataDao.setLabelAssignments(metadataAccountId, setOf(staleAssignment)).shouldBeOk()
+
+    service.executeWork()
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk { restored ->
+      restored.shouldNotBeNull()
+      restored.utxoLabels.shouldBe(backedUp.utxoLabels)
+      restored.labelAssignments.map { it.labelId }.shouldNotContain(staleLabel.id)
+    }
+  }
+
+  test("coin control metadata restores and stays backed up while only notes sync is on") {
+    val backedUp = backUpCoinControlMetadataThenReinstall()
+    coinControlFeatureFlag.setFlagValue(false)
+
+    service.executeWork()
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk(backedUp)
+
+    // A later notes-only edit re-uploads everything, coin control records included.
+    walletMetadataDao.upsertTransactionNote(
+      accountId = metadataAccountId,
+      note = TransactionNote(
+        transactionId = testTxid("after-recovery"),
+        note = "Rent",
+        createdAt = Instant.fromEpochSeconds(100),
+        updatedAt = Instant.fromEpochSeconds(100)
+      )
+    ).shouldBeOk()
+    service.requestBackup(metadataAccountId).shouldBeOk()
+    service.syncPendingBackups().shouldBeOk()
+
+    lastUploadedJson().shouldContain("\"version\":2")
+    lastUploadedJson().shouldContain(savingsLabel.id.value)
+    lastUploadedJson().shouldContain("\"isFrozen\":true")
+  }
+
+  test("with both metadata flags off, recovery restores nothing until a flag turns on") {
+    val backedUp = backUpCoinControlMetadataThenReinstall()
+    transactionNotesFeatureFlag.setFlagValue(false)
+    coinControlFeatureFlag.setFlagValue(false)
+    val putsBeforeRestore = f8eClient.putCalls.size
+
+    service.restoreFromServerBackup(FullAccountMock.accountId).shouldBeOk(null)
+    service.executeWork()
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk(null)
+    f8eClient.putCalls.size.shouldBe(putsBeforeRestore)
+
+    coinControlFeatureFlag.setFlagValue(true)
+    service.executeWork()
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk(backedUp)
+    f8eClient.putCalls.size.shouldBe(putsBeforeRestore)
+  }
+
+  test("snapshots over the server size limit stay pending without uploading") {
+    repeat(60) { index ->
+      walletMetadataDao.upsertTransactionNote(
+        accountId = metadataAccountId,
+        note = TransactionNote(
+          transactionId = testTxid("large-$index"),
+          note = "a".repeat(TransactionNote.MAX_NOTE_LENGTH),
+          createdAt = Instant.fromEpochMilliseconds(0),
+          updatedAt = Instant.fromEpochMilliseconds(0)
+        )
+      ).shouldBeOk()
+    }
+    f8eClient.storedBackup = sealedBackup(WalletMetadataSnapshot(accountId = metadataAccountId))
+    service.requestBackup(metadataAccountId).shouldBeOk()
+
+    service.syncPendingBackups().shouldBeOk()
+    f8eClient.putCalls.shouldBe(emptyList())
+
+    repeat(60) { index ->
+      walletMetadataDao.deleteTransactionNote(
+        accountId = metadataAccountId,
+        transactionId = testTxid("large-$index"),
+        deletedAt = Instant.fromEpochSeconds(1)
+      ).shouldBeOk()
+    }
+    service.syncPendingBackups().shouldBeOk()
+
+    f8eClient.putCalls.size.shouldBe(1)
+  }
+
+  test("coin control feature flag alone enables metadata sync") {
+    transactionNotesFeatureFlag.setFlagValue(false)
+    coinControlFeatureFlag.setFlagValue(true)
+    f8eClient.storedBackup = sealedBackup(WalletMetadataSnapshot(accountId = metadataAccountId))
+    service.requestBackup(metadataAccountId).shouldBeOk()
+
+    service.syncPendingBackups().shouldBeOk()
+
+    f8eClient.putCalls.size.shouldBe(1)
+  }
+
+  test("invalid v2 records are skipped while valid records merge without a rewrite") {
+    f8eClient.getResult = Ok(
+      sealedJson(
+        """{"version":2,"accountId":"${metadataAccountId.value}","transactionNotes":[],"tombstones":[],"utxoLabels":[{"id":"label-valid","name":"Savings","inheritsToChange":true,"createdAt":"1970-01-01T00:00:00Z","updatedAt":"1970-01-01T00:00:01Z"},{"id":"label-invalid","name":" ","inheritsToChange":true,"createdAt":"1970-01-01T00:00:00Z","updatedAt":"1970-01-01T00:00:01Z"}],"deletedUtxoLabels":[],"utxos":[{"txid":"","vout":0,"freezeState":{"isFrozen":true,"updatedAt":"1970-01-01T00:00:01Z"}}],"updatedAt":"1970-01-01T00:00:01Z"}"""
+      )
+    )
+
+    service.syncPendingBackups().shouldBeOk()
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk { snapshot ->
+      snapshot.shouldNotBeNull().utxoLabels.map { it.id }.shouldBe(listOf(UtxoLabelId("label-valid")))
+      snapshot.freezeStates.shouldBe(emptySet())
+    }
+    f8eClient.putCalls.shouldBe(emptyList())
+  }
+
+  test("structurally malformed records are skipped while valid records merge without a rewrite") {
+    val epoch = "1970-01-01T00:00:00Z"
+    val later = "1970-01-01T00:00:01Z"
+    f8eClient.getResult = Ok(
+      sealedJson(
+        """{"version":2,"accountId":"${metadataAccountId.value}",""" +
+          """"transactionNotes":[""" +
+          """{"transactionId":"${testTxid("tx-valid").value}","note":"Coffee","createdAt":"$epoch","updatedAt":"$later"},""" +
+          """{"transactionId":"${testTxid("tx-missing-field").value}","note":"Rent","createdAt":"$epoch"}],""" +
+          """"utxoLabels":[""" +
+          """{"id":"label-valid","name":"Savings","inheritsToChange":true,"createdAt":"$epoch","updatedAt":"$later"},""" +
+          """{"id":"label-missing-field","name":"Spending","inheritsToChange":true,"createdAt":"$epoch"}],""" +
+          """"utxos":[""" +
+          """{"txid":"${testTxid("utxo-tx").value}","vout":0,"freezeState":{"updatedAt":"$later"},""" +
+          """"labelAssignments":[{"labelId":"label-valid","isAssigned":true,"updatedAt":"$later"}]},""" +
+          """{"txid":"${testTxid("utxo-tx").value}","vout":"one","freezeState":{"isFrozen":true,"updatedAt":"$later"}},""" +
+          """{"txid":"${testTxid("utxo-tx").value}","vout":1,"freezeState":{"isFrozen":true,"updatedAt":"$later"}}],""" +
+          """"updatedAt":"$later"}"""
+      )
+    )
+
+    service.syncPendingBackups().shouldBeOk()
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk { snapshot ->
+      snapshot.shouldNotBeNull()
+      val noteIds = snapshot.transactionNotes.map { it.transactionId }
+      noteIds.shouldContain(testTxid("tx-valid"))
+      noteIds.shouldNotContain(testTxid("tx-missing-field"))
+      snapshot.utxoLabels.map { it.id }.shouldBe(listOf(UtxoLabelId("label-valid")))
+      snapshot.labelAssignments.map { it.outPoint to it.labelId }
+        .shouldBe(listOf(labeledOutPoint to UtxoLabelId("label-valid")))
+      snapshot.freezeStates.map { it.outPoint }.shouldBe(listOf(frozenOutPoint))
+    }
+    f8eClient.putCalls.shouldBe(emptyList())
+  }
+
+  test("restore drops records with malformed txids and lowercases uppercase txids") {
+    val epoch = "1970-01-01T00:00:00Z"
+    val later = "1970-01-01T00:00:01Z"
+    val validTxid = testTxid("valid")
+    val uppercaseTxid = testTxid("uppercase")
+    val tooShort = "abc123"
+    val notHex = "z".repeat(64)
+    f8eClient.getResult = Ok(
+      sealedJson(
+        """{"version":2,"accountId":"${metadataAccountId.value}",""" +
+          """"transactionNotes":[""" +
+          """{"transactionId":"${validTxid.value}","note":"Valid","createdAt":"$epoch","updatedAt":"$later"},""" +
+          """{"transactionId":"${uppercaseTxid.value.uppercase()}","note":"Upper","createdAt":"$epoch","updatedAt":"$later"},""" +
+          """{"transactionId":"$tooShort","note":"Short","createdAt":"$epoch","updatedAt":"$later"},""" +
+          """{"transactionId":"$notHex","note":"Not hex","createdAt":"$epoch","updatedAt":"$later"}],""" +
+          """"tombstones":[""" +
+          """{"transactionId":"${testTxid("deleted").value.uppercase()}","deletedAt":"$later"},""" +
+          """{"transactionId":"$notHex","deletedAt":"$later"}],""" +
+          """"utxoLabels":[""" +
+          """{"id":"label-valid","name":"Savings","inheritsToChange":true,"createdAt":"$epoch","updatedAt":"$later"}],""" +
+          """"utxos":[""" +
+          """{"txid":"${validTxid.value}","vout":0,"freezeState":{"isFrozen":true,"updatedAt":"$later"}},""" +
+          """{"txid":"${uppercaseTxid.value.uppercase()}","vout":1,"freezeState":{"isFrozen":true,"updatedAt":"$later"},""" +
+          """"labelAssignments":[{"labelId":"label-valid","isAssigned":true,"updatedAt":"$later"}]},""" +
+          """{"txid":"$tooShort","vout":2,"freezeState":{"isFrozen":true,"updatedAt":"$later"},""" +
+          """"labelAssignments":[{"labelId":"label-valid","isAssigned":true,"updatedAt":"$later"}]},""" +
+          """{"txid":"$notHex","vout":3,"freezeState":{"isFrozen":true,"updatedAt":"$later"}}],""" +
+          """"updatedAt":"$later"}"""
+      )
+    )
+
+    service.restoreFromServerBackup(FullAccountMock.accountId).shouldBeOk().shouldNotBeNull()
+
+    walletMetadataDao.snapshot(metadataAccountId).shouldBeOk { snapshot ->
+      snapshot.shouldNotBeNull()
+      snapshot.transactionNotes.map { it.transactionId to it.note }.toSet().shouldBe(
+        setOf(
+          transactionId to "Coffee",
+          validTxid to "Valid",
+          uppercaseTxid to "Upper"
+        )
+      )
+      snapshot.tombstones.shouldBe(
+        setOf(
+          WalletMetadataTombstone.DeletedTransactionNote(
+            transactionId = testTxid("deleted"),
+            deletedAt = Instant.fromEpochSeconds(1)
+          )
+        )
+      )
+      snapshot.freezeStates.map { it.outPoint }.toSet().shouldBe(
+        setOf(WalletUtxoOutPoint(validTxid, 0u), WalletUtxoOutPoint(uppercaseTxid, 1u))
+      )
+      snapshot.labelAssignments.map { it.outPoint }
+        .shouldBe(listOf(WalletUtxoOutPoint(uppercaseTxid, 1u)))
+    }
+  }
 })
+
+/** Deterministic 64-character lowercase hex txid, the format BDK reports. */
+private fun testTxid(tag: String): BitcoinTransactionId =
+  BitcoinTransactionId(tag.encodeUtf8().sha256().hex())
 
 
 private fun WalletMetadataSnapshot.toRaw(): RawWalletMetadataSnapshot =
   RawWalletMetadataSnapshot(
-    version = version,
+    version = 1u,
     accountId = accountId.value,
     transactionNotes = transactionNotes.map { note ->
       RawTransactionNote(
@@ -1167,7 +1779,7 @@ private fun WalletMetadataSnapshot.toRaw(): RawWalletMetadataSnapshot =
 
 @Serializable
 private data class RawWalletMetadataSnapshot(
-  val version: UInt = WalletMetadataSnapshot.CURRENT_VERSION,
+  val version: UInt = 1u,
   val accountId: String,
   val transactionNotes: List<RawTransactionNote> = emptyList(),
   val tombstones: List<RawDeletedTransactionNote> = emptyList(),
@@ -1187,3 +1799,12 @@ private data class RawDeletedTransactionNote(
   val transactionId: String,
   val deletedAt: String,
 )
+
+private val savingsLabel = UtxoLabel(
+  id = UtxoLabelId("label-savings"),
+  name = "Savings",
+  createdAt = Instant.fromEpochSeconds(10),
+  updatedAt = Instant.fromEpochSeconds(11)
+)
+private val labeledOutPoint = WalletUtxoOutPoint(testTxid("utxo-tx"), 0u)
+private val frozenOutPoint = WalletUtxoOutPoint(testTxid("utxo-tx"), 1u)

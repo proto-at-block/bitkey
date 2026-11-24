@@ -88,6 +88,17 @@ font_variants = {
 }
 
 lv_font_conv = find_program('lv_font_conv')
+# Hermit installs lv_font_conv's node@lts runtime on first use, and concurrent
+# first-use installs from the parallel font targets below race in Hermit v0.54
+# (missing-archive error). Every font target waits for this single run. It runs
+# at build time, so configurations that never generate fonts do not need node.
+lv_font_conv_ready = custom_target(
+  'lv_font_conv_ready',
+  output : 'lv_font_conv_ready.txt',
+  command : [lv_font_conv, '--help'],
+  capture : true,
+  build_always_stale : true,
+)
 pngquant = find_program('pngquant', native : true)
 run_command(pngquant, '--version', check : true)
 
@@ -129,6 +140,7 @@ foreach variant_name, font_files : font_variants
         meson.project_source_root() + '/lib/display/ui/fonts/' + slashed_zero_font_file,
         meson.project_source_root() + '/lib/display/ui/fonts/CashSansMono-Regular-v3.ttf',
       ],
+      depends : lv_font_conv_ready,
       build_always_stale : true,
     )
 

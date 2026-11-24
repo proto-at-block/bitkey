@@ -1,9 +1,16 @@
 package build.wallet.ui.components.toast
 
+import build.wallet.ui.components.layout.bottomBar
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -24,6 +31,10 @@ import bitkey.ui.framework_public.generated.resources.inter_medium
 import build.wallet.ui.components.icon.IconImage
 import build.wallet.ui.components.icon.dp
 import build.wallet.ui.components.label.Label
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.layoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneEndPane
+import build.wallet.ui.components.layout.twoPaneEndPane
 import build.wallet.ui.model.toast.ToastModel
 import org.jetbrains.compose.resources.Font
 
@@ -40,15 +51,54 @@ fun Toast(model: ToastModel?) {
     value = model != null
   }
 
-  Box(
+  BoxWithConstraints {
+    if (layoutWidthClass == LayoutWidthClass.Expanded) {
+      FloatingToast(model = currentModel, isVisible = isVisible)
+    } else {
+      Box(
+        modifier = Modifier
+          .animateContentSize()
+          .height(if (isVisible) Dp.Unspecified else 0.dp),
+        contentAlignment = Alignment.BottomCenter
+      ) {
+        ToastComposable(
+          model = currentModel
+        )
+      }
+    }
+  }
+}
+
+/**
+ * The toast on [LayoutWidthClass.Expanded] windows. It takes no height of its own and draws up over
+ * the screen above it, so the screen's content, like buttons pinned to its bottom, stays put. It
+ * keeps clear of a side status bar, like the panes it lines up with, even over a screen that runs
+ * under it.
+ */
+@Composable
+private fun FloatingToast(
+  model: ToastModel?,
+  isVisible: Boolean,
+) {
+  BoxWithConstraints(
     modifier = Modifier
-      .animateContentSize()
-      .height(if (isVisible) Dp.Unspecified else 0.dp),
-    contentAlignment = Alignment.BottomCenter
+      .fillMaxWidth()
+      .height(0.dp)
+      .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+    contentAlignment = Alignment.BottomStart
   ) {
-    ToastComposable(
-      model = currentModel
-    )
+    val endPane = twoPaneEndPane(rowWidth = maxWidth)
+    AnimatedVisibility(
+      visible = isVisible,
+      modifier = Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true),
+      enter = fadeIn() + slideInVertically { height -> height / 2 },
+      exit = fadeOut() + slideOutVertically { height -> height / 2 }
+    ) {
+      FloatingToastComposable(
+        model = model,
+        endPane = endPane
+      )
+    }
   }
 }
 
@@ -96,35 +146,72 @@ internal fun ToastComposable(model: ToastModel?) {
         .padding(start = 24.dp, end = 24.dp)
         .fillMaxWidth()
     ) {
-      model?.leadingIcon?.let { icon ->
-        Box {
-          Box(
-            modifier = Modifier
-              .padding(top = 20.dp, start = 2.dp)
-              .background(model.iconStrokeColor.color(), shape = CircleShape)
-              .size(icon.iconSize.dp - 4.dp, icon.iconSize.dp - 4.dp)
-          ).takeIf { model.iconStrokeColor != ToastModel.IconStrokeColor.Unspecified }
-          IconImage(
-            modifier = Modifier
-              .padding(top = 18.dp, bottom = 34.dp, end = 8.dp),
-            model = icon
-          )
-        }
-      }
-      Label(
-        modifier = Modifier.padding(top = 18.dp, bottom = 34.dp),
-        text = model?.title.orEmpty(),
-        style = TextStyle(
-          fontSize = 16.sp,
-          lineHeight = 24.sp,
-          fontFamily = FontFamily(Font(Res.font.inter_medium)),
-          fontWeight = FontWeight(500),
-          color = Color.White
-        )
-      )
+      ToastContents(model = model, bottomPadding = 34.dp)
     }
   }
 }
+
+/**
+ * The card [FloatingToast] shows: as wide as the right pane, over that pane and lifted off the
+ * bottom edge, rather than an edge-to-edge bar.
+ */
+@Composable
+internal fun FloatingToastComposable(
+  model: ToastModel?,
+  endPane: TwoPaneEndPane,
+) {
+  Row(
+    modifier = Modifier
+      .wrapContentHeight(Alignment.Top, unbounded = true)
+      .fillMaxWidth()
+      .wrapContentWidth(Alignment.Start)
+      .padding(start = endPane.start)
+      .width(endPane.width)
+      .windowInsetsPadding(WindowInsets.bottomBar)
+      .padding(bottom = FloatingToastBottomMargin)
+      .background(Color.Black, shape = RoundedCornerShape(FloatingToastCornerRadius))
+      .padding(start = 24.dp, end = 24.dp)
+  ) {
+    ToastContents(model = model, bottomPadding = 18.dp)
+  }
+}
+
+/** The leading icon and title shared by both toast treatments. */
+@Composable
+private fun RowScope.ToastContents(
+  model: ToastModel?,
+  bottomPadding: Dp,
+) {
+  model?.leadingIcon?.let { icon ->
+    Box {
+      Box(
+        modifier = Modifier
+          .padding(top = 20.dp, start = 2.dp)
+          .background(model.iconStrokeColor.color(), shape = CircleShape)
+          .size(icon.iconSize.dp - 4.dp, icon.iconSize.dp - 4.dp)
+      ).takeIf { model.iconStrokeColor != ToastModel.IconStrokeColor.Unspecified }
+      IconImage(
+        modifier = Modifier
+          .padding(top = 18.dp, bottom = bottomPadding, end = 8.dp),
+        model = icon
+      )
+    }
+  }
+  Label(
+    modifier = Modifier.padding(top = 18.dp, bottom = bottomPadding),
+    text = model?.title.orEmpty(),
+    style = TextStyle(
+      fontSize = 16.sp,
+      lineHeight = 24.sp,
+      fontFamily = FontFamily(Font(Res.font.inter_medium)),
+      fontWeight = FontWeight(500),
+      color = Color.White
+    )
+  )
+}
+
+private val FloatingToastCornerRadius = 18.dp
+private val FloatingToastBottomMargin = 16.dp
 
 private fun ToastModel.IconStrokeColor.color() =
   when (this) {

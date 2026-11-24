@@ -10,6 +10,7 @@ import build.wallet.analytics.events.screen.context.NfcEventTrackerScreenIdConte
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.device.wipe.DeviceWipeEligibilityService
 import build.wallet.device.wipe.InactiveDeviceWipeValidationError
+import build.wallet.device.wipe.PreparedInactiveDeviceWipe
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
 import build.wallet.firmware.FirmwareDeviceInfoDao
@@ -25,7 +26,10 @@ import build.wallet.statemachine.nfc.NfcSessionUIStateMachineProps.HardwareVerif
 import build.wallet.statemachine.send.hardwareconfirmation.HardwareConfirmationContent
 import build.wallet.statemachine.settings.SettingsAppSegment
 import build.wallet.statemachine.settings.full.device.wipedevice.WipeContext
+import build.wallet.statemachine.settings.full.device.wipedevice.WipingDeviceEventTrackerScreenId
 import build.wallet.statemachine.settings.full.device.wipedevice.confirmation.WipingDeviceConfirmationUiState.ConfirmationScreen
+import build.wallet.statemachine.settings.full.device.wipedevice.confirmation.WipingDeviceConfirmationUiState.PreparationFailed
+import build.wallet.statemachine.settings.full.device.wipedevice.confirmation.WipingDeviceConfirmationUiState.PreparingInactiveDeviceWipe
 import build.wallet.statemachine.settings.full.device.wipedevice.confirmation.WipingDeviceConfirmationUiState.WipingDevice
 import com.github.michaelbull.result.fold
 import com.github.michaelbull.result.get
@@ -101,13 +105,66 @@ class WipingDeviceConfirmationUiStateMachineImpl(
               ScanAndWipeConfirmationSheet(
                 onBack = { uiState = state.copy(isShowingScanAndWipeSheet = false) },
                 onConfirmWipeDevice = {
-                  uiState = WipingDevice
+                  uiState = when (val wipeContext = props.wipeContext) {
+                    is WipeContext.InactiveDevice -> PreparingInactiveDeviceWipe(wipeContext)
+                    WipeContext.Default -> WipingDevice()
+                  }
                 }
               )
             } else {
               null
             }
         )
+      }
+
+      is PreparingInactiveDeviceWipe -> {
+        LaunchedEffect(state) {
+          deviceWipeEligibilityService.prepareInactiveDeviceForWipe(
+            account = props.fullAccount,
+            expectedDevice = state.wipeContext.device,
+            bitcoinNetworkType = props.fullAccount?.config?.bitcoinNetworkType
+          ).fold(
+            success = { preparation ->
+              uiState = WipingDevice(preparation)
+            },
+            failure = { error ->
+              uiState = PreparationFailed(error)
+            }
+          )
+        }
+
+        return LoadingBodyModel(
+          id = WipingDeviceEventTrackerScreenId.RESET_DEVICE_CHECKING_ELIGIBILITY,
+          title = "Checking device",
+          description = "This should only take a moment.",
+          onBack = { uiState = ConfirmationScreen() }
+        ).asModalScreen()
+      }
+
+      is PreparationFailed -> {
+        return ErrorFormBodyModel(
+          title = "We couldn’t verify your device is ready to wipe",
+          subline = "Try again before wiping your old Bitkey.",
+          primaryButton = ButtonDataModel(
+            text = "Try again",
+            onClick = {
+              val wipeContext = props.wipeContext as? WipeContext.InactiveDevice
+              uiState = wipeContext?.let(::PreparingInactiveDeviceWipe) ?: ConfirmationScreen()
+            }
+          ),
+          secondaryButton = ButtonDataModel(
+            text = "Cancel",
+            onClick = { uiState = ConfirmationScreen() }
+          ),
+          onBack = { uiState = ConfirmationScreen() },
+          errorData = ErrorData(
+            segment = SettingsAppSegment.Device,
+            actionDescription = "Preparing inactive device wipe",
+            cause = state.error.toError()
+          ),
+          eventTrackerScreenId =
+            WipingDeviceEventTrackerScreenId.RESET_DEVICE_OLD_DEVICE_CHECK_FAILED
+        ).asScreen(ScreenPresentationStyle.Modal)
       }
 
       is WipingDevice -> {
@@ -117,8 +174,13 @@ class WipingDeviceConfirmationUiStateMachineImpl(
           onCancel = {
             uiState = ConfirmationScreen()
           },
+          onPreparationExpired = {
+            val wipeContext = props.wipeContext as? WipeContext.InactiveDevice
+            uiState = wipeContext?.let(::PreparingInactiveDeviceWipe) ?: ConfirmationScreen()
+          },
           isDevicePaired = props.isDevicePaired,
-          wipeContext = props.wipeContext
+          wipeContext = props.wipeContext,
+          preparation = state.preparation
         )
       }
     }
@@ -163,8 +225,10 @@ class WipingDeviceConfirmationUiStateMachineImpl(
     fullAccount: FullAccount?,
     onSuccess: () -> Unit,
     onCancel: () -> Unit,
+    onPreparationExpired: () -> Unit,
     isDevicePaired: Boolean,
     wipeContext: WipeContext = WipeContext.Default,
+    preparation: PreparedInactiveDeviceWipe? = null,
   ): ScreenModel {
     val defaultConfig by remember {
       accountConfigService.activeOrDefaultConfig()
@@ -176,9 +240,6 @@ class WipingDeviceConfirmationUiStateMachineImpl(
         is DefaultAccountConfig -> config.hardwareType ?: HardwareType.W3
         else -> HardwareType.W3
       }
-    val bitcoinNetworkType = fullAccount?.config?.bitcoinNetworkType
-      ?: defaultConfig.bitcoinNetworkType
-
     val (hardwareTypeOverride, hardwareVerification, needsAuth) =
       resolveWipeConfig(wipeContext, isDevicePaired)
     val isW3 = (hardwareTypeOverride ?: hardwareType) == HardwareType.W3
@@ -186,12 +247,13 @@ class WipingDeviceConfirmationUiStateMachineImpl(
       NfcConfirmableSessionUIStateMachineProps(
         session = { session, commands ->
           if (wipeContext is WipeContext.InactiveDevice) {
-            deviceWipeEligibilityService.validateInactiveDeviceForWipe(
-              account = fullAccount,
+            val preparedWipe = checkNotNull(preparation) {
+              "Inactive device wipe requires completed preparation"
+            }
+            deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipe(
+              preparation = preparedWipe,
               session = session,
-              commands = commands,
-              expectedDevice = wipeContext.device,
-              bitcoinNetworkType = bitcoinNetworkType
+              commands = commands
             ).fold(
               success = {},
               failure = { throw it.toNfcException() }
@@ -218,6 +280,14 @@ class WipingDeviceConfirmationUiStateMachineImpl(
           }
         },
         onCancel = onCancel,
+        onError = { error ->
+          if (error.cause is InactiveDeviceWipePreparationExpiredException) {
+            onPreparationExpired()
+            true
+          } else {
+            false
+          }
+        },
         needsAuthentication = needsAuth,
         hardwareVerification = hardwareVerification,
         screenPresentationStyle = ScreenPresentationStyle.Modal,
@@ -269,17 +339,29 @@ class WipingDeviceConfirmationUiStateMachineImpl(
 
 private fun InactiveDeviceWipeValidationError.toNfcException(): NfcException =
   when (this) {
-    InactiveDeviceWipeValidationError.DeviceLocked ->
-      NfcException.CommandErrorUnauthenticated()
-    InactiveDeviceWipeValidationError.WrongDevice ->
-      NfcException.CommandError("Wrong inactive device tapped")
-    InactiveDeviceWipeValidationError.MissingBitcoinNetworkType ->
-      NfcException.CommandError("Unable to verify inactive device without account network")
-    InactiveDeviceWipeValidationError.DeviceCheckFailed ->
-      NfcException.CommandError("Unable to verify inactive device")
-    InactiveDeviceWipeValidationError.OldDeviceSweepPendingConfirmation ->
-      NfcException.CommandError("Inactive device transfer still confirming")
+    InactiveDeviceWipeValidationError.DeviceLocked -> NfcException.CommandErrorUnauthenticated()
+    InactiveDeviceWipeValidationError.PreparationExpired ->
+      NfcException.CommandError(description, cause = InactiveDeviceWipePreparationExpiredException())
+    else -> NfcException.CommandError(description)
   }
+
+private fun InactiveDeviceWipeValidationError.toError(): Error = Error(description)
+
+private val InactiveDeviceWipeValidationError.description: String
+  get() = when (this) {
+    InactiveDeviceWipeValidationError.DeviceLocked -> "Inactive device is locked"
+    InactiveDeviceWipeValidationError.WrongDevice -> "Wrong inactive device tapped"
+    InactiveDeviceWipeValidationError.MissingBitcoinNetworkType ->
+      "Unable to verify inactive device without account network"
+    InactiveDeviceWipeValidationError.DeviceCheckFailed -> "Unable to verify inactive device"
+    InactiveDeviceWipeValidationError.OldDeviceSweepPendingConfirmation ->
+      "Inactive device transfer still confirming"
+    InactiveDeviceWipeValidationError.PreparationExpired -> "Inactive device wipe preparation expired"
+  }
+
+/** Marks the NFC error that should send the flow back to preparation instead of an error screen. */
+private class InactiveDeviceWipePreparationExpiredException :
+  Exception("Inactive device wipe preparation expired")
 
 private data class WipeDeviceConfig(
   val hardwareTypeOverride: HardwareType?,
@@ -317,7 +399,23 @@ private sealed interface WipingDeviceConfirmationUiState {
   ) : WipingDeviceConfirmationUiState
 
   /**
-   * Wiping the device
+   * Running wallet sync and sweep-readiness checks before opening CoreNFC.
    */
-  data object WipingDevice : WipingDeviceConfirmationUiState
+  data class PreparingInactiveDeviceWipe(
+    val wipeContext: WipeContext.InactiveDevice,
+  ) : WipingDeviceConfirmationUiState
+
+  /**
+   * The non-NFC safety checks failed before a final tap began.
+   */
+  data class PreparationFailed(
+    val error: InactiveDeviceWipeValidationError,
+  ) : WipingDeviceConfirmationUiState
+
+  /**
+   * Wiping the device after optional inactive-device preparation.
+   */
+  data class WipingDevice(
+    val preparation: PreparedInactiveDeviceWipe? = null,
+  ) : WipingDeviceConfirmationUiState
 }

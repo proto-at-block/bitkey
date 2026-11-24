@@ -1,0 +1,15 @@
+{
+  "active_keyset_id": "urn:wallet-keyset:00000000000000000000000000",
+  "keysets": [
+    {
+      "keyset_id": "urn:wallet-keyset:00000000000000000000000000",
+      "network": "signet",
+      "app_pub": "02b98a7fb8cc007048625b6446ad49a1b3a722df8c1ca975b87160023e14d19097",
+      "hardware_pub": "0381aaadc8a5e83f4576df823cf22a5b1969cf704a0d5f6f68bd757410c9917aac",
+      "server_pub": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+      "change_commitment": null
+    }
+  ],
+  "wrapped_ssek": null,
+  "descriptor_backups": []
+}

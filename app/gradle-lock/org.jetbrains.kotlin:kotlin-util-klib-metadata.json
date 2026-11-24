@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-util-klib-metadata",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-util-klib-metadata-2.2.20.jar": "bee4901ca53a5a21c0db645901d2b070aff682402417dd5788e0e3593645713b"
+                        "kotlin-util-klib-metadata-2.4.21.jar": "a47f883b82fc3b99fe3d666498b22312628afb5cc1b9b26e8188175be2da6060"
                     }
                 }
             ],

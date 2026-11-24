@@ -642,7 +642,9 @@ void key_manager_thread(void* UNUSED(args)) {
 
   for (;;) {
     ipc_ref_t message = {0};
-    ipc_recv(key_manager_port, &message);
+    ipc_options_t receive_options = ipc_default_recv_opts;
+    receive_options.timeout_ms = key_manager_task_change_commitment_wait_ms();
+    bool received = ipc_recv_opt(key_manager_port, &message, receive_options);
 
 #if 0
     if (sysevent_get(SYSEVENT_BREAK_GLASS_READY)) {
@@ -650,6 +652,11 @@ void key_manager_thread(void* UNUSED(args)) {
       policy_disable();
     }
 #endif
+
+    if (!received) {
+      key_manager_task_change_commitment_tick();
+      continue;
+    }
 
     switch (message.tag) {
       // Unauthenticated commands
@@ -739,8 +746,40 @@ void key_manager_thread(void* UNUSED(args)) {
         key_manager_task_handle_sweep_sign_stream_start(&message);
         break;
       }
+      case IPC_PROTO_BATCH_SWEEP_START_CMD: {
+        key_manager_task_handle_batch_sweep_start(&message);
+        break;
+      }
+      case IPC_PROTO_BATCH_SWEEP_TRANSFER_CMD: {
+        key_manager_task_handle_batch_sweep_transfer(&message);
+        break;
+      }
+      case IPC_PROTO_BATCH_SWEEP_FINALIZE_CMD: {
+        key_manager_task_handle_batch_sweep_finalize(&message);
+        break;
+      }
+      case IPC_PROTO_BATCH_SWEEP_SIGN_CMD: {
+        key_manager_task_handle_batch_sweep_sign(&message);
+        break;
+      }
+      case IPC_PROTO_BATCH_SWEEP_GET_SIGNATURES_CMD: {
+        key_manager_task_handle_batch_sweep_get_signatures(&message);
+        break;
+      }
+      case IPC_PROTO_BATCH_SWEEP_STATUS_CMD: {
+        key_manager_task_handle_batch_sweep_status(&message);
+        break;
+      }
       case IPC_KEY_MANAGER_UXC_SESSION_RESPONSE: {
         key_manager_task_handle_uxc_session_response(&message);
+        break;
+      }
+      case IPC_KEY_MANAGER_CHANGE_COMMITMENT_RESULT: {
+        key_manager_task_handle_change_commitment_result(&message);
+        break;
+      }
+      case IPC_PROTO_DERIVE_CHANGE_COMMITMENT_CMD: {
+        key_manager_task_handle_derive_change_commitment(&message);
         break;
       }
       case IPC_PROTO_SIGN_ACTION_PROOF_CMD: {
@@ -806,6 +845,7 @@ void key_manager_thread(void* UNUSED(args)) {
       default:
         LOGE("Unknown msg: %ld", message.tag);
     }
+    key_manager_task_change_commitment_tick();
   }
 }
 

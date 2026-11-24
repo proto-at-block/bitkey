@@ -440,6 +440,77 @@ resource "aws_ecs_task_definition" "api_user_balance_histogram" {
   }
 }
 
+module "api_analytics_gap_backfill" {
+  count      = var.enable_job_analytics_gap_backfill ? 1 : 0
+  source     = "../../../pieces/ecs-containers"
+  name       = "${var.name}-analytics-gap-backfill"
+  image_name = var.image_name
+  image_tag  = coalesce(var.image_tag, "fake-tag-for-template")
+  namespace  = var.namespace
+  command = concat(
+    ["cron", "analytics-gap-backfill", "--start", "2026-07-13T00:00:00Z", "--end", "2026-08-14T00:00:00Z"],
+    var.analytics_gap_backfill_send ? ["--send"] : [],
+  )
+
+  environment_variables = merge(local.common_env_vars, {
+    SERVER_WALLET_TELEMETRY = "{service_name=${var.name}-analytics-gap-backfill,mode=datadog}"
+    COGNITO_USER_POOL       = var.cognito_user_pool_id
+    COGNITO_CLIENT_ID       = var.cognito_user_pool_client_id
+    SERVER_ZENDESK          = "{mode=test}" //TODO: Pick apart bootstrap dependence on Zendesk,
+    SERVER_LINEAR           = "test"        //TODO: Pick apart bootstrap dependence on Linear,
+  })
+  environment = var.environment
+  secrets = merge(local.common_secrets, {
+    ITERABLE_API_KEY   = data.aws_secretsmanager_secret.fromagerie_iterable_credentials.arn
+    TWILIO_ACCOUNT_SID = "${data.aws_secretsmanager_secret.fromagerie_twilio_credentials.arn}:TWILIO_ACCOUNT_SID::",
+    TWILIO_AUTH_TOKEN  = "${data.aws_secretsmanager_secret.fromagerie_twilio_credentials.arn}:TWILIO_AUTH_TOKEN::",
+    TWILIO_KEY_SID     = "${data.aws_secretsmanager_secret.fromagerie_twilio_credentials.arn}:TWILIO_KEY_SID::",
+    TWILIO_KEY_SECRET  = "${data.aws_secretsmanager_secret.fromagerie_twilio_credentials.arn}:TWILIO_KEY_SECRET::",
+  })
+}
+
+resource "aws_security_group" "api_analytics_gap_backfill" {
+  count       = var.enable_job_analytics_gap_backfill ? 1 : 0
+  name        = "${module.this.id}-analytics-gap-backfill"
+  description = "analytics gap backfill task security group"
+  vpc_id      = module.lookup_vpc.vpc_id
+  egress {
+    from_port        = 0
+    to_port          = 0
+    protocol         = "-1"
+    cidr_blocks      = ["0.0.0.0/0"]
+    ipv6_cidr_blocks = ["::/0"]
+  }
+}
+
+resource "aws_cloudwatch_log_group" "analytics_gap_backfill" {
+  count = var.enable_job_analytics_gap_backfill ? 1 : 0
+  name  = var.namespace == "default" ? "${var.name}-analytics-gap-backfill" : "${var.namespace}/${var.name}-analytics-gap-backfill"
+}
+
+module "api_analytics_gap_backfill_iam" {
+  count     = var.enable_job_analytics_gap_backfill ? 1 : 0
+  source    = "../../../pieces/ecs-iam-roles"
+  namespace = var.namespace
+  name      = "${var.name}-analytics-gap-backfill"
+}
+
+# Analytics gap backfill task definition (one-time job for the Jul-Aug 2026 Segment gap)
+resource "aws_ecs_task_definition" "api_analytics_gap_backfill" {
+  count                    = var.enable_job_analytics_gap_backfill ? 1 : 0
+  family                   = "${module.this.id}-analytics-gap-backfill"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  execution_role_arn       = one(module.api_analytics_gap_backfill_iam[*].exec_role_arn)
+  task_role_arn            = one(module.api_analytics_gap_backfill_iam[*].task_role_arn)
+  container_definitions    = jsonencode(one(module.api_analytics_gap_backfill[*].containers))
+  cpu                      = 512
+  memory                   = 4096
+  runtime_platform {
+    cpu_architecture = "ARM64"
+  }
+}
+
 module "ecs_job_push" {
   source = "../../../models/ecs-service"
 
@@ -913,6 +984,12 @@ resource "aws_iam_role_policy" "task_api_user_balance_histogram" {
   policy = data.aws_iam_policy_document.api_iam_policy.json
 }
 
+resource "aws_iam_role_policy" "task_api_analytics_gap_backfill" {
+  count  = var.enable_job_analytics_gap_backfill ? 1 : 0
+  role   = one(module.api_analytics_gap_backfill_iam[*].task_role_name)
+  policy = data.aws_iam_policy_document.api_iam_policy.json
+}
+
 data "aws_iam_policy_document" "secrets_iam_policy" {
   statement {
     resources = [
@@ -985,6 +1062,12 @@ resource "aws_iam_role_policy" "task_api_migration_secrets" {
 resource "aws_iam_role_policy" "task_api_user_balance_histogram_secrets" {
   count  = var.enable_job_user_balance_histogram ? 1 : 0
   role   = one(module.api_user_balance_histogram_iam[*].exec_role_name)
+  policy = data.aws_iam_policy_document.secrets_iam_policy.json
+}
+
+resource "aws_iam_role_policy" "task_api_analytics_gap_backfill_secrets" {
+  count  = var.enable_job_analytics_gap_backfill ? 1 : 0
+  role   = one(module.api_analytics_gap_backfill_iam[*].exec_role_name)
   policy = data.aws_iam_policy_document.secrets_iam_policy.json
 }
 
@@ -1069,6 +1152,14 @@ module "task_api_user_balance_histogram_table_policy" {
   source = "../../../pieces/dynamodb-iam-policy"
 
   role        = one(module.api_user_balance_histogram_iam[*].task_role_name)
+  table_names = local.table_name_list
+}
+
+module "task_api_analytics_gap_backfill_table_policy" {
+  count  = var.enable_job_analytics_gap_backfill ? 1 : 0
+  source = "../../../pieces/dynamodb-iam-policy"
+
+  role        = one(module.api_analytics_gap_backfill_iam[*].task_role_name)
   table_names = local.table_name_list
 }
 

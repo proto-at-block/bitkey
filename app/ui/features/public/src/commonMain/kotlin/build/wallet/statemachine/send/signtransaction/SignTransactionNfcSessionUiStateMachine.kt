@@ -87,6 +87,8 @@ data class SignTransactionNfcSessionUiProps(
   val onError: (NfcException) -> Boolean = { false },
   val eventTrackerContext: NfcEventTrackerScreenIdContext = SIGN_TRANSACTION,
   val showNativeSheetOnIos: Boolean = true,
+  /** Name for the Bitkey in the tap prompt, e.g. "old Bitkey". Defaults to "Bitkey". */
+  val tapPromptDeviceName: String? = null,
   val confirmationContent: HardwareConfirmationContent = HardwareConfirmationContent.SignTransaction,
   val pendingBodyModel: (
     (

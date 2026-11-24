@@ -9,12 +9,14 @@ import co.touchlab.kermit.LogWriter
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.equals.shouldBeEqual
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.statement.HttpReceivePipeline
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.http.ContentType
@@ -22,6 +24,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.headers
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -162,5 +168,25 @@ class F8eHttpClientLoggerTests : FunSpec({
 
     responseTag.shouldBeEqual("prod-tests-f8e-log")
     responseMessage.shouldBeEqual("RESPONSE: My Test Request - POST /api/test/endpoint - 200")
+  }
+
+  test("production logs the response when the call is cancelled while receiving it") {
+    logs.clear()
+    http = createClient {
+      tag = "prod-tests-f8e-log"
+      debug = false
+    }.apply {
+      receivePipeline.intercept(HttpReceivePipeline.After) {
+        currentCoroutineContext().cancel()
+        yield()
+      }
+    }
+
+    launch { http.shouldNotBeNull().post("/api/test/endpoint") }.join()
+
+    logs.map { it.message }.shouldContainExactly(
+      "REQUEST: POST /api/test/endpoint",
+      "RESPONSE: POST /api/test/endpoint - 200"
+    )
   }
 })

@@ -13,6 +13,7 @@ kotlin {
   sourceSets {
     commonMain {
       dependencies {
+        implementation(projects.libs.chaincodeDelegationPublic)
         implementation(projects.domain.databasePublic)
         implementation(projects.domain.hardwarePublic)
         implementation(projects.domain.inAppSecurityPublic)
@@ -24,6 +25,7 @@ kotlin {
         implementation(projects.libs.platformPublic)
         implementation(projects.domain.securityCenterPublic)
         implementation(projects.domain.walletmigrationPublic)
+        implementation(projects.shared.priceChartPublic)
       }
     }
 
@@ -35,6 +37,7 @@ kotlin {
 
     commonTest {
       dependencies {
+        implementation(projects.libs.chaincodeDelegationFake)
         implementation(projects.domain.accountFake)
         implementation(projects.domain.authFake)
         implementation(projects.domain.availabilityFake)
@@ -58,6 +61,7 @@ kotlin {
         implementation(projects.domain.coachmarkFake)
         implementation(projects.domain.walletmigrationFake)
         implementation(projects.domain.featureFlagFake)
+        implementation(projects.shared.priceChartFake)
       }
     }
 

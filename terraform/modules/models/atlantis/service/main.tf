@@ -48,6 +48,10 @@ module "atlantis" {
       value = "true",
     },
     {
+      name  = "ATLANTIS_EMOJI_REACTION",
+      value = "eyes",
+    },
+    {
       name  = "ATLANTIS_ALLOW_DRAFT_PRS",
       value = "true",
     },

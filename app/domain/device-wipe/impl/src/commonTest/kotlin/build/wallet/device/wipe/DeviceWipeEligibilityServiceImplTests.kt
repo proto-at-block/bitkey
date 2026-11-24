@@ -49,7 +49,10 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.get
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.nulls.shouldNotBeNull
 import app.cash.turbine.Turbine
+import kotlin.time.TestTimeSource
+import kotlin.time.Duration.Companion.seconds
 
 class DeviceWipeEligibilityServiceImplTests : FunSpec({
   val firmwareDeviceInfoDao = FirmwareDeviceInfoDaoFake()
@@ -57,13 +60,15 @@ class DeviceWipeEligibilityServiceImplTests : FunSpec({
   val bitcoinBlockchain = BitcoinBlockchainMock(turbine = { name -> Turbine(name = name) })
   val sweepService = SweepServiceMock()
   val w3UpgradeDeviceHistoryRepository = W3UpgradeDeviceHistoryRepositoryFake()
+  val timeSource = TestTimeSource()
 
   val service = DeviceWipeEligibilityServiceImpl(
     firmwareDeviceInfoDao = firmwareDeviceInfoDao,
     bitcoinWalletService = bitcoinWalletService,
     bitcoinBlockchain = bitcoinBlockchain,
     sweepService = sweepService,
-    w3UpgradeDeviceHistoryRepository = w3UpgradeDeviceHistoryRepository
+    w3UpgradeDeviceHistoryRepository = w3UpgradeDeviceHistoryRepository,
+    timeSource = timeSource
   )
 
   val spendingWallet = SpendingWalletMock(turbine = { name -> Turbine(name = name) })
@@ -145,101 +150,137 @@ class DeviceWipeEligibilityServiceImplTests : FunSpec({
     ).shouldBe(Err(DeviceWipeEligibilityError.UnknownDevice))
   }
 
-  test("final inactive validation allows fingerprint match") {
-    service.validateInactiveDeviceForWipe(
+  test("preparation runs safety checks before final NFC validation") {
+    val preparation = service.prepareInactiveDeviceForWipe(
       account = w3AccountWithInactiveFingerprint("e5ff120e"),
-      session = NfcSessionFake(),
-      commands = nfcCommands(serial = "old-serial"),
       expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
       bitcoinNetworkType = SIGNET
+    ).get().shouldNotBeNull()
+
+    preparation.shouldBe(
+      PreparedInactiveDeviceWipe(
+        expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
+        bitcoinNetworkType = SIGNET,
+        preparedAt = timeSource.markNow()
+      )
+    )
+
+    service.validatePreparedInactiveDeviceForWipe(
+      preparation = preparation,
+      session = NfcSessionFake(),
+      commands = nfcCommands(serial = "old-serial")
     ).shouldBeOk(Unit)
   }
 
-  test("final inactive validation allows non-W3 inactive device") {
-    service.validateInactiveDeviceForWipe(
-      account = w1AccountWithInactiveFingerprint("e5ff120e"),
-      session = NfcSessionFake(),
-      commands = nfcCommands(serial = "old-serial"),
+  test("final inactive validation rejects preparation older than validity window") {
+    val preparation = service.prepareInactiveDeviceForWipe(
+      account = w3AccountWithInactiveFingerprint("e5ff120e"),
       expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
       bitcoinNetworkType = SIGNET
+    ).get().shouldNotBeNull()
+
+    timeSource += 61.seconds
+
+    service.validatePreparedInactiveDeviceForWipe(
+      preparation = preparation,
+      session = NfcSessionFake(),
+      commands = nfcCommands(serial = "old-serial")
+    ).shouldBe(Err(InactiveDeviceWipeValidationError.PreparationExpired))
+  }
+
+  test("final inactive validation accepts preparation inside validity window") {
+    val preparation = service.prepareInactiveDeviceForWipe(
+      account = w3AccountWithInactiveFingerprint("e5ff120e"),
+      expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
+      bitcoinNetworkType = SIGNET
+    ).get().shouldNotBeNull()
+
+    timeSource += 59.seconds
+
+    service.validatePreparedInactiveDeviceForWipe(
+      preparation = preparation,
+      session = NfcSessionFake(),
+      commands = nfcCommands(serial = "old-serial")
     ).shouldBeOk(Unit)
+  }
+
+  test("preparation allows non-W3 inactive device") {
+    service.prepareInactiveDeviceForWipe(
+      account = w1AccountWithInactiveFingerprint("e5ff120e"),
+      expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
+      bitcoinNetworkType = SIGNET
+    ).shouldBeOk()
   }
 
   test("final inactive validation rejects fingerprint mismatch") {
-    service.validateInactiveDeviceForWipe(
-      account = w3AccountWithInactiveFingerprint("e5ff120e"),
-      session = NfcSessionFake(),
-      commands = nfcCommands(serial = "other-serial"),
-      expectedDevice = oldW1Device(hardwareFingerprint = "other-fingerprint"),
-      bitcoinNetworkType = SIGNET
-    ).shouldBe(Err(InactiveDeviceWipeValidationError.WrongDevice))
-  }
-
-  test("final old-W1 validation allows fingerprint match when serial is unavailable") {
-    service.validateInactiveDeviceForWipe(
-      account = w3AccountWithInactiveFingerprint("e5ff120e"),
-      session = NfcSessionFake(),
-      commands = nfcCommands(),
-      expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
-      bitcoinNetworkType = SIGNET
-    ).shouldBeOk(Unit)
-  }
-
-  test("final old-W1 validation rejects fingerprint mismatch when serial is unavailable") {
-    service.validateInactiveDeviceForWipe(
+    val preparation = service.prepareInactiveDeviceForWipe(
       account = w3AccountWithInactiveFingerprint("other-fingerprint"),
-      session = NfcSessionFake(),
-      commands = nfcCommands(),
       expectedDevice = oldW1Device(hardwareFingerprint = "other-fingerprint"),
       bitcoinNetworkType = SIGNET
+    ).get().shouldNotBeNull()
+
+    service.validatePreparedInactiveDeviceForWipe(
+      preparation = preparation,
+      session = NfcSessionFake(),
+      commands = nfcCommands(serial = "other-serial")
     ).shouldBe(Err(InactiveDeviceWipeValidationError.WrongDevice))
   }
 
-  test("final old-W1 validation requires network when serial is unavailable") {
-    service.validateInactiveDeviceForWipe(
+  test("preparation requires network before opening NFC") {
+    service.prepareInactiveDeviceForWipe(
       account = w3AccountWithInactiveFingerprint(),
-      session = NfcSessionFake(),
-      commands = nfcCommands(),
       expectedDevice = oldW1Device(),
       bitcoinNetworkType = null
     ).shouldBe(Err(InactiveDeviceWipeValidationError.MissingBitcoinNetworkType))
   }
 
   test("final inactive validation treats unauthenticated spending key as device locked") {
-    service.validateInactiveDeviceForWipe(
+    val preparation = service.prepareInactiveDeviceForWipe(
       account = w3AccountWithInactiveFingerprint("e5ff120e"),
+      expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
+      bitcoinNetworkType = SIGNET
+    ).get().shouldNotBeNull()
+
+    service.validatePreparedInactiveDeviceForWipe(
+      preparation = preparation,
       session = NfcSessionFake(),
       commands = nfcCommandsWithInitialSpendingKeyError(
         initialSpendingKeyError = NfcException.CommandErrorUnauthenticated()
-      ),
-      expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
-      bitcoinNetworkType = SIGNET
+      )
     ).shouldBe(Err(InactiveDeviceWipeValidationError.DeviceLocked))
   }
 
   test("final inactive validation treats generic spending key NFC failure as device check failed") {
-    service.validateInactiveDeviceForWipe(
+    val preparation = service.prepareInactiveDeviceForWipe(
       account = w3AccountWithInactiveFingerprint("e5ff120e"),
+      expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
+      bitcoinNetworkType = SIGNET
+    ).get().shouldNotBeNull()
+
+    service.validatePreparedInactiveDeviceForWipe(
+      preparation = preparation,
       session = NfcSessionFake(),
       commands = nfcCommandsWithInitialSpendingKeyError(
         initialSpendingKeyError = NfcException.UnknownError("failed")
-      ),
-      expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
-      bitcoinNetworkType = SIGNET
+      )
     ).shouldBe(Err(InactiveDeviceWipeValidationError.DeviceCheckFailed))
   }
 
-  test("final old-W1 validation rejects wrong hardware type") {
-    service.validateInactiveDeviceForWipe(
+  test("final inactive validation rejects wrong hardware type") {
+    val preparation = service.prepareInactiveDeviceForWipe(
       account = w3AccountWithInactiveFingerprint(),
-      session = NfcSessionFake(),
-      commands = nfcCommands(hwRevision = "w3a-core-evt"),
       expectedDevice = oldW1Device(),
       bitcoinNetworkType = SIGNET
+    ).get().shouldNotBeNull()
+
+    service.validatePreparedInactiveDeviceForWipe(
+      preparation = preparation,
+      session = NfcSessionFake(),
+      commands = nfcCommands(hwRevision = "w3a-core-evt")
     ).shouldBe(Err(InactiveDeviceWipeValidationError.WrongDevice))
   }
 
-  test("final old-W1 validation reports pending sweep confirmations") {
+  test("preparation reports pending sweep confirmations") {
     w3UpgradeDeviceHistoryRepository.setOldDeviceHistory(
       hardwareFingerprint = "e5ff120e",
       oldW1SweepStatus = OldW1SweepStatus.CONFIRMATIONS_REQUIRED,
@@ -250,10 +291,8 @@ class DeviceWipeEligibilityServiceImplTests : FunSpec({
       transactions = immutableListOf(confirmedTransaction(id = "sweep-txid", blockHeight = 101))
     )
 
-    service.validateInactiveDeviceForWipe(
+    service.prepareInactiveDeviceForWipe(
       account = w3AccountWithInactiveFingerprint("e5ff120e"),
-      session = NfcSessionFake(),
-      commands = nfcCommands(serial = "old-serial"),
       expectedDevice = oldW1Device(hardwareFingerprint = "e5ff120e"),
       bitcoinNetworkType = SIGNET
     ).shouldBe(Err(InactiveDeviceWipeValidationError.OldDeviceSweepPendingConfirmation))

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.hot-reload:hot-reload-gradle-plugin",
     "components": [
         {
-            "version": "1.0.0",
+            "version": "1.1.1",
             "variants": [
                 {
                     "artifacts": {
-                        "hot-reload-gradle-plugin-1.0.0.jar": "3551b2a31d84ecf95ad140cfdc5b04b3b6b506bf1566187adef9b91a05c66b04"
+                        "hot-reload-gradle-plugin-1.1.1.jar": "c84ad68b3cf9e7f1d18f8dea4e5097a3ce9860020fa55034254f009c0de69dd3"
                     }
                 }
             ],

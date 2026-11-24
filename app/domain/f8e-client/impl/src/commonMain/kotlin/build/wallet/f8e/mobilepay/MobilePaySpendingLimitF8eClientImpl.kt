@@ -15,7 +15,6 @@ import build.wallet.f8e.client.plugins.withEnvironment
 import build.wallet.f8e.logging.withDescription
 import build.wallet.ktor.result.EmptyRequestBody
 import build.wallet.ktor.result.EmptyResponseBody
-import build.wallet.ktor.result.NetworkingError
 import build.wallet.ktor.result.RedactedRequestBody
 import build.wallet.ktor.result.bodyResult
 import build.wallet.ktor.result.catching
@@ -41,7 +40,7 @@ class MobilePaySpendingLimitF8eClientImpl(
     limit: SpendingLimit,
     proof: PrivilegedActionProof,
     locale: Locale,
-  ): Result<Unit, NetworkingError> {
+  ): Result<Unit, Error> {
     return f8eHttpClient
       .authenticated()
       .bodyResult<EmptyResponseBody> {
@@ -58,6 +57,7 @@ class MobilePaySpendingLimitF8eClientImpl(
         }
       }
       .mapUnit()
+      .mapError { it.toChangeCommitmentError() }
   }
 
   override suspend fun disableMobilePay(

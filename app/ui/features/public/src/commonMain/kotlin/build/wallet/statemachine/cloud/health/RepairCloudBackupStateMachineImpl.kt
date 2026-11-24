@@ -97,7 +97,7 @@ class RepairCloudBackupStateMachineImpl(
         CloudSignInFailedScreenModel(
           onContactSupport = {
             state = ShowingCustomerSupportUiState(
-              urlString = "https://support.bitkey.world/hc/en-us"
+              urlString = "https://support.bitkey.world/hc"
             )
           },
           onTryAgain = {

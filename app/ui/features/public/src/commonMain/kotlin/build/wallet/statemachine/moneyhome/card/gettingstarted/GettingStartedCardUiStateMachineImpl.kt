@@ -79,8 +79,10 @@ class GettingStartedCardUiStateMachineImpl(
       }
     }
 
-    // Clear tasks when all are complete
-    if (uiState.activeTasks.isNotEmpty() && uiState.activeTasks.all { it.state == Complete }) {
+    // Add bitcoin is hidden along with Buy, so it shouldn't hold the card open either.
+    val visibleTasks = uiState.activeTasks.filterNot { it.id == AddBitcoin && !props.isBuyVisible }
+
+    if (uiState.activeTasks.areAllComplete()) {
       LaunchedEffect("clear-tasks", props.showUpdateFirmwareTile) {
         // Pause briefly to show the completed state before clearing.
         delay(1.seconds)
@@ -90,15 +92,24 @@ class GettingStartedCardUiStateMachineImpl(
           }
           .logFailure { "Error clearing onboarding tasks table" }
       }
+    } else if (visibleTasks.areAllComplete()) {
+      // Only a hidden Add bitcoin task is left. Clear the completed tasks so they don't stay on
+      // Home, but keep Add bitcoin so its listener still tracks funding and finishes Getting
+      // Started once the wallet is funded.
+      LaunchedEffect("clear-completed-tasks") {
+        delay(1.seconds)
+        gettingStartedTaskDao.clearCompletedTasks()
+          .logFailure { "Error clearing completed onboarding tasks" }
+      }
     }
 
-    return if (uiState.activeTasks.isNotEmpty() || props.showUpdateFirmwareTile) {
+    return if (visibleTasks.isNotEmpty() || props.showUpdateFirmwareTile) {
       GettingStartedCardModel(
         firmwareUpdateTile =
           props.showUpdateFirmwareTile.takeIf { it }
             ?.let { FirmwareUpdateGettingStartedTileModel(onClick = props.onUpdateFirmware) },
         taskModels =
-          uiState.activeTasks.map {
+          visibleTasks.map {
             GettingStartedTaskRowModel(
               task = it,
               isEnabled = it.isEnabled(appFunctionalityStatus),
@@ -110,6 +121,10 @@ class GettingStartedCardUiStateMachineImpl(
       null
     }
   }
+
+  /** Whether there are tasks and every one is complete. */
+  private fun List<GettingStartedTask>.areAllComplete() =
+    isNotEmpty() && all { it.state == Complete }
 
   private fun GettingStartedTask.isEnabled(appFunctionalityStatus: AppFunctionalityStatus) =
     when (id) {

@@ -2,11 +2,11 @@
     "module-identifier": "org.junit.jupiter:junit-jupiter-api",
     "components": [
         {
-            "version": "5.8.2",
+            "version": "5.13.4",
             "variants": [
                 {
                     "artifacts": {
-                        "junit-jupiter-api-5.8.2.jar": "1808ee87e0f718cd6e25f3b75afc17956ac8a3edc48c7e9bab9f19f9a79e3801"
+                        "junit-jupiter-api-5.13.4.jar": "d1bb81abfd9e03418306b4e6a3390c8db52c58372e749c2980ac29f0c08278f1"
                     }
                 }
             ],

@@ -2,9 +2,12 @@
 
 package build.wallet.ui.components.button
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
@@ -17,6 +20,9 @@ import build.wallet.compose.coroutines.rememberStableCoroutineScope
 import build.wallet.statemachine.core.Icon
 import build.wallet.ui.components.icon.Icon
 import build.wallet.ui.components.loading.LoadingBadge
+import build.wallet.ui.components.screen.fadeThroughEnter
+import build.wallet.ui.components.screen.fadeThroughExit
+import build.wallet.ui.components.screen.fadeThroughSizeSpec
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.sheet.LocalSheetCloser
 import build.wallet.ui.compose.buttonTestTag
@@ -48,7 +54,8 @@ fun Button(
       leadingIcon = leadingIcon,
       treatment = treatment,
       size = size,
-      onClick = model.onClick
+      onClick = model.onClick,
+      animateContentChanges = animateContentChanges
     )
   }
 }
@@ -58,6 +65,8 @@ fun Button(
  * loading indicator will be shown, without changing button's size (based on otherwise shown content).
  * When [isLoading] is `true`, the [onClick] is disabled. [isLoading] is useful for showing some
  * loading state if clicking the button results in an async operation.
+ * @param animateContentChanges - if `true`, a change to [text] or [leadingIcon] crossfades and the
+ * button resizes smoothly to fit, instead of changing at once.
  */
 @Composable
 fun Button(
@@ -69,6 +78,7 @@ fun Button(
   treatment: Treatment = Primary,
   size: Size = Regular,
   onClick: Click,
+  animateContentChanges: Boolean = false,
 ) {
   // when the onClick is of type [Click.SheetClosingClick], we need to close the sheet first and then
   // invoke the onClick callback.
@@ -100,7 +110,8 @@ fun Button(
         size = size,
         enabled = enabled
       ),
-    onClick = clickHandler
+    onClick = clickHandler,
+    animateContentChanges = animateContentChanges
   )
 }
 
@@ -113,8 +124,8 @@ fun Button(
   leadingIcon: Icon? = null,
   isLoading: Boolean = false,
   enabled: Boolean = true,
+  animateContentChanges: Boolean = false,
 ) {
-  val disabledContentAlpha = 0.3f
   val textToRender = if (style.isAllCaps) text.uppercase() else text
 
   Button(
@@ -125,22 +136,56 @@ fun Button(
     resolvedTestTag = buttonTestTag(text),
     onClick = onClick
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      leadingIcon?.let {
-        Icon(
-          icon = leadingIcon,
-          size = style.iconSize,
-          color = style.iconColor,
-          modifier = if (enabled) Modifier else Modifier.alpha(disabledContentAlpha)
-        )
-        if (textToRender.isNotBlank()) Spacer(modifier = Modifier.width(style.iconGap))
+    if (animateContentChanges) {
+      // Keyed on what's drawn, so a new click handler alone doesn't crossfade.
+      AnimatedContent(
+        targetState = ButtonContentModel(text = textToRender, leadingIcon = leadingIcon),
+        transitionSpec = {
+          fadeThroughEnter() togetherWith fadeThroughExit() using
+            SizeTransform(clip = false) { _, _ -> fadeThroughSizeSpec() }
+        },
+        contentAlignment = Alignment.Center,
+        label = "button-content"
+      ) { content ->
+        ButtonContent(content = content, style = style, enabled = enabled)
       }
-      Label(
-        text = textToRender,
-        style = style.textStyle,
-        modifier = if (enabled) Modifier else Modifier.alpha(disabledContentAlpha)
+    } else {
+      ButtonContent(
+        content = ButtonContentModel(text = textToRender, leadingIcon = leadingIcon),
+        style = style,
+        enabled = enabled
       )
     }
+  }
+}
+
+private data class ButtonContentModel(
+  val text: String,
+  val leadingIcon: Icon?,
+)
+
+@Composable
+private fun ButtonContent(
+  content: ButtonContentModel,
+  style: ButtonStyle,
+  enabled: Boolean,
+) {
+  val disabledContentAlpha = 0.3f
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    content.leadingIcon?.let {
+      Icon(
+        icon = it,
+        size = style.iconSize,
+        color = style.iconColor,
+        modifier = if (enabled) Modifier else Modifier.alpha(disabledContentAlpha)
+      )
+      if (content.text.isNotBlank()) Spacer(modifier = Modifier.width(style.iconGap))
+    }
+    Label(
+      text = content.text,
+      style = style.textStyle,
+      modifier = if (enabled) Modifier else Modifier.alpha(disabledContentAlpha)
+    )
   }
 }
 
@@ -169,12 +214,15 @@ internal fun Button(
           enabled = enabled && !isLoading,
           onClick = onClick
         )
-        .clip(style.shape)
-        .thenIf(!style.isTextButton) {
-          Modifier.background(
-            color = style.backgroundColor,
-            shape = style.shape
-          )
+        // Only clip buttons that draw a background. Clipping backgroundless buttons to the pill
+        // shape crops the leading/trailing characters of long labels that fill the button width.
+        .thenIf(style.hasBackground) {
+          Modifier
+            .clip(style.shape)
+            .background(
+              color = style.backgroundColor,
+              shape = style.shape
+            )
         },
     contentAlignment = Alignment.Center
   ) {

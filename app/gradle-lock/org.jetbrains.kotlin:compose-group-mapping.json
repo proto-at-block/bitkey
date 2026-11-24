@@ -1,0 +1,18 @@
+{
+    "module-identifier": "org.jetbrains.kotlin:compose-group-mapping",
+    "components": [
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "compose-group-mapping-2.4.21.jar": "45bb5caf737fb50cf96fd67f4a45aff8a75cae387333a5be80ad29523442d327"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-toolchain"
+            ]
+        }
+    ]
+}

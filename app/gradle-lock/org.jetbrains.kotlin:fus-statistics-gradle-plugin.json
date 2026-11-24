@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:fus-statistics-gradle-plugin",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "fus-statistics-gradle-plugin-2.2.20-gradle813.jar": "3a69595b6c75fbf92d320168745c698ff7114b8607841050d48498823006e871"
+                        "fus-statistics-gradle-plugin-2.4.21-gradle96.jar": "44a07b9203eb2c75ceb2d33327f89b991f2d35095a96a0f1c224a012c5465367"
                     }
                 }
             ],

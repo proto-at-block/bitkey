@@ -12,8 +12,8 @@ import build.wallet.bitkey.spending.PrivateSpendingKeysetMock
 import build.wallet.bitkey.spending.SpendingKeysetMock
 import build.wallet.coroutines.createBackgroundScope
 import build.wallet.coroutines.turbine.awaitNoEvents
+import build.wallet.coroutines.turbine.awaitUntil
 import build.wallet.platform.app.AppSessionManagerFake
-import build.wallet.platform.random.UuidGeneratorFake
 import build.wallet.recovery.sweep.SweepGenerator.SweepGeneratorError
 import build.wallet.recovery.sweep.SweepGenerator.SweepGeneratorError.ErrorSyncingSpendingWallet
 import build.wallet.recovery.sweep.SweepService.SweepError.NoFundsToSweep
@@ -39,7 +39,6 @@ class SweepServiceImplTests : FunSpec({
   val sweepGenerator = SweepGeneratorMock()
   val accountService = AccountServiceFake()
   val appSessionManager = AppSessionManagerFake()
-  val uuidGenerator = UuidGeneratorFake()
 
   val availableSweep = listOf(
     SweepPsbt(
@@ -68,15 +67,13 @@ class SweepServiceImplTests : FunSpec({
     SweepServiceImpl(
       accountService = accountService,
       sweepGenerator = sweepGenerator,
-      sweepSyncFrequency = SweepSyncFrequency(syncFrequency),
-      uuidGenerator = uuidGenerator
+      sweepSyncFrequency = SweepSyncFrequency(syncFrequency)
     )
 
   beforeTest {
     accountService.reset()
     appSessionManager.reset()
     sweepGenerator.reset()
-    uuidGenerator.reset()
   }
 
   test("prepareSweep returns null when there are no funds to sweep") {
@@ -113,6 +110,39 @@ class SweepServiceImplTests : FunSpec({
       delay(syncFrequency)
       awaitNoEvents()
     }
+  }
+
+  test("checking for sweeps generates an estimate so no destination address is revealed") {
+    accountService.setActiveAccount(FullAccountMock)
+    sweepGenerator.generateSweepResult = Ok(availableSweep)
+
+    service().checkForSweeps()
+
+    sweepGenerator.generationContexts.shouldContainExactly(SweepGenerationContext.Estimate())
+  }
+
+  test("executeWork checks for sweeps with an estimate") {
+    accountService.setActiveAccount(FullAccountMock)
+    sweepGenerator.generateSweepResult = Ok(availableSweep)
+    val service = service()
+
+    val backgroundScope = createBackgroundScope()
+    backgroundScope.launch { service.executeWork() }
+    service.sweepRequired.test {
+      awaitUntil(true)
+    }
+    backgroundScope.cancel()
+
+    sweepGenerator.generationContexts.first().shouldBe(SweepGenerationContext.Estimate())
+  }
+
+  test("prepareSweep still generates a real sweep") {
+    accountService.setActiveAccount(FullAccountMock)
+    sweepGenerator.generateSweepResult = Ok(availableSweep)
+
+    service().prepareSweep(KeyboxMock, SweepContext.InactiveWallet)
+
+    sweepGenerator.generationContexts.shouldContainExactly(SweepGenerationContext.Real)
   }
 
   test("sweep is set to true on manual sync") {
@@ -241,6 +271,8 @@ class SweepServiceImplTests : FunSpec({
     val sweep = result.shouldBeOk()
     sweep.unsignedPsbts.shouldContainExactly(sweep1, sweep2)
     sweep.totalFeeAmount.shouldNotBeNull()
+    sweepGenerator.generationContexts
+      .shouldContainExactly(SweepGenerationContext.Estimate(includeActiveKeyset = true))
   }
 
   test("estimateSweepWithMockDestination returns NoFundsToSweep when no funds to sweep") {
@@ -272,6 +304,7 @@ class SweepServiceImplTests : FunSpec({
     val sweep = result.shouldBeOk()
     sweep.unsignedPsbts.shouldContainExactly(sweep1, sweep2)
     sweep.totalFeeAmount.shouldNotBeNull()
+    sweepGenerator.generationContexts.shouldContainExactly(SweepGenerationContext.Estimate())
   }
 
   test("estimateSweepToActiveKeyset returns NoFundsToSweep when inactive keysets have no funds") {

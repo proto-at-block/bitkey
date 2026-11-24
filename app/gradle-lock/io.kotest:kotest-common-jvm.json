@@ -2,11 +2,11 @@
     "module-identifier": "io.kotest:kotest-common-jvm",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-common-jvm-6.0.0.M1.jar": "8fc88a8ac3554c7b0196b6d9c89199eabc39a2de8d282885678224576b0ee3ac"
+                        "kotest-common-jvm-6.2.6.jar": "63bc3ea21a48ada93475a1bb7322aedf0b6c60167962b224c253bb1d2b818892"
                     }
                 }
             ],

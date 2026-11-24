@@ -5,8 +5,11 @@ import build.wallet.account.AccountServiceFake
 import build.wallet.account.AccountStatus.ActiveAccount
 import build.wallet.bitcoin.descriptor.BitcoinMultiSigDescriptorBuilderMock
 import build.wallet.bitcoin.wallet.SpendingWalletFake
+import build.wallet.bitcoin.wallet.SpendingWalletMock
+import build.wallet.bitcoin.wallet.SpendingWalletMock.FullScan
 import build.wallet.bitcoin.wallet.SpendingWalletV2ProviderMock
 import build.wallet.bitcoin.wallet.WatchingWalletProviderMock
+import build.wallet.bitcoin.wallet.watchingWalletIdentifier
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.bitkey.keybox.KeyboxMock
@@ -16,6 +19,7 @@ import build.wallet.bitcoin.metadata.TransactionNoteServiceError
 import build.wallet.bitcoin.metadata.TransactionNoteServiceFake
 import build.wallet.bitcoin.transactions.BitcoinTransactionId
 import build.wallet.coroutines.turbine.awaitUntil
+import build.wallet.coroutines.turbine.turbines
 import build.wallet.f8e.recovery.LegacyRemoteKeyset
 import build.wallet.f8e.recovery.ListKeysetsF8eClientMock
 import build.wallet.f8e.recovery.ListKeysetsResponse
@@ -127,10 +131,22 @@ class ExportTransactionsServiceImplTests : FunSpec({
 
     spendingWalletV2Provider.requestedDescriptors.test {
       val requestedDescriptors = awaitUntil { it.size == 1 }
-      requestedDescriptors.first().identifier.shouldBe("WatchingWallet spending-public-keyset-fake-id-1")
+      requestedDescriptors.first().identifier
+        .shouldBe(FullAccountMock.keybox.activeSpendingKeyset.watchingWalletIdentifier)
     }
 
     watchingWalletProvider.requestedDescriptors.value.shouldBe(emptyList())
+  }
+
+  test("export full scans each wallet") {
+    val wallet = SpendingWalletMock(turbines::create)
+    wallet.transactionsFlow.value = emptyList()
+    bdk2FeatureFlag.setBdk2Enabled(true)
+    spendingWalletV2Provider.walletResult = Ok(wallet)
+
+    service.export().shouldBeOk()
+
+    wallet.syncCalls.awaitItem().shouldBe(FullScan)
   }
 
   test("successful export with confirmed transaction") {
@@ -242,8 +258,8 @@ class ExportTransactionsServiceImplTests : FunSpec({
       val requestedDescriptors = awaitUntil { it.size == 2 }
       requestedDescriptors.map { it.identifier }
         .shouldContainExactlyInAnyOrder(
-          "WatchingWallet local-export-keyset-id",
-          "WatchingWallet spending-public-keyset-fake-id-1"
+          localInactiveKeyset.watchingWalletIdentifier,
+          SpendingKeysetMock.watchingWalletIdentifier
         )
     }
   }
@@ -277,15 +293,19 @@ class ExportTransactionsServiceImplTests : FunSpec({
     testService.export().shouldBeOk()
 
     // Verify that the F8E keysets were used by checking the descriptor identifiers
-    // F8e mock with numKeysets=1 creates 0..1 = 2 keysets total
-    watchingWalletProvider.requestedDescriptors.test {
-      val requestedDescriptors = awaitUntil { it.size == 2 }
-      requestedDescriptors.map { it.identifier }
-        .shouldContainExactlyInAnyOrder(
-          "WatchingWallet uuid-0",
-          "WatchingWallet uuid-1"
-        )
-    }
+    // F8e mock with numKeysets=2 creates 2 keysets total
+    val expectedIdentifiers = listOf(
+      "WatchingWallet spending-public-keyset-fake-server-id-0",
+      "WatchingWallet spending-public-keyset-fake-server-id-1"
+    )
+    watchingWalletProvider.requestedDescriptors.value.map { it.identifier }
+      .shouldContainExactlyInAnyOrder(expectedIdentifiers)
+
+    // A second fetch gives the keysets new random localIds but opens the same wallets.
+    watchingWalletProvider.reset()
+    testService.export().shouldBeOk()
+    watchingWalletProvider.requestedDescriptors.value.map { it.identifier }
+      .shouldContainExactlyInAnyOrder(expectedIdentifiers)
   }
 
   test("export filters out PrivateMultisigRemoteKeyset from F8e response") {
@@ -344,7 +364,7 @@ class ExportTransactionsServiceImplTests : FunSpec({
       val requestedDescriptors = awaitUntil { it.isNotEmpty() }
       // Only the legacy keyset should be used
       requestedDescriptors.shouldHaveSize(1)
-      requestedDescriptors.first().identifier.shouldBe("WatchingWallet uuid-0")
+      requestedDescriptors.first().identifier.shouldBe("WatchingWallet legacy-keyset-id")
     }
   }
 })

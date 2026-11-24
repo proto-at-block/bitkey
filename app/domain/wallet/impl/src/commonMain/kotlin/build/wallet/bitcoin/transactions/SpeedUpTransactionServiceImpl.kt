@@ -71,6 +71,8 @@ class SpeedUpTransactionServiceImpl(
     // When BDK2 is enabled, check if we need output shrinking (FeeBumpWithDrain) for sweeps
     // and single-UTXO consolidations. Only attempt when confirmed UTXO data is available;
     // otherwise fall back to FeeBump to avoid shrinking when additional confirmed UTXOs might exist.
+    // Frozen coins still count: a single-output payment with only frozen coins left must not
+    // shrink the recipient's output. FeeBump fails instead, since it can't spend them.
     val walletUtxos = bitcoinWalletService.transactionsData().value?.utxos?.confirmed?.toList()
     val shrinkingScript = if (bdk2FeatureFlag.isEnabled() && walletUtxos != null) {
       feeBumpAllowShrinkingChecker.allowShrinkingOutputScript(
@@ -106,6 +108,7 @@ class SpeedUpTransactionServiceImpl(
             is BdkError.InsufficientFunds -> SpeedUpTransactionError.InsufficientFunds
             is BdkError.FeeRateTooLow -> SpeedUpTransactionError.FeeRateTooLow
             is BdkError.OutputBelowDustLimit -> SpeedUpTransactionError.OutputBelowDustLimit
+            is BdkError.IrreplaceableTransaction -> SpeedUpTransactionError.TransactionNotReplaceable
             is FeeBumpVerificationError -> SpeedUpTransactionError.VerificationFailed
             else -> SpeedUpTransactionError.FailedToPrepareData
           }

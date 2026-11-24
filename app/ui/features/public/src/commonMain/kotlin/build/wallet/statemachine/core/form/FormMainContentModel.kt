@@ -520,6 +520,9 @@ sealed interface FormMainContentModel {
 
   /**
    * An information container with two action buttons and hero icon image.
+   *
+   * @property sharedLayoutButtons buttons on other upsells shown in this one's place, like on
+   * other tabs. The buttons sit side by side only if all of these fit too, so the upsells match.
    */
   data class Upsell(
     val iconModel: IconModel,
@@ -527,6 +530,7 @@ sealed interface FormMainContentModel {
     val body: String,
     val primaryButton: ButtonModel,
     val secondaryButton: ButtonModel,
+    val sharedLayoutButtons: ImmutableList<ButtonModel> = emptyImmutableList(),
   ) : FormMainContentModel, ComposeModel {
     override val key: String = "upsell"
 
@@ -540,9 +544,10 @@ sealed interface FormMainContentModel {
   }
 
   /**
-   * Allows a bespoke compose model to be embedded in form main content.
+   * Allows a bespoke compose model to be embedded in form main content, or above the footer
+   * buttons.
    */
   data class CustomContent(
     val item: ComposeModel,
-  ) : FormMainContentModel
+  ) : FormMainContentModel, FormPreFooterContentModel
 }

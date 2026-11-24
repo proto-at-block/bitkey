@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.desktop:desktop-jvm",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "desktop-jvm-1.10.0-rc02.jar": "fdb63de4c9bdc6570c5355eeb0f013d4635effda42907c2d084acc77e08d4f8a"
+                        "desktop-jvm-1.11.1.jar": "9f3d221e1accd6c7c64ac2a0d7c8053537bc7f49592c44d72b766434dfce7440"
                     }
                 }
             ],

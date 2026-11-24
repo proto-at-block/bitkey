@@ -2,11 +2,11 @@
     "module-identifier": "org.junit.platform:junit-platform-commons",
     "components": [
         {
-            "version": "1.8.2",
+            "version": "1.13.4",
             "variants": [
                 {
                     "artifacts": {
-                        "junit-platform-commons-1.8.2.jar": "d2e015fca7130e79af2f4608dc54415e4b10b592d77333decb4b1a274c185050"
+                        "junit-platform-commons-1.13.4.jar": "1c25ca641ebaae44ff3ad21ca1b2ef68d0dd84bfeb07c4805ba7840899b77408"
                     }
                 }
             ],

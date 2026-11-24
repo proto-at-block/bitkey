@@ -2,7 +2,7 @@ default:
   just --list
 
 bindings_dir := "src"
-cargo_target_dir := "../_build/rust/target"
+cargo_target_dir := "../_build/rust/vendor-target"
 cargo_profile := "release-smaller"
 gobley_bindgen_root := "_build/gobley-tools-install/uniffi-bindgen"
 gobley_bindgen_bin := gobley_bindgen_root + "/bin/gobley-uniffi-bindgen"
@@ -14,6 +14,13 @@ vendor-libs:
   set -euo pipefail
 
   . ../../bin/activate-hermit
+
+  repo_root="$(cd ../../../ && pwd)"
+  mkdir -p "$repo_root/app/rust/_build/rust"
+  install -m 755 ../remap-rustc-paths.sh "$repo_root/app/rust/_build/rust/remap-rustc-paths.sh"
+  export BDK_REMAP_ROOT="$repo_root"
+  export RUSTC_WRAPPER="$repo_root/app/rust/_build/rust/remap-rustc-paths.sh"
+  export CARGO_TARGET_DIR="$repo_root/app/rust/_build/rust/vendor-target"
 
   host_os="$(uname -s)"
 
@@ -127,10 +134,13 @@ vendor-libs:
       --user "$uid:$gid" \
       -e HOME=/tmp \
       -e CARGO_HOME=/work/app/rust/_build/rust/docker-cargo-home \
+      -e CARGO_TARGET_DIR=/work/app/rust/_build/rust/vendor-target \
+      -e BDK_REMAP_ROOT=/work \
+      -e RUSTC_WRAPPER=/work/app/rust/_build/rust/remap-rustc-paths.sh \
       -v "$repo_root":/work \
       -w /work/app/rust \
-      rust:1.91.1 \
-      cargo build -p bdk-ffi --locked --profile {{cargo_profile}} --target x86_64-unknown-linux-gnu --config 'build.rustc-wrapper=""'
+      rust:1.91.1-bullseye \
+      cargo build -p bdk-ffi --locked --profile {{cargo_profile}} --target x86_64-unknown-linux-gnu
   fi
 
   mkdir -p libs/linux/x86_64
@@ -186,3 +196,7 @@ check:
 
 test:
   cargo test
+
+# Check every shipped BDK library, including the separate legacy Swift framework.
+verify-sqlite:
+  python3 ../verify-bdk-sqlite.py

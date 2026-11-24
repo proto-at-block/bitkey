@@ -10,6 +10,7 @@ import build.wallet.account.AccountStatus.ActiveAccount
 import build.wallet.bitcoin.BitcoinNetworkType
 import build.wallet.bitcoin.descriptor.BitcoinMultiSigDescriptorBuilderImpl
 import build.wallet.bitcoin.transactions.BitcoinWalletServiceFake
+import build.wallet.bitkey.f8e.ChangeCommitment
 import build.wallet.bitkey.f8e.FullAccountId
 import build.wallet.bitkey.factor.PhysicalFactor
 import build.wallet.bitkey.keybox.FullAccountMock
@@ -49,6 +50,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlinx.datetime.Instant
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.encodeUtf8
 
@@ -859,6 +861,108 @@ class DescriptorBackupServiceImplTests : FunSpec({
     result.shouldBeErrOfType<DescriptorBackupError.VerificationFailed>()
       .message shouldBe "Invalid sealed SSEK for descriptor backup upload: data length must be 32 bytes"
     updateDescriptorBackupsF8eClient.updateCalls shouldBe 0
+  }
+
+  val commitment = ChangeCommitment(
+    root = "ab".repeat(32),
+    rangeStart = 7,
+    rangeEnd = 12,
+    leafVersion = 1,
+    registeredAt = Instant.parse("2026-10-01T00:00:00Z")
+  )
+  listOf(
+    "no commitment" to null,
+    "a registered commitment" to commitment
+  ).forEach { (description, registeredCommitment) ->
+    test("lost hardware recovery verifies intact descriptor backups with $description") {
+      val original = createFakeSpendingKeyset("existing-keyset")
+      val existingKeyset = original.copy(
+        f8eSpendingKeyset = original.f8eSpendingKeyset.copy(
+          changeCommitment = registeredCommitment
+        )
+      )
+      val account = privateAccount.copy(
+        keybox = privateAccount.keybox.copy(
+          activeSpendingKeyset = existingKeyset,
+          keysets = listOf(existingKeyset),
+          canUseKeyboxKeysets = true
+        )
+      )
+      accountService.accountState.value = Ok(ActiveAccount(account))
+      val newKeyset = createFakeSpendingKeyset("new-keyset")
+      val prepared = service.prepareDescriptorBackupsForRecovery(
+        accountId = account.accountId,
+        factorToRecover = PhysicalFactor.Hardware,
+        f8eSpendingKeyset = newKeyset.f8eSpendingKeyset,
+        appSpendingKey = newKeyset.appKey,
+        hwSpendingKey = newKeyset.hardwareKey
+      ).shouldBeOk().shouldBeInstanceOf<DescriptorBackupPreparedData.EncryptOnly>()
+
+      ssekDao.set(SealedSsekFake, SsekFake)
+      val backups = service.sealDescriptors(SealedSsekFake, prepared.keysetsToEncrypt).getOrThrow()
+      listKeysetsF8eClient.result = Ok(
+        ListKeysetsResponse(
+          keysets = emptyList(),
+          descriptorBackups = backups,
+          wrappedSsek = SealedSsekFake,
+          activeKeysetId = newKeyset.f8eSpendingKeyset.keysetId
+        )
+      )
+
+      service.uploadDescriptorBackups(
+        accountId = account.accountId,
+        sealedSsekForDecryption = null,
+        sealedSsekForEncryption = SealedSsekFake,
+        appAuthKey = PublicKey("app-auth-key"),
+        proof = PrivilegedActionProof.HwKeyProof(HwFactorProofOfPossession("hw-proof")),
+        descriptorsToDecrypt = emptyList(),
+        keysetsToEncrypt = prepared.keysetsToEncrypt
+      ).shouldBeOk().first().f8eSpendingKeyset.shouldBe(existingKeyset.f8eSpendingKeyset)
+    }
+  }
+
+  listOf("app", "hardware", "server", "root xpub").forEach { corruptedField ->
+    test("descriptor verification still rejects a changed $corruptedField with server metadata") {
+      val original = createFakeSpendingKeyset("test-keyset")
+      val keyset = original.copy(
+        f8eSpendingKeyset = original.f8eSpendingKeyset.copy(
+          changeCommitment = commitment
+        )
+      )
+      val corrupted = when (corruptedField) {
+        "app" -> keyset.copy(appKey = PrivateSpendingKeysetMock.appKey)
+        "hardware" -> keyset.copy(hardwareKey = PrivateSpendingKeysetMock.hardwareKey)
+        "server" -> keyset.copy(
+          f8eSpendingKeyset = keyset.f8eSpendingKeyset.copy(
+            spendingPublicKey = PrivateSpendingKeysetMock.f8eSpendingKeyset.spendingPublicKey
+          )
+        )
+        else -> keyset.copy(
+          f8eSpendingKeyset = keyset.f8eSpendingKeyset.copy(privateWalletRootXpub = null)
+        )
+      }
+      ssekDao.set(SealedSsekFake, SsekFake)
+      val backups = service.sealDescriptors(SealedSsekFake, listOf(corrupted)).getOrThrow()
+      listKeysetsF8eClient.result = Ok(
+        ListKeysetsResponse(
+          keysets = emptyList(),
+          descriptorBackups = backups,
+          wrappedSsek = SealedSsekFake,
+          activeKeysetId = keyset.f8eSpendingKeyset.keysetId
+        )
+      )
+
+      service.uploadDescriptorBackups(
+        accountId = FullAccountId("test-account"),
+        sealedSsekForDecryption = null,
+        sealedSsekForEncryption = SealedSsekFake,
+        appAuthKey = PublicKey("app-auth-key"),
+        proof = PrivilegedActionProof.HwKeyProof(HwFactorProofOfPossession("hw-proof")),
+        descriptorsToDecrypt = emptyList(),
+        keysetsToEncrypt = listOf(keyset)
+      ).shouldBeErrOfType<DescriptorBackupError.VerificationFailed>()
+        .message.shouldBe("Descriptor keys mismatch for keyset test-keyset.")
+    }
   }
 
   test("uploadDescriptorBackups fails verification when descriptor content doesn't match") {

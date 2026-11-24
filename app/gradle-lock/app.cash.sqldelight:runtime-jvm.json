@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:runtime-jvm",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-jvm-2.0.2.jar": "7119363786fe3ef7d65096b1116b69ddd481c6d977d8fb0395868c81aa0029ec"
+                        "runtime-jvm-2.3.2.jar": "9b01bc44676db299fd22440f3261569f6d8659bfbd3bd4da374ee38cbd4ab4b6"
                     }
                 }
             ],

@@ -5,18 +5,32 @@ notify:
 # Schedules are defined in runway-pipeline-config -> pipelines/mdx-ios/wallet.yaml
 steps:
   - label: "Main branch alpha daily build"
+    if: build.pull_request.id == null
     retry:
       automatic:
         - exit_status: -1  # Agent was lost
           limit: 2
         - exit_status: 255 # Forced agent shutdown
           limit: 2
+        - exit_status: 166 # Signing Manager refresh failed
+          limit: 2
     agents:
-      xcode: 26.5.0
+      xcode: 27.1.0 # routes only; Xcode is selected from .xcode-version
     env:
-      SKIP_BUILDKITE_AGENT_CHECKOUT: "true"
-      IOS_SIMULATOR_ONLY: "false"
+      MACOS_ENVIRONMENT_ARTIFACT_SIZE_LIMIT: "500"
+    command: |
+      export ARTIFACTS_DIR="$$PWD/build/ios-ci"
+      ./app/ios/Scripts/CI/Archive team-alpha
     plugins:
-      - squareup/ios-builder#v1.2.0:
-          build_action: team-alpha
-          options: --manual-mpp
+      - squareup/upload-mobile-release#v3:
+          enterprise_team_ids:
+            - "JMTDPW9CG3"
+          # The app's CFBundleVersion comes from project.yml, not SQUARE_BUNDLE_VERSION.
+          skip_bundle_version_validation: true
+          mobile_releases:
+            - id: "bitkey-daily"
+              file: "*team-alpha_archive.ipa"
+              project: "bitkey"
+              platform: "ios"
+              variant: "daily"
+              version: "2026.19.0"

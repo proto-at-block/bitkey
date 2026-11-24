@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.runtime:runtime-saveable-android",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-saveable.aar": "f4c34f0e72eb6bb590811468bda832832a57edd678a0afa8373f505a619b3a36"
+                        "runtime-saveable.aar": "1812ed647bc35af97ea57fc77122a71ae19e9fad69f3623e86ee341b5af08464"
                     }
                 }
             ],

@@ -22,9 +22,11 @@ sealed interface AppFunctionalityStatus {
    * to the customer.
    *
    * @property cause - The cause for the loss of functionality in the app
+   * @property additionalCauses - Concurrent causes whose feature states also apply.
    */
   data class LimitedFunctionality(
     val cause: LimitedFunctionalityCause,
+    val additionalCauses: List<LimitedFunctionalityCause> = emptyList(),
   ) : AppFunctionalityStatus
 
   val featureStates: FunctionalityFeatureStates
@@ -39,6 +41,7 @@ sealed interface AppFunctionalityStatus {
             customElectrumServer = Available,
             mobilePay = Available,
             securityAndRecovery = Available,
+            deviceReplacement = Available,
             fiatExchangeRates = Available,
             notifications = Available,
             helpCenter = Available,
@@ -48,6 +51,9 @@ sealed interface AppFunctionalityStatus {
             exportTools = Available
           )
 
-        is LimitedFunctionality -> cause.featureStates
+        is LimitedFunctionality ->
+          additionalCauses.fold(cause.featureStates) { states, additionalCause ->
+            states.mostRestrictive(additionalCause.featureStates)
+          }
       }
 }

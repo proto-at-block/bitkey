@@ -44,7 +44,7 @@ open class ComposeExtension
       project.pluginManager.apply("org.jetbrains.kotlin.plugin.compose")
       project.run {
         android {
-          buildFeatures {
+          buildFeatures.apply {
             compose = true
           }
         }

@@ -16,6 +16,16 @@ class BdkWalletSyncerV2Fake(
 ) : BdkWalletSyncerV2 {
   val syncCalls = turbine("sync bdk v2 wallet calls")
 
+  /**
+   * The `forceFullScan` argument of each call to [sync], in call order.
+   */
+  val forceFullScanArgs = mutableListOf<Boolean>()
+
+  /**
+   * The `lookahead` argument of each call to [sync], in call order.
+   */
+  val lookaheadArgs = mutableListOf<UInt>()
+
   var syncDelay: Duration = ZERO
   var syncResult: Result<Unit, BdkError> = Ok(Unit)
   var onSync: suspend (Wallet) -> Unit = {}
@@ -25,8 +35,11 @@ class BdkWalletSyncerV2Fake(
     persister: Persister,
     networkType: BitcoinNetworkType,
     forceFullScan: Boolean,
+    lookahead: UInt,
   ): Result<Unit, BdkError> {
     syncCalls.add(bdkWallet)
+    forceFullScanArgs.add(forceFullScan)
+    lookaheadArgs.add(lookahead)
     delay(syncDelay)
     if (syncResult.isOk) {
       onSync(bdkWallet)
@@ -35,6 +48,8 @@ class BdkWalletSyncerV2Fake(
   }
 
   fun reset() {
+    forceFullScanArgs.clear()
+    lookaheadArgs.clear()
     syncDelay = ZERO
     syncResult = Ok(Unit)
     onSync = {}

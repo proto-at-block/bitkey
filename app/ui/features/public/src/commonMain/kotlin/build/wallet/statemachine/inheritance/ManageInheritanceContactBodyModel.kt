@@ -5,6 +5,10 @@ import build.wallet.bitkey.relationships.Invitation
 import build.wallet.bitkey.relationships.ProtectedCustomer
 import build.wallet.bitkey.relationships.RecoveryEntity
 import build.wallet.bitkey.relationships.TrustedContact
+import build.wallet.bitkey.relationships.TrustedContactAuthenticationState.FAILED
+import build.wallet.bitkey.relationships.TrustedContactAuthenticationState.PAKE_DATA_UNAVAILABLE
+import build.wallet.bitkey.relationships.TrustedContactAuthenticationState.TAMPERED
+import build.wallet.bitkey.relationships.UnendorsedTrustedContact
 import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.form.FormHeaderModel
 import build.wallet.statemachine.core.form.RenderContext
@@ -28,8 +32,10 @@ data class ManageInheritanceContactBodyModel(
         is ProtectedCustomer -> "Manage benefactor"
         else -> "Manage beneficiary"
       },
-      subline = "You can " +
-        when (recoveryEntity) {
+      subline = when {
+        recoveryEntity.hasFailedSetup() ->
+          "Setup for this beneficiary didn't complete. Remove them and send a new invite to try again."
+        else -> "You can " + when (recoveryEntity) {
           is Invitation -> "cancel the beneficiary invite, or resend to nudge."
 
           is TrustedContact -> when (claimControls) {
@@ -44,6 +50,7 @@ data class ManageInheritanceContactBodyModel(
             ClaimControls.None -> ""
           } + "remove this benefactor."
         }
+      }
     ),
     primaryButton = when (claimControls) {
       is ClaimControls.Complete -> ButtonModel(
@@ -116,3 +123,10 @@ data class ManageInheritanceContactBodyModel(
     data object None : ClaimControls
   }
 }
+
+/**
+ * Whether this is a beneficiary whose enrollment can't complete and needs to be removed and re-invited.
+ */
+private fun RecoveryEntity.hasFailedSetup(): Boolean =
+  this is UnendorsedTrustedContact &&
+    authenticationState in setOf(FAILED, PAKE_DATA_UNAVAILABLE, TAMPERED)

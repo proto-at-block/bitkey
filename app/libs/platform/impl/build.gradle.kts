@@ -42,9 +42,5 @@ kotlin {
 }
 
 buildLogic {
-  android {
-    buildFeatures {
-      androidResources = true
-    }
-  }
+  androidResources()
 }

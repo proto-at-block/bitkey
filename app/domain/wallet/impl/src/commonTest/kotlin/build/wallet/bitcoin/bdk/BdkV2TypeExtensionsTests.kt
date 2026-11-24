@@ -1,10 +1,13 @@
 package build.wallet.bitcoin.bdk
 
+import build.wallet.bdk.bindings.BdkError
 import build.wallet.bdk.bindings.BdkOutPoint
 import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.money.BitcoinMoney
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import uniffi.bdk.CreateTxException
 
 class BdkV2TypeExtensionsTests : FunSpec({
 
@@ -78,6 +81,37 @@ class BdkV2TypeExtensionsTests : FunSpec({
       )
       val outPoint = bdkOutPoint.toOutPoint()
       outPoint.vout.shouldBe(42u)
+    }
+  }
+
+  context("Throwable.toBdkError") {
+    test("maps fee-bump TransactionNotFound") {
+      CreateTxException.TransactionNotFound(txid = "abc").toBdkError()
+        .shouldBeInstanceOf<BdkError.TransactionNotFound>()
+    }
+
+    test("maps fee-bump TransactionConfirmed") {
+      CreateTxException.TransactionConfirmed(txid = "abc").toBdkError()
+        .shouldBeInstanceOf<BdkError.TransactionConfirmed>()
+    }
+
+    test("maps fee-bump IrreplaceableTransaction") {
+      CreateTxException.IrreplaceableTransaction(txid = "abc").toBdkError()
+        .shouldBeInstanceOf<BdkError.IrreplaceableTransaction>()
+    }
+
+    test("maps UnknownUtxo") {
+      CreateTxException.UnknownUtxo(outpoint = "abc:0").toBdkError()
+        .shouldBeInstanceOf<BdkError.UnknownUtxo>()
+    }
+
+    test("keeps the original exception as the cause") {
+      val exception = CreateTxException.TransactionConfirmed(txid = "abc")
+      exception.toBdkError().cause.shouldBe(exception)
+    }
+
+    test("maps unrecognised exceptions to Generic") {
+      CreateTxException.NoRecipients().toBdkError().shouldBeInstanceOf<BdkError.Generic>()
     }
   }
 })

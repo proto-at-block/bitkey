@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.animation:animation-core-iossimulatorarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "animation-core-iosSimulatorArm64Main-1.11.1.klib": "9775c579cd25b17d5a011f9f5f6805bd1eff5482a567ce862884c3b3fdc7697f"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "animation-core-iossimulatorarm64-1.11.1-metadata.jar": "6564432524528e597aedc01b735ecd2dd603bffe1aee230443a16a21d1b0812d"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

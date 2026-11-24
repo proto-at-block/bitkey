@@ -2,11 +2,11 @@
     "module-identifier": "net.minidev:accessors-smart",
     "components": [
         {
-            "version": "2.5.0",
+            "version": "2.6.0",
             "variants": [
                 {
                     "artifacts": {
-                        "accessors-smart-2.5.0.jar": "12314fc6881d66a413fd66370787adba16e504fbf7e138690b0f3952e3fbd321"
+                        "accessors-smart-2.6.0.jar": "222c9f547bb20a99fc486403a398352d1306fb671b38abd7ecab6401df170e61"
                     }
                 }
             ],

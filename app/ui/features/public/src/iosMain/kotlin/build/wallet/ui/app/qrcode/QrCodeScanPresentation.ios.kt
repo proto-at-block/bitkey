@@ -6,6 +6,7 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import platform.Foundation.NSProcessInfo
+import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 import platform.UIKit.UIDevice
 import platform.UIKit.UIUserInterfaceIdiomPhone
 import platform.posix.uname
@@ -38,3 +39,5 @@ private fun hardwareModelIdentifier(): String {
     return systemInfo.machine.toKString()
   }
 }
+
+internal actual fun isReduceMotionEnabled(): Boolean = UIAccessibilityIsReduceMotionEnabled()

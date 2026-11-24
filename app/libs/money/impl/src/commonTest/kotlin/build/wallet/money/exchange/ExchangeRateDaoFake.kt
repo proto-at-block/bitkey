@@ -41,7 +41,7 @@ class ExchangeRateDaoFake : ExchangeRateDao {
       rates.map { CachedExchangeRate(it, envs[it.key()]) }
     }
 
-  private suspend fun storeExchangeRate(exchangeRate: ExchangeRate): Result<Unit, Error> {
+  private fun storeExchangeRate(exchangeRate: ExchangeRate): Result<Unit, Error> {
     // if the exchange rate for the same currency pair already exists, update it
     // otherwise, add it to the list
     allExchangeRates.update { currentRates ->

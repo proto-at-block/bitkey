@@ -897,6 +897,67 @@ Test(fwup, fwup_in_progress_true_when_coproc_pending, .init = setup_init_only) {
   cr_assert(fwup_in_progress() == true);
 }
 
+static const fwpb_fwup_mode delta_modes[] = {
+  fwpb_fwup_mode_FWUP_MODE_DELTA_INLINE,
+  fwpb_fwup_mode_FWUP_MODE_DELTA_ONESHOT,
+};
+
+Test(fwup, transfer_rejects_delta_after_init, .init = setup_init_only) {
+  for (size_t i = 0; i < ARRAY_SIZE(delta_modes); i++) {
+    cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_CORE, delta_modes[i]) ==
+              false);
+    cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_UXC, delta_modes[i]) ==
+              false);
+  }
+}
+
+Test(fwup, transfer_allows_normal_without_start, .init = setup_init_only) {
+  cr_assert(
+    fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_CORE, fwpb_fwup_mode_FWUP_MODE_NORMAL));
+  cr_assert(
+    fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_UXC, fwpb_fwup_mode_FWUP_MODE_NORMAL));
+}
+
+Test(fwup, transfer_allows_delta_for_started_core_only, .init = setup_init_only) {
+  fwup_mark_pending(true);
+  for (size_t i = 0; i < ARRAY_SIZE(delta_modes); i++) {
+    cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_CORE, delta_modes[i]));
+    cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_UXC, delta_modes[i]) ==
+              false);
+  }
+}
+
+Test(fwup, transfer_allows_delta_for_started_uxc_only, .init = setup_init_only) {
+  fwup_mark_coproc_pending(true);
+  for (size_t i = 0; i < ARRAY_SIZE(delta_modes); i++) {
+    cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_CORE, delta_modes[i]) ==
+              false);
+    cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_UXC, delta_modes[i]));
+  }
+}
+
+Test(fwup, transfer_rejects_delta_for_unknown_role, .init = setup_init_only) {
+  fwup_mark_pending(true);
+  fwup_mark_coproc_pending(true);
+  cr_assert(fwup_transfer_has_required_state((fwpb_mcu_role)99,
+                                             fwpb_fwup_mode_FWUP_MODE_DELTA_INLINE) == false);
+}
+
+Test(fwup, fwup_init_drops_delta_transfer_state, .init = setup_init_only) {
+  fwup_mark_pending(true);
+  fwup_mark_coproc_pending(true);
+
+  // Simulates the reboot that drops in-progress FWUP state.
+  fwup_init(firmware_b_slot, firmware_a_slot, &firmware_b_slot[FIRMWARE_SLOT_SIZE - 64],
+            FIRMWARE_SLOT_SIZE, true, false);
+  cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_CORE,
+                                             fwpb_fwup_mode_FWUP_MODE_DELTA_ONESHOT) == false);
+  cr_assert(fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_UXC,
+                                             fwpb_fwup_mode_FWUP_MODE_DELTA_ONESHOT) == false);
+  cr_assert(
+    fwup_transfer_has_required_state(fwpb_mcu_role_MCU_ROLE_CORE, fwpb_fwup_mode_FWUP_MODE_NORMAL));
+}
+
 // --- Staged signature tests ---
 
 void setup_staged_sig(void) {

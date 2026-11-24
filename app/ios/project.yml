@@ -19,12 +19,16 @@ targets:
         CODE_SIGN_STYLE: Manual
         ENABLE_BITCODE: false
         PROJECT_BUNDLE_NAME: W1 Beta
-        PROJECT_BUNDLE_SHORT_VERSION: 2026.17.0
-        PROJECT_BUNDLE_VERSION: 3
+        PROJECT_BUNDLE_SHORT_VERSION: 2026.19.0
+        PROJECT_BUNDLE_VERSION: 4
         TARGETED_DEVICE_FAMILY: 1
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         OTHER_CFLAGS: -DSQLITE_HAS_CODEC -DSQLITE_TEMP_STORE=3 -DSQLCIPHER_CRYPTO_CC -DNDEBUG
+        # With the default fast objc stubs, ld gives `__objc_stubs` its own `_objc_msgSend` GOT entry
+        # alongside the one other code uses, and orders the two nondeterministically between links
+        # (even with `-reproducible`). Small stubs branch through `__stubs` instead, leaving one entry.
+        OTHER_LDFLAGS: $(inherited) -Xlinker -objc_stubs_small
         REPRODUCIBLE_BUILD_VARIABLES_PATH: ${REPRODUCIBLE_BUILD}
         ENABLE_USER_SCRIPT_SANDBOXING: NO
       configs:
@@ -190,6 +194,10 @@ targets:
           # Array, not a string: the Kotlin/Native jvmArgs value contains spaces and must reach
           # Gradle as a single argv entry.
           GRADLE_FLAGS=(--configuration-cache)
+          if [ -n "$BUILDKITE" ]; then
+            # Maven Central rate-limits the Mac workers' shared IP; see the init script.
+            GRADLE_FLAGS+=(--init-script "$SRCROOT/../../.buildkite/mobuild/artifactory.init.gradle")
+          fi
           if [ -n "$CI" ]; then
             # Use a project cache dir dedicated to the Xcode-driven build.
             #
@@ -236,11 +244,23 @@ targets:
             # near-trivial tasks, leaving the one process doing real work with 4 GiB.
             #
             # This inverts it: the daemon is capped (see -Dorg.gradle.jvmargs below) and the link
-            # gets the majority of the budget.
-            #   daemon 2 GiB + konanc 8 GiB = 10 GiB, leaving ~6 GiB for xcodebuild, clang and OS.
-            # That headroom is also what makes the OOM dump viable. In 43462 there was none, so the
-            # dump attempt itself was what got the process killed.
-            KONANC_HEAP="${KOTLIN_NATIVE_MAX_HEAP:-8g}"
+            # gets the majority of the budget. That headroom is also what makes the OOM dump viable.
+            # In 43462 there was none, so the dump attempt itself was what got the process killed.
+            #
+            # 8 GiB held from late August until the 2026-10-20 alpha build (Buildkite cash/wallet
+            # 1020), which failed with `Java heap space` in the release link's
+            # DevirtualizationAnalysis, as did every alpha build after it. Re-running the link
+            # locally with the same heap: the last passing commit (d2b4b35f4c2) got through 8 GiB
+            # with 22 full GCs and 8185 of 8192 MB still live, and the first failing one
+            # (cdaad1280f7) ran out. So no single change broke it; that analysis is whole-program
+            # and grows with the amount of Kotlin in the framework, and it reached the ceiling.
+            # At 10 GiB the failing commit links with one full GC, so 10 GiB is enough today with
+            # little to spare.
+            #   daemon 2 GiB + konanc 10 GiB = 12 GiB, leaving ~4 GiB for konanc's off-heap memory,
+            #   xcodebuild and the OS. xcodebuild is mostly idle while this phase runs.
+            # KonancHeapReport below warns on the build when the heap is nearly exhausted again, so
+            # the next raise (or a larger agent) can happen before the nightly breaks.
+            KONANC_HEAP="${KOTLIN_NATIVE_MAX_HEAP:-10g}"
             # `kotlin.native.*` are project-wide, so the heap above applies to every native
             # compiler process, not just the framework link: KotlinNativeCompile reads the same
             # `nativeProperties.jvmArgs` and `forceDisableRunningInProcess` as KotlinNativeLink.
@@ -248,7 +268,7 @@ targets:
             # otherwise be free to run one of these JVMs per core on a 16 GiB agent and get killed
             # by memory pressure on a cold cache, before ever reaching the link step.
             # Out-of-process compilation makes each worker's heap additive rather than shared, so
-            # the concurrency has to be capped alongside it. At 8 GiB per worker the cap is what
+            # the concurrency has to be capped alongside it. At this per-worker heap the cap is what
             # keeps the budget viable, so it is 1: the framework link is the serial bottleneck here
             # and gets the whole allowance, rather than two workers splitting it and both coming up
             # short. Raise it only together with a smaller per-worker heap.
@@ -268,6 +288,12 @@ targets:
             # is written by a child JVM whose working directory we do not control.
             KONANC_HPROF_DIR="$(pwd)/_build"
             mkdir -p "$KONANC_HPROF_DIR"
+            # konanc GC logs, one file per compiler process (%p), read by KonancHeapReport after
+            # the build. Cleared first because CI reuses the workspace, and a previous build's logs
+            # would otherwise be reported as this one's.
+            KONANC_GC_LOG_DIR="$(pwd)/_build/konanc-gc"
+            rm -rf "$KONANC_GC_LOG_DIR"
+            mkdir -p "$KONANC_GC_LOG_DIR"
             GRADLE_FLAGS+=(--no-watch-fs --project-cache-dir .gradle-xcode)
             # Cap the daemon for this invocation only. `org.gradle.jvmargs` in gradle.properties
             # takes precedence over GRADLE_OPTS, so it has to be overridden on the command line;
@@ -286,7 +312,7 @@ targets:
             # explicit rather than incidental.
             GRADLE_FLAGS+=("-Dorg.gradle.jvmargs=-Xmx${GRADLE_DAEMON_HEAP:-2g} -XX:+HeapDumpOnOutOfMemoryError -XX:+UseParallelGC")
             GRADLE_FLAGS+=(-Pkotlin.native.disableCompilerDaemon=true)
-            GRADLE_FLAGS+=("-Pkotlin.native.jvmArgs=-Xmx${KONANC_HEAP} -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=${KONANC_HPROF_DIR}/konanc-oom.hprof")
+            GRADLE_FLAGS+=("-Pkotlin.native.jvmArgs=-Xmx${KONANC_HEAP} -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=${KONANC_HPROF_DIR}/konanc-oom.hprof -Xlog:gc:file=${KONANC_GC_LOG_DIR}/konanc-gc-%p.log")
 
             echo "Kotlin/Native: konanc out of process, heap=${KONANC_HEAP}, max-workers=${KOTLIN_NATIVE_MAX_WORKERS:-1}, daemon heap=${GRADLE_DAEMON_HEAP:-2g}"
           fi
@@ -308,6 +334,13 @@ targets:
             else
               echo "warning: buildkite-agent not on PATH; heap dump left at $KONANC_HPROF_DIR"
             fi
+          fi
+
+          if [ -n "$CI" ]; then
+            # Diagnostics only, so the build's status is unchanged. The `||` keeps `set -e` from
+            # failing the phase if the report itself cannot run.
+            "$SRCROOT/Scripts/CI/KonancHeapReport" "$KONANC_GC_LOG_DIR" "$KONANC_HEAP" \
+              || echo "warning: KonancHeapReport failed to run"
           fi
 
           exit $GRADLE_STATUS

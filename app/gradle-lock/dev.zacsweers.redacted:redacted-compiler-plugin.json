@@ -2,11 +2,11 @@
     "module-identifier": "dev.zacsweers.redacted:redacted-compiler-plugin",
     "components": [
         {
-            "version": "1.15.0",
+            "version": "1.17.0",
             "variants": [
                 {
                     "artifacts": {
-                        "redacted-compiler-plugin-1.15.0.jar": "48099cd8c3d928d4d233bb60227e8d493311297fdcbb64e95e0c43e495e51cbf"
+                        "redacted-compiler-plugin-1.17.0.jar": "38931dc3d1aca3a025b41c37feeb01ac848a815c49ea08af1cdf49eb32851a0b"
                     }
                 }
             ],

@@ -15,6 +15,11 @@ interface NetworkingDebugService {
   suspend fun setFailF8eRequests(value: Boolean): Result<Unit, Error>
 
   /**
+   * Update local [NetworkingDebugConfig.failElectrumConnections] value.
+   */
+  suspend fun setFailElectrumConnections(value: Boolean): Result<Unit, Error>
+
+  /**
    * Launches a blocking coroutine to continuously sync latest local [NetworkingDebugConfig] value
    * into [config]. This function should be called only once.
    */

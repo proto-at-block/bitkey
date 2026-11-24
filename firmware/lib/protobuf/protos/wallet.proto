@@ -482,6 +482,12 @@ message fwup_transfer_rsp {
     // Error writing firmware data to flash.
     ERROR = 2;
 
+    // Delta-mode chunk rejected because no firmware update is in progress for the
+    // requested MCU (e.g. the device rebooted since fwup_start). The host must
+    // restart from fwup_start rather than resume. Normal-mode chunks are not
+    // rejected this way, since they can still be written after a reboot.
+    NO_UPDATE_IN_PROGRESS = 3;
+
     // Operation failed as device has not been unlocked.
     UNAUTHENTICATED = 4;
 
@@ -1149,6 +1155,8 @@ message get_confirmation_result_rsp {
     upgrade_rotate_app_auth_keys_rsp upgrade_rotate_app_auth_keys_rsp = 17;
     keyset_repair_unseal_symmetric_key_rsp keyset_repair_unseal_symmetric_key_result = 18;
     keyset_repair_rotate_hw_key_rsp keyset_repair_rotate_hw_key_result = 19;
+    derive_change_commitment_rsp derive_change_commitment_result = 20;
+    batch_sweep_approved batch_sweep_approved = 21;
   }
 }
 
@@ -1231,6 +1239,24 @@ message sign_action_proof_cmd {
 
 message sign_action_proof_rsp {
   bytes signature = 1 [(nanopb).max_size = 64];
+}
+
+// Confirmable: result is returned through get_confirmation_result_rsp.
+message derive_change_commitment_cmd {
+  uint32 version = 1;
+  uint32 range_start = 2;
+  uint32 range_count = 3;
+  uint32 leaf_version = 4;
+  string entity_id = 5 [(nanopb).max_size = 65];
+  string nonce = 6 [(nanopb).max_size = 3];
+  string token_binding = 7 [(nanopb).max_size = 65];
+}
+
+message derive_change_commitment_rsp {
+  bytes root = 1 [(nanopb).max_size = 32];
+  uint32 range_start = 2;
+  uint32 range_end = 3; // Exclusive.
+  bytes signature = 4 [(nanopb).max_size = 64];
 }
 
 // Signs an auth challenge with user confirmation on the device screen.
@@ -1678,6 +1704,150 @@ message sweep_sign_stream_start_rsp {
   sweep_sign_stream_start_rsp_status rsp_status = 1;
 }
 
+// =============================================================================
+// Batch sweep signing (W3)
+// =============================================================================
+// Signs a round of sweep transactions after one on-device approval, instead
+// of one approval per transaction. Each transaction spends one OLD-account
+// input into the current account's fresh receive address, with the same
+// sweep rules as sweep_sign_stream_start_cmd (see "Sweep signing" above).
+//
+// Flow:
+//   batch_sweep_status_cmd → batch_sweep_status_rsp
+//   batch_sweep_start_cmd → global status
+//   batch_sweep_transfer_cmd (×N chunks) → batch_sweep_transfer_rsp
+//   batch_sweep_finalize_cmd → CONFIRMATION_PENDING + handles (global status)
+//   get_confirmation_result_cmd → batch_sweep_approved
+//   batch_sweep_sign_cmd → global status
+//   batch_sweep_get_signatures_cmd (×pages) → batch_sweep_get_signatures_rsp
+//
+// Payload: one 151-byte record per transaction, in the sign_stream format for
+// one input and one output (16-byte header, 69-byte input, 66-byte output).
+//
+// Versioning: batch_sweep_status_rsp.protocol_version, starting at 1. The app
+// uses these commands only for a version it knows. A later change to this
+// protocol adds new messages; existing messages keep their meaning.
+//
+// Status codes (global `status` on wallet_rsp):
+//   INVALID_STATE              command out of order, or wrong sequence_id.
+//   INVALID_ARGUMENT           bad transaction shape (the transfer response
+//                              sets rejected_tx_index and the whole round is
+//                              rejected), or num_transactions above
+//                              max_transactions.
+//   CONFIRMATION_MISMATCH      stored round does not match the approved hash.
+//   CONFIRMATION_NOT_COMPLETED sign before the round is approved.
+//   FEATURE_NOT_SUPPORTED      W1, and W3 builds without the batch handlers.
+
+// Starts a round. Clears any stored round.
+// Response: global status only (no dedicated rsp message).
+message batch_sweep_start_cmd {
+  // OLD account's app xpub at depth 3.
+  bytes sweep_app_xpub_pubkey = 1 [(nanopb).max_size = 33];
+  bytes sweep_app_xpub_chaincode = 2 [(nanopb).max_size = 32];
+
+  // OLD account's server xpub at depth 3.
+  bytes sweep_server_xpub_pubkey = 3 [(nanopb).max_size = 33];
+  bytes sweep_server_xpub_chaincode = 4 [(nanopb).max_size = 32];
+
+  // Explicit OLD account index.
+  uint32 old_account_index = 5;
+
+  // Number of transactions in the round. At most
+  // batch_sweep_status_rsp.max_transactions.
+  uint32 num_transactions = 6;
+  // Total size in bytes of the payload that will be transferred.
+  uint32 payload_size = 7;
+
+  // Display preferences for the hardware screen during approval.
+  btc_display_unit btc_display_unit = 8;
+}
+
+// Transfers a chunk of the round payload.
+message batch_sweep_transfer_cmd {
+  // Sequence ID of this chunk. The device expects
+  // batch_sweep_status_rsp.next_sequence_id.
+  uint32 sequence_id = 1;
+  // Chunk of payload bytes.
+  bytes chunk_data = 2 [(nanopb).max_size = 452];
+}
+
+message batch_sweep_transfer_rsp {
+  // Zero-based index of the transaction that failed the shape check. Set only
+  // when the global status is INVALID_ARGUMENT for a bad transaction.
+  bool has_rejected_tx_index = 1;
+  uint32 rejected_tx_index = 2;
+}
+
+// Asks the user to approve the whole stored round.
+// Returns CONFIRMATION_PENDING with handles via the global status code.
+// No dedicated rsp message.
+message batch_sweep_finalize_cmd {
+  // SHA256 of the entire round payload, computed by the app.
+  bytes commitment_hash = 1 [(nanopb).max_size = 32];
+}
+
+// Returned from get_confirmation_result after the user approves the round.
+message batch_sweep_approved {
+  // Number of transactions the user approved: the stored round's
+  // batch_sweep_start_cmd.num_transactions. After batch_sweep_sign_cmd, the
+  // app fetches signatures for indexes 0..num_transactions-1 with
+  // batch_sweep_get_signatures_cmd.
+  uint32 num_transactions = 1;
+}
+
+// Signs every transaction of the approved round.
+// Response: global status only (no dedicated rsp message).
+message batch_sweep_sign_cmd {
+}
+
+// Retrieves a page of signatures of the signed round.
+// Idempotent (RFC 6979 deterministic ECDSA).
+message batch_sweep_get_signatures_cmd {
+  // Zero-based index of the first transaction in this page.
+  uint32 start_index = 1;
+  // Number of signatures to return. At most 10.
+  uint32 count = 2;
+}
+
+message batch_sweep_signature_entry {
+  // Zero-based index of the transaction in the round.
+  uint32 tx_index = 1;
+  // Compressed public key that produced this signature (33 bytes).
+  bytes pubkey = 2 [(nanopb).max_size = 33];
+  // DER-encoded ECDSA signature + sighash type byte (max 73 bytes).
+  bytes signature = 3 [(nanopb).max_size = 73];
+}
+
+message batch_sweep_get_signatures_rsp {
+  repeated batch_sweep_signature_entry signatures = 1 [(nanopb).max_count = 10];
+}
+
+// Reports protocol support and the progress of the stored round.
+message batch_sweep_status_cmd {
+}
+
+message batch_sweep_status_rsp {
+  // Version of the batch sweep protocol. Starts at 1.
+  uint32 protocol_version = 1;
+  // Largest num_transactions the device accepts in batch_sweep_start_cmd.
+  uint32 max_transactions = 2;
+  // True when a full round payload is stored.
+  bool batch_stored = 3;
+  // num_transactions of the stored round.
+  uint32 num_transactions = 4;
+  // sequence_id the device expects in the next batch_sweep_transfer_cmd.
+  uint32 next_sequence_id = 5;
+  // True when the user approved the stored round.
+  bool approved = 6;
+  // Time left before the approval ends, in milliseconds.
+  uint32 approval_ms_remaining = 7;
+  // Number of transactions signed so far.
+  uint32 num_signed = 8;
+  // SHA256 of the stored round payload, so the app can check on resume that
+  // the device holds this round.
+  bytes round_hash = 9 [(nanopb).max_size = 32];
+}
+
 // DEVELOPMENT ONLY: Bypass authentication to unlock device for testing.
 message unlock_device_cmd {
 }
@@ -1799,6 +1969,13 @@ message wallet_cmd {
     mfgtest_unlock_device_cmd mfgtest_unlock_device_cmd = 101;
     keyset_repair_unseal_symmetric_key_cmd keyset_repair_unseal_symmetric_key_cmd = 102;
     keyset_repair_rotate_hw_key_cmd keyset_repair_rotate_hw_key_cmd = 103;
+    derive_change_commitment_cmd derive_change_commitment_cmd = 104;
+    batch_sweep_start_cmd batch_sweep_start_cmd = 105;
+    batch_sweep_transfer_cmd batch_sweep_transfer_cmd = 106;
+    batch_sweep_finalize_cmd batch_sweep_finalize_cmd = 107;
+    batch_sweep_sign_cmd batch_sweep_sign_cmd = 108;
+    batch_sweep_get_signatures_cmd batch_sweep_get_signatures_cmd = 109;
+    batch_sweep_status_cmd batch_sweep_status_cmd = 110;
   }
   reserved 2, 5, 14, 21, 22, 23, 24; // The deprecated old cryptography stack (key bundle, etc.)
   reserved 30, 31, 34;  // The never used create_root_key, list_recent_root_keys, and sign_hash operations
@@ -1907,11 +2084,20 @@ message wallet_rsp {
     // Fields 102, 103 intentionally skipped: keyset_repair_unseal_symmetric_key_cmd and
     // keyset_repair_rotate_hw_key_cmd use CONFIRMATION_PENDING global status with
     // response_handle/confirmation_handle (no dedicated rsp msg).
+    // Fields 105, 107, 108 intentionally skipped: batch_sweep_start_cmd and
+    // batch_sweep_sign_cmd reply with the global status only, and
+    // batch_sweep_finalize_cmd uses CONFIRMATION_PENDING global status with
+    // response_handle/confirmation_handle (no dedicated rsp msg).
+    batch_sweep_transfer_rsp batch_sweep_transfer_rsp = 106;
+    batch_sweep_get_signatures_rsp batch_sweep_get_signatures_rsp = 109;
+    batch_sweep_status_rsp batch_sweep_status_rsp = 110;
   }
   reserved 2, 5, 14, 21, 22, 23, 24; // The deprecated old cryptography stack (key bundle, etc.)
   reserved 30, 31, 34;  // The never used create_root_key, list_recent_root_keys, and sign_hash operations
   reserved 49;  // was derive_public_key_and_sign_rsp (removed, never implemented in firmware)
+  reserved 104; // derive_change_commitment uses CONFIRMATION_PENDING and a typed confirmation result.
   reserved 82, 85, 89, 90, 91, 96, 102, 103;  // sign_stream_finalize, lost_app_recovery_cmd, sign_challenge_and_seal_seks, recovery_authorize_lost_app/hw, upgrade_authorize_w3, keyset_repair_*, have no dedicated rsp; use CONFIRMATION_PENDING global status
+  reserved 105, 107, 108;  // batch_sweep_start, batch_sweep_finalize and batch_sweep_sign have no dedicated rsp; they use the global status (CONFIRMATION_PENDING for finalize)
 
   bytes response_handle = 9996 [(nanopb).max_size = 32];
   bytes confirmation_handle = 9997 [(nanopb).max_size = 32];

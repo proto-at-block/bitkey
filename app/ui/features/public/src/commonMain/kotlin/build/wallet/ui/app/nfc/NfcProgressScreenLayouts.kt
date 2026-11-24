@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
@@ -21,11 +22,15 @@ import bitkey.ui.framework_public.generated.resources.ios_nfc_background
 import bitkey.ui.framework_public.generated.resources.ios_nfc_background_w1
 import bitkey.ui.framework_public.generated.resources.ios_nfc_tap
 import build.wallet.ui.components.button.Button
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.layoutWidthClass
 import build.wallet.ui.model.StandardClick
 import build.wallet.ui.model.button.ButtonModel.Size.Footer
 import build.wallet.ui.model.button.ButtonModel.Treatment.Secondary
 import build.wallet.ui.system.BackHandler
 import build.wallet.ui.theme.WalletTheme
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
 internal const val ANDROID_NFC_PHONE_ASPECT_RATIO = 490f / 778f
@@ -85,6 +90,12 @@ fun NfcProgressScreenIosLayout(
   }
 }
 
+/**
+ * iOS NFC background: hardware art over [backgroundColor], with [content] drawn on top.
+ *
+ * On [LayoutWidthClass.Expanded] windows the phone layout is kept as is, confined to the right
+ * pane, and the left pane is left empty.
+ */
 @Composable
 internal fun NfcIosBackgroundLayout(
   modifier: Modifier = Modifier,
@@ -100,41 +111,77 @@ internal fun NfcIosBackgroundLayout(
       .fillMaxSize()
       .background(backgroundColor)
 
-  Box(modifier = backgroundModifier) {
-    when {
-      backgroundPainter != null -> {
-        Image(
-          painter = backgroundPainter,
-          contentDescription = null,
-          contentScale = ContentScale.FillWidth,
-          modifier =
-            Modifier
-              .padding(top = backgroundTopPadding)
-              .fillMaxWidth()
-              .align(Alignment.TopCenter)
-        )
-      }
-
-      showDefaultHardwareBackground -> {
-        val backgroundDrawable = when (hardwareType) {
-          HardwareType.W1 -> Res.drawable.ios_nfc_background_w1
-          HardwareType.W3 -> Res.drawable.ios_nfc_background
-        }
-        Image(
-          painter = painterResource(backgroundDrawable),
-          contentDescription = null,
-          contentScale = ContentScale.FillWidth,
-          modifier =
-            Modifier
-              .padding(top = backgroundTopPadding)
-              .fillMaxWidth()
-              .align(Alignment.TopCenter)
-        )
-      }
-
-      else -> Unit
-    }
+  val phoneLayout: @Composable BoxScope.() -> Unit = {
+    NfcIosCompactBackground(
+      hardwareType = hardwareType,
+      backgroundPainter = backgroundPainter,
+      backgroundTopPadding = backgroundTopPadding,
+      showDefaultHardwareBackground = showDefaultHardwareBackground
+    )
     content()
+  }
+
+  BoxWithConstraints(modifier = backgroundModifier) {
+    if (layoutWidthClass == LayoutWidthClass.Expanded) {
+      TwoPaneRow(
+        start = {},
+        end = {
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .clipToBounds(),
+            content = phoneLayout
+          )
+        }
+      )
+    } else {
+      phoneLayout()
+    }
+  }
+}
+
+private fun nfcIosDefaultBackground(hardwareType: HardwareType): DrawableResource =
+  when (hardwareType) {
+    HardwareType.W1 -> Res.drawable.ios_nfc_background_w1
+    HardwareType.W3 -> Res.drawable.ios_nfc_background
+  }
+
+/** Phone NFC art: fills the width, starting [backgroundTopPadding] from the top. */
+@Composable
+private fun BoxScope.NfcIosCompactBackground(
+  hardwareType: HardwareType,
+  backgroundPainter: Painter?,
+  backgroundTopPadding: Dp,
+  showDefaultHardwareBackground: Boolean,
+) {
+  when {
+    backgroundPainter != null -> {
+      Image(
+        painter = backgroundPainter,
+        contentDescription = null,
+        contentScale = ContentScale.FillWidth,
+        modifier =
+          Modifier
+            .padding(top = backgroundTopPadding)
+            .fillMaxWidth()
+            .align(Alignment.TopCenter)
+      )
+    }
+
+    showDefaultHardwareBackground -> {
+      Image(
+        painter = painterResource(nfcIosDefaultBackground(hardwareType)),
+        contentDescription = null,
+        contentScale = ContentScale.FillWidth,
+        modifier =
+          Modifier
+            .padding(top = backgroundTopPadding)
+            .fillMaxWidth()
+            .align(Alignment.TopCenter)
+      )
+    }
+
+    else -> Unit
   }
 }
 

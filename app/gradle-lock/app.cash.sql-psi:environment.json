@@ -1,0 +1,18 @@
+{
+    "module-identifier": "app.cash.sql-psi:environment",
+    "components": [
+        {
+            "version": "0.7.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "environment-0.7.3.jar": "a061d4c51dd48a683a9356893bddc1a1da7e6a337e90d95edb85eb585d249326"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "gradle-plugins[bitkey]"
+            ]
+        }
+    ]
+}

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:abi-tools",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "abi-tools-2.2.20.jar": "a5a637ab821704991cf70616b64e02b9a4f820c82019f93c0d26f0cdfb226633"
+                        "abi-tools-2.3.21.jar": "6761656205c3514050f68fde7c32b2beb47246786247dacfb279db432a70562b"
                     }
                 }
             ],

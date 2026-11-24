@@ -1,0 +1,18 @@
+{
+    "module-identifier": "io.kotest:kotest-framework-symbol-processor-jvm",
+    "components": [
+        {
+            "version": "6.2.6",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotest-framework-symbol-processor-jvm-6.2.6.jar": "8e1617666fdda757c94e8566e8e2c8a97b74ec814b52bea4411e7f86cd52dda6"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

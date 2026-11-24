@@ -77,11 +77,7 @@ impl ExchangeRateChartProvider for CoingeckoRateProvider {
         fiat_currency: &CurrencyCode,
         days: u16,
     ) -> Result<Vec<PriceAt>, ExchangeRateError> {
-        let response = self
-            .rate_chart_request(fiat_currency, days)
-            .send()
-            .await
-            .map_err(ExchangeRateError::ProviderUnreachable)?;
+        let response = self.rate_chart_request(fiat_currency, days).send().await?;
 
         match response.status() {
             StatusCode::OK => {

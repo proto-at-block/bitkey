@@ -13,19 +13,19 @@ class ProgressTests : FunSpec({
 
   context("Double.asProgress()") {
     test("valid progress values between 0.0 and 1.0") {
-      checkAll(Arb.float(0.0f, 1.0f)) { value ->
+      checkAll(Arb.float(0.0f, 1.0f, includeNaNs = false)) { value ->
         value.asProgress().shouldBeOk().value.shouldBe(value)
       }
     }
 
     test("invalid progress values lower than 0.0") {
-      checkAll(Arb.negativeFloat()) {
+      checkAll(Arb.negativeFloat(includeNaNs = false)) {
         it.asProgress().shouldBeErr(Error("Progress cannot be negative."))
       }
     }
 
     test("invalid progress values greater than 1.0") {
-      checkAll(Arb.float(min = 1.0000001f)) {
+      checkAll(Arb.float(min = 1.0000001f, includeNaNs = false)) {
         it.asProgress().shouldBeErr(Error("Progress cannot be greater than 1."))
       }
     }

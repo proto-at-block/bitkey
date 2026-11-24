@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.hot-reload:hot-reload-runtime-api",
     "components": [
         {
-            "version": "1.0.0",
+            "version": "1.1.1",
             "variants": [
                 {
                     "artifacts": {
-                        "hot-reload-runtime-api-metadata-1.0.0.jar": "e4ce8d8c1072c9236d5249aef4368f84a33592bf706f5cc3064ec734e6c16adc"
+                        "hot-reload-runtime-api-metadata-1.1.1.jar": "0d7c06cfb2808a17437ca48b72ec634a58c098cf4085074e00b71ceb47c299e4"
                     }
                 }
             ],

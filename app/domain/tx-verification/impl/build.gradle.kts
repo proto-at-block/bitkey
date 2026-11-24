@@ -12,6 +12,7 @@ kotlin {
     commonMain.dependencies {
       implementation(projects.domain.txVerificationPublic)
       implementation(projects.domain.databasePublic)
+      implementation(projects.libs.chaincodeDelegationPublic)
     }
 
     commonTest.dependencies {
@@ -24,6 +25,7 @@ kotlin {
       implementation(projects.domain.featureFlagFake)
       implementation(projects.libs.moneyFake)
       implementation(projects.libs.sqldelightTesting)
+      implementation(projects.libs.chaincodeDelegationFake)
     }
   }
 }

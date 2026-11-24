@@ -14,6 +14,7 @@ data class FunctionalityFeatureStates(
   val customElectrumServer: FeatureState,
   val mobilePay: FeatureState,
   val securityAndRecovery: FeatureState,
+  val deviceReplacement: FeatureState,
   val fiatExchangeRates: FeatureState,
   val notifications: FeatureState,
   val helpCenter: FeatureState,
@@ -22,6 +23,25 @@ data class FunctionalityFeatureStates(
   val utxoConsolidation: FeatureState,
   val exportTools: FeatureState,
 ) {
+  fun mostRestrictive(other: FunctionalityFeatureStates) =
+    FunctionalityFeatureStates(
+      send = send.mostRestrictive(other.send),
+      receive = receive.mostRestrictive(other.receive),
+      deposit = deposit.mostRestrictive(other.deposit),
+      sell = sell.mostRestrictive(other.sell),
+      customElectrumServer = customElectrumServer.mostRestrictive(other.customElectrumServer),
+      mobilePay = mobilePay.mostRestrictive(other.mobilePay),
+      securityAndRecovery = securityAndRecovery.mostRestrictive(other.securityAndRecovery),
+      deviceReplacement = deviceReplacement.mostRestrictive(other.deviceReplacement),
+      fiatExchangeRates = fiatExchangeRates.mostRestrictive(other.fiatExchangeRates),
+      notifications = notifications.mostRestrictive(other.notifications),
+      helpCenter = helpCenter.mostRestrictive(other.helpCenter),
+      cloudBackupHealth = cloudBackupHealth.mostRestrictive(other.cloudBackupHealth),
+      inheritance = inheritance.mostRestrictive(other.inheritance),
+      utxoConsolidation = utxoConsolidation.mostRestrictive(other.utxoConsolidation),
+      exportTools = exportTools.mostRestrictive(other.exportTools)
+    )
+
   /**
    * The state a feature can be in.
    */
@@ -40,5 +60,12 @@ data class FunctionalityFeatureStates(
      * The feature is out of date, show as disabled.
      */
     data class OutOfDate(val lastUpdated: Instant?) : FeatureState
+
+    fun mostRestrictive(other: FeatureState): FeatureState =
+      when {
+        this is Unavailable || other is Unavailable -> Unavailable
+        this is OutOfDate -> this
+        else -> other
+      }
   }
 }

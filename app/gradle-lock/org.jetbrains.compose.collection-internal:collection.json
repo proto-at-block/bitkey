@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.collection-internal:collection",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.10.0",
             "variants": [
                 {
                     "artifacts": {
-                        "collection-1.10.0-rc02.jar": "367b8ea28496dc024531a0fe97576dd76864bb066ffa09ba2141f73c79bf3c3d"
+                        "collection-1.10.0.jar": "367b8ea28496dc024531a0fe97576dd76864bb066ffa09ba2141f73c79bf3c3d"
                     }
                 }
             ],

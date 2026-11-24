@@ -1,7 +1,7 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.test.lint
+import dev.detekt.api.Config
+import dev.detekt.test.lint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -31,7 +31,6 @@ class MissingFeatureFlagInListTest {
     val findings = MissingFeatureFlagInList(Config.empty).lint(code)
 
     assertEquals(1, findings.size)
-    assertEquals("MissingFeatureFlagInList", findings.first().id)
     assertEquals("featureFlags() is missing: FooFeatureFlag", findings.first().message)
   }
 

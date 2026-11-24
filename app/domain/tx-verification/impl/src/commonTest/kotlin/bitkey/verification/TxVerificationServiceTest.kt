@@ -3,7 +3,6 @@
 package bitkey.verification
 
 import app.cash.turbine.test
-import build.wallet.coroutines.flow.ConfirmationState
 import bitkey.f8e.verify.TxVerificationF8eClientFake
 import bitkey.f8e.verify.TxVerifyPolicyF8eClientFake
 import bitkey.privilegedactions.AuthorizationStrategyType
@@ -13,6 +12,10 @@ import build.wallet.account.AccountServiceFake
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.transactions.Psbt
 import build.wallet.bitkey.keybox.FullAccountMock
+import build.wallet.bitkey.keybox.PrivateAccountMock
+import build.wallet.chaincode.delegation.ChaincodeDelegationError
+import build.wallet.chaincode.delegation.ChaincodeDelegationTweakServiceFake
+import build.wallet.coroutines.flow.ConfirmationState
 import build.wallet.database.BitkeyDatabaseProviderImpl
 import build.wallet.f8e.auth.HwFactorProofOfPossession
 import build.wallet.f8e.auth.PrivilegedActionProof
@@ -26,8 +29,10 @@ import build.wallet.money.exchange.CurrencyConverterFake
 import build.wallet.money.exchange.ExchangeRateFake
 import build.wallet.money.exchange.USDtoBTC
 import build.wallet.sqldelight.inMemorySqlDriver
+import build.wallet.testing.shouldBeErr
 import build.wallet.testing.shouldBeOk
 import build.wallet.time.ClockFake
+import com.github.michaelbull.result.Err
 import com.ionspin.kotlin.bignum.decimal.toBigDecimal
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
@@ -49,6 +54,7 @@ class TxVerificationServiceTest : FunSpec({
   val f8eClient = TxVerifyPolicyF8eClientFake()
   val currencyConverter = CurrencyConverterFake()
   val verificationClient = TxVerificationF8eClientFake()
+  val tweakService = ChaincodeDelegationTweakServiceFake()
   val bitkeyDatabaseProvider = BitkeyDatabaseProviderImpl(inMemorySqlDriver().factory, TestScope())
   val service = TxVerificationServiceImpl(
     txVerificationDao = dao,
@@ -58,13 +64,16 @@ class TxVerificationServiceTest : FunSpec({
     currencyConverter = currencyConverter,
     bitcoinDisplayPreferenceRepository = BitcoinDisplayPreferenceRepositoryFake(),
     fiatCurrencyPreferenceRepository = FiatCurrencyPreferenceRepositoryFake(),
-    bitkeyDatabaseProvider = bitkeyDatabaseProvider
+    bitkeyDatabaseProvider = bitkeyDatabaseProvider,
+    chaincodeDelegationTweakService = tweakService
   )
 
   beforeTest {
     dao.deletePolicy()
     accountService.reset()
     f8eClient.reset()
+    verificationClient.reset()
+    tweakService.reset()
     clock.reset()
   }
 
@@ -262,5 +271,35 @@ class TxVerificationServiceTest : FunSpec({
 
     accountService.setActiveAccount(FullAccountMock)
     service.requestGrant(psbt).shouldBeOk()
+  }
+
+  listOf("legacy" to FullAccountMock, "private" to PrivateAccountMock).forEach { (wallet, account) ->
+    test("$wallet wallet submits the correct PSBT for verification and grants") {
+      accountService.setActiveAccount(account)
+      val psbt = tweakService.psbtMock.copy(base64 = "original-psbt")
+      val expected = if (account.keybox.activeSpendingKeyset.isPrivateWallet) {
+        tweakService.psbtMock
+      } else {
+        psbt
+      }
+
+      service.requestVerification(psbt).isOk.shouldBeTrue()
+      service.requestGrant(psbt).shouldBeOk(FakeTxVerificationApproval)
+
+      verificationClient.verificationRequestPsbts.shouldBe(listOf(expected))
+      verificationClient.grantRequestPsbts.shouldBe(listOf(expected))
+    }
+  }
+
+  test("private wallet preparation failure prevents verification and grant requests") {
+    accountService.setActiveAccount(PrivateAccountMock)
+    val error = ChaincodeDelegationError.InvalidPsbt(null, "Invalid private wallet PSBT")
+    tweakService.psbtWithTweaksResult = Err(error)
+
+    service.requestVerification(tweakService.psbtMock).shouldBeErr(error)
+    service.requestGrant(tweakService.psbtMock).shouldBeErr(error)
+
+    verificationClient.verificationRequestPsbts.shouldBe(emptyList())
+    verificationClient.grantRequestPsbts.shouldBe(emptyList())
   }
 })

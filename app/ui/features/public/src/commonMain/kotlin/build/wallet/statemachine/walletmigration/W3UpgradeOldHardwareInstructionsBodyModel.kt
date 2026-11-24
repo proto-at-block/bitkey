@@ -13,7 +13,7 @@ import build.wallet.ui.model.toolbar.ToolbarAccessoryModel
 import build.wallet.ui.model.toolbar.ToolbarModel
 
 /**
- * "Finish the upgrade using your first generation Bitkey" screen.
+ * "Finish the upgrade with your old Bitkey" screen.
  * Shown after the new W3 hardware is paired, before sweeping with old hardware.
  */
 data class W3UpgradeOldHardwareInstructionsBodyModel(
@@ -30,19 +30,19 @@ data class W3UpgradeOldHardwareInstructionsBodyModel(
       },
       title = w3UpgradeInstructionScreenTitle(
         eyebrow = w3UpgradeStepEyebrow(step, totalSteps),
-        title = "Finish the upgrade using your first generation Bitkey"
+        title = "Finish the upgrade with your old Bitkey"
       )
     ),
     formScreenLayout = w3UpgradeInstructionLayout(),
     headerToMainContentSpacing = W3_UPGRADE_INSTRUCTION_HEADER_TO_MAIN_CONTENT_SPACING,
     header = w3UpgradeInstructionHeader(
-      subline = "You'll need to tap your old Bitkey device a couple more times."
+      subline = "You'll need to tap your old Bitkey a couple more times."
     ),
     mainContentList = immutableListOf(
       oldHardwareInstructionListGroup()
     ),
     primaryButton = ButtonModel.BitkeyInteractionButtonModel(
-      text = "Continue",
+      text = "Continue with old Bitkey",
       size = ButtonModel.Size.Footer,
       onClick = StandardClick(onContinue)
     )

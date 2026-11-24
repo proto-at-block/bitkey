@@ -2,24 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-stdlib-jdk8",
     "components": [
         {
-            "version": "1.8.0",
+            "version": "2.3.0",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-stdlib-jdk8-1.8.0.jar": "05b62804441b0c9a1920b6b7d5cf7329a4e24b6258478e32b1f046ca01900946"
-                    }
-                }
-            ],
-            "dependency-locking-groups": [
-                "gradle-plugins[app]"
-            ]
-        },
-        {
-            "version": "2.1.21",
-            "variants": [
-                {
-                    "artifacts": {
-                        "kotlin-stdlib-jdk8-2.1.21.jar": "87b4f956de27401446227e474ac7a31acff0d0a8087160c54288c1e6f46a67e6"
+                        "kotlin-stdlib-jdk8-2.3.0.jar": "9c12ce489a51dd49df1a11f439122631a4ec86da8cd089dadc6a9a187cb7d88c"
                     }
                 }
             ],
@@ -28,11 +15,11 @@
             ]
         },
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-stdlib-jdk8-2.2.20.jar": "c314177935d8dc2eda879507117f25d6de56f6c57ede99416b14cd622bb9e09d"
+                        "kotlin-stdlib-jdk8-2.4.21.jar": "eb83cbc07ee68fcd5f229b2ed1d66c7a0175c56ac1dca1457cce4b1702004259"
                     }
                 }
             ],

@@ -73,6 +73,9 @@ SUFFIXES = {
 }
 SUFFIX_SIGNED = "signed"
 
+# First tag with #27181 and #27200; their checks only warn on older firmware.
+MIN_VERSION_WSM_KEY_AND_ASSERT_HANDLER_BINDING = "1.2.14"
+
 # Filter types to be used by decorators and in discovery
 FILTER_TYPE_PRODUCT = "product"
 FILTER_TYPE_PLATFORM = "platform"

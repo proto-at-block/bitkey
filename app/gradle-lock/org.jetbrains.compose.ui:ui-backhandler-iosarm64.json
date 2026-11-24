@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.ui:ui-backhandler-iosarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "ui-backhandler-iosArm64Main-1.11.1.klib": "ca27701b3846976a8e1dc520a5dcdd9815ee7db49861bb849d078069fddc530d"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "ui-backhandler-iosarm64-1.11.1-metadata.jar": "6358753a5cc144abe1742f5bdd1948e6c0c1ce15880c8005f265902a37aa7377"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

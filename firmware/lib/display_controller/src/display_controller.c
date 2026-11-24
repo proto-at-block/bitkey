@@ -9,6 +9,7 @@
 #include "uc.h"
 #include "uxc.pb.h"
 #ifdef EMBEDDED_BUILD
+#include "confirmation_manager.h"
 #include "coproc_power.h"
 #include "ipc.h"
 #include "onboarding.h"
@@ -608,6 +609,11 @@ void display_controller_handle_ui_event(ui_event_type_t event, const void* data,
     }
 
     case UI_EVENT_SHOW_MENU: {
+#ifdef EMBEDDED_BUILD
+      if (confirmation_manager_get_type() == CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT) {
+        confirmation_manager_clear();
+      }
+#endif
       if (controller.current_flow != FLOW_MENU && controller.nav_stack_depth == 0) {
         display_controller_begin_root_menu_session(controller.current_flow);
       }
@@ -641,6 +647,15 @@ void display_controller_handle_ui_event(ui_event_type_t event, const void* data,
     case UI_EVENT_START_PRIVILEGED_ACTION: {
       if (!controller.is_locked && data && len == sizeof(fwpb_display_params_privileged_action)) {
         enter_flow(FLOW_PRIVILEGED_ACTIONS, data, true);
+      }
+      break;
+    }
+
+    case UI_EVENT_APPROVE_CHANGE_COMMITMENT: {
+      if (!controller.is_locked && controller.current_flow == FLOW_PRIVILEGED_ACTIONS) {
+        flow_action_result_t result =
+          display_controller_privileged_action_on_bound_approval(&controller, data, len);
+        handle_flow_action_result(result);
       }
       break;
     }
@@ -779,6 +794,11 @@ static void enter_initial_flow(void) {
 }
 
 static void mark_device_locked(void) {
+#ifdef EMBEDDED_BUILD
+  if (confirmation_manager_get_type() == CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT) {
+    confirmation_manager_clear();
+  }
+#endif
   controller.is_locked = true;
 
   // Clear authentication state - critical for security!
@@ -969,15 +989,15 @@ static void handle_flow_action_result(flow_action_result_t result) {
 
 // Allows flows to update their own screen with transitions/animations.
 // Enforces ownership - flows can only update the screen they initialized in on_enter.
-void flow_update_current_screen(display_controller_t* controller,
+bool flow_update_current_screen(display_controller_t* controller,
                                 fwpb_display_transition transition, uint32_t duration_ms) {
   if (!in_flow()) {
     LOGE("Screen update outside flow");
-    return;
+    return false;
   }
 
-  display_controller_show_screen(controller, controller->show_screen.which_params, transition,
-                                 duration_ms);
+  return display_controller_show_screen(controller, controller->show_screen.which_params,
+                                        transition, duration_ms);
 }
 
 static void refresh_screen(void) {
@@ -988,15 +1008,15 @@ static void refresh_screen(void) {
                                  TRANSITION_DURATION_STANDARD);
 }
 
-void display_controller_show_screen(display_controller_t* ctrl, pb_size_t params_tag,
+bool display_controller_show_screen(display_controller_t* ctrl, pb_size_t params_tag,
                                     fwpb_display_transition transition, uint32_t duration_ms) {
   if (!ctrl) {
-    return;
+    return false;
   }
 
   // Don't allow showing screens until initial screen has been displayed
   if (!ctrl->initial_screen_shown) {
-    return;
+    return false;
   }
 
   // Safety check: Validate that we're in a proper state to show this screen
@@ -1042,7 +1062,7 @@ void display_controller_show_screen(display_controller_t* ctrl, pb_size_t params
   // If invalid state, log detailed error and return
   if (!valid_state) {
     LOGE("Blocked screen %lu", (unsigned long)params_tag);
-    return;
+    return false;
   }
 
   ctrl->show_screen.which_params = params_tag;
@@ -1059,7 +1079,7 @@ void display_controller_show_screen(display_controller_t* ctrl, pb_size_t params
   fwpb_display_command cmd = {.which_command = fwpb_display_command_show_screen_tag,
                               .command = {.show_screen = ctrl->show_screen}};
 
-  display_controller_send_command(&cmd);
+  return display_controller_send_command(&cmd) == fwpb_display_result_DISPLAY_RESULT_SUCCESS;
 }
 
 void display_controller_set_rotation(bool rotate_180) {

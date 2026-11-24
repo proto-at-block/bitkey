@@ -2,11 +2,11 @@
     "module-identifier": "co.touchlab:sqliter-driver",
     "components": [
         {
-            "version": "1.3.1",
+            "version": "1.3.3",
             "variants": [
                 {
                     "artifacts": {
-                        "sqliter-driver-metadata-1.3.1.jar": "f265f80fb4455bc4e3a7b5b0246cace27e69ab432df93c46ee9cc676d0352d56"
+                        "sqliter-driver-metadata-1.3.3.jar": "f3c7101afe3f777f556f1bba22a720a447f8431fcb95edcea4edf09f964d8eb0"
                     }
                 }
             ],

@@ -64,6 +64,7 @@ class DependencyLockingCommonGroupConfigurationPlugin : Plugin<Project> {
         nameEndsWith("BenchmarkGenerateCP")
         nameContains("PluginClasspath")
         nameContains("protoSource") // Wire 5.x: protoSource, protoSource2, etc.
+        nameContains("swiftPMDependencies") // Kotlin 2.4 SwiftPM import metadata
         nameIs(
           "androidApis",
           "protoPath",
@@ -77,7 +78,7 @@ class DependencyLockingCommonGroupConfigurationPlugin : Plugin<Project> {
 
       ifMatches {
         nameContains("annotationProcessor")
-        nameIs("coreLibraryDesugaring", "androidJdkImage")
+        nameIs("coreLibraryDesugaring", "androidJdkImage", "composeMappingProducerClasspath")
       } then {
         dependencyLockingGroup.set(commonDependencyLockingGroups.buildToolchain)
       }
@@ -97,8 +98,11 @@ class DependencyLockingCommonGroupConfigurationPlugin : Plugin<Project> {
       }
 
       ifMatches {
+        // AGP's Unified Test Platform classpaths, which aren't part of the app.
         nameContains("_internal-unified-test")
-        nameIs("kotlinNativeBundleConfiguration")
+        nameIs("unified-test-platform-gradle-work-action")
+        // KGP pins this to its own Kotlin version and only ABI validation, which we don't use, reads it.
+        nameIs("kotlinNativeBundleConfiguration", "kotlinAbiValidationCompatClasspath")
         nameEndsWith(
           "DependencySources",
           "COMPOSE_SKIKO_JS_WASM_RUNTIME",

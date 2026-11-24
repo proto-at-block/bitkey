@@ -1,5 +1,6 @@
 package build.wallet.ui.app.moneyhome.gettingstarted
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,12 +17,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import build.wallet.statemachine.core.Icon
 import build.wallet.statemachine.moneyhome.card.gettingstarted.GettingStartedSectionModel
@@ -41,10 +49,23 @@ private const val GETTING_STARTED_TILE_ASPECT_RATIO = 168f / 116f
 private const val GETTING_STARTED_TILE_CHEVRON_SIZE_DP = 16
 private val GETTING_STARTED_TILE_PEEK_WIDTH = 36.dp
 
+/**
+ * @param startBleed how much of the section's width at its start the tiles scroll through, rather
+ * than being kept clear of, such as the screen's margin.
+ * @param endBleed the same at its end. Scrolling stops with the last tile lined up with the rest
+ * of the section.
+ * @param shadesEnd whether the end edge casts a soft shadow over the tiles while more of them are
+ * past it, so they look like they scroll under a side status bar there (the iPhone Duo).
+ *
+ * The header and tile sizes keep to the rest of the section.
+ */
 @Composable
 fun GettingStartedSection(
   modifier: Modifier = Modifier,
   model: GettingStartedSectionModel,
+  startBleed: Dp = 0.dp,
+  endBleed: Dp = 0.dp,
+  shadesEnd: Boolean = false,
 ) {
   val sortedTiles = remember(model.incomplete, model.complete) {
     model.incomplete + model.complete
@@ -52,22 +73,31 @@ fun GettingStartedSection(
 
   Column(modifier = modifier.fillMaxWidth()) {
     ListHeader(
+      modifier = Modifier.padding(start = startBleed, end = endBleed),
       title = model.title,
       titleType = LabelType.Body3Mono
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
       val tileSpacing = 10.dp
+      val sectionWidth = maxWidth - startBleed - endBleed
       val tileWidth = if (sortedTiles.size > 2) {
-        (maxWidth - tileSpacing - GETTING_STARTED_TILE_PEEK_WIDTH) / 2
+        (sectionWidth - tileSpacing - GETTING_STARTED_TILE_PEEK_WIDTH) / 2
       } else {
-        (maxWidth - tileSpacing) / 2
+        (sectionWidth - tileSpacing) / 2
       }
 
+      val scrollState = rememberScrollState()
+      val endShadowAlpha by animateFloatAsState(
+        targetValue = if (shadesEnd && scrollState.canScrollForward) 1f else 0f,
+        label = "GettingStartedEndShadow"
+      )
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .horizontalScroll(rememberScrollState()),
+          .thenIf(shadesEnd) { Modifier.endEdgeShadow(alpha = { endShadowAlpha }) }
+          .horizontalScroll(scrollState)
+          .padding(start = startBleed, end = endBleed),
         horizontalArrangement = Arrangement.spacedBy(tileSpacing)
       ) {
         sortedTiles.forEach { tile ->
@@ -82,6 +112,30 @@ fun GettingStartedSection(
     }
   }
 }
+
+/** A shadow cast inward from the end edge, over the content, at [alpha]. */
+private fun Modifier.endEdgeShadow(alpha: () -> Float): Modifier =
+  drawWithContent {
+    drawContent()
+    val shadowAlpha = alpha()
+    if (shadowAlpha == 0f) return@drawWithContent
+    val width = END_EDGE_SHADOW_WIDTH.toPx()
+    val endX = if (layoutDirection == LayoutDirection.Ltr) size.width else 0f
+    val startX = if (layoutDirection == LayoutDirection.Ltr) endX - width else width
+    drawRect(
+      brush = Brush.horizontalGradient(
+        colors = listOf(Color.Transparent, Color.Black.copy(alpha = END_EDGE_SHADOW_OPACITY)),
+        startX = startX,
+        endX = endX
+      ),
+      topLeft = Offset(minOf(startX, endX), 0f),
+      size = Size(width, size.height),
+      alpha = shadowAlpha
+    )
+  }
+
+private val END_EDGE_SHADOW_WIDTH = 8.dp
+private const val END_EDGE_SHADOW_OPACITY = 0.12f
 
 @Composable
 private fun GettingStartedTile(

@@ -23,6 +23,7 @@ sealed interface LimitedFunctionalityCause {
             customElectrumServer = Available,
             mobilePay = Unavailable,
             securityAndRecovery = Unavailable,
+            deviceReplacement = Unavailable,
             fiatExchangeRates = OutOfDate(lastUpdated = lastReachableTime),
             notifications = Unavailable,
             helpCenter = Unavailable,
@@ -41,6 +42,7 @@ sealed interface LimitedFunctionalityCause {
             customElectrumServer = Unavailable,
             mobilePay = Unavailable,
             securityAndRecovery = Unavailable,
+            deviceReplacement = Unavailable,
             fiatExchangeRates = OutOfDate(lastUpdated = lastReachableTime),
             notifications = Unavailable,
             helpCenter = Unavailable,
@@ -59,6 +61,7 @@ sealed interface LimitedFunctionalityCause {
             customElectrumServer = Available,
             mobilePay = Unavailable,
             securityAndRecovery = Unavailable,
+            deviceReplacement = Unavailable,
             fiatExchangeRates = Unavailable,
             notifications = Unavailable,
             helpCenter = Unavailable,
@@ -66,6 +69,27 @@ sealed interface LimitedFunctionalityCause {
             inheritance = Unavailable,
             utxoConsolidation = Unavailable,
             exportTools = Unavailable
+          )
+
+        // Only the status is shown for now. Features that need the Bitcoin network stay
+        // available until we decide which ones to disable.
+        is BitcoinNetworkUnreachable ->
+          FunctionalityFeatureStates(
+            send = Available,
+            receive = Available,
+            deposit = Available,
+            sell = Available,
+            customElectrumServer = Available,
+            mobilePay = Available,
+            securityAndRecovery = Available,
+            deviceReplacement = Available,
+            fiatExchangeRates = Available,
+            notifications = Available,
+            helpCenter = Available,
+            cloudBackupHealth = Available,
+            inheritance = Available,
+            utxoConsolidation = Available,
+            exportTools = Available
           )
 
         InactiveApp ->
@@ -77,6 +101,7 @@ sealed interface LimitedFunctionalityCause {
             customElectrumServer = Available,
             mobilePay = Unavailable,
             securityAndRecovery = Unavailable,
+            deviceReplacement = Unavailable,
             fiatExchangeRates = Unavailable,
             notifications = Unavailable,
             helpCenter = Unavailable,
@@ -119,6 +144,15 @@ data object EmergencyExitMode : ConnectivityCause
 data class InternetUnreachable(
   val lastReachableTime: Instant?,
   val lastElectrumSyncReachableTime: Instant?,
+) : ConnectivityCause
+
+/**
+ * There is limited functionality in the app because wallet syncs keep failing while the internet
+ * is reachable.
+ */
+data class BitcoinNetworkUnreachable(
+  val usingCustomServer: Boolean,
+  val lastSyncTime: Instant?,
 ) : ConnectivityCause
 
 /**

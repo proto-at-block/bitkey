@@ -60,7 +60,11 @@ void handle_derive_and_sign(ipc_ref_t* message);
 void key_manager_task_try_deferred_sign(void);
 void key_manager_task_try_deferred_stream_sign(void);
 void key_manager_task_try_sap_deferred_sign(void);
+uint32_t key_manager_task_change_commitment_wait_ms(void);
+void key_manager_task_change_commitment_tick(void);
 void key_manager_task_handle_sign_action_proof(ipc_ref_t* message);
+void key_manager_task_handle_derive_change_commitment(ipc_ref_t* message);
+void key_manager_task_handle_change_commitment_result(ipc_ref_t* message);
 void key_manager_task_handle_lost_app_recovery(ipc_ref_t* message);
 void key_manager_task_handle_lost_app_recovery_continue(ipc_ref_t* message);
 void key_manager_task_handle_lost_app_recovery_sign_challenge(ipc_ref_t* message);
@@ -110,3 +114,12 @@ void key_manager_task_handle_get_tx_signatures_batch(ipc_ref_t* message);
 // Sweep signing handlers (W3 only). See sweep_sign_cmd in wallet.proto.
 void key_manager_task_handle_sweep_sign(ipc_ref_t* message);
 void key_manager_task_handle_sweep_sign_stream_start(ipc_ref_t* message);
+
+// Batch sweep signing handlers. See batch_sweep_*_cmd in wallet.proto.
+// Both ports answer FEATURE_NOT_SUPPORTED to every batch command for now.
+void key_manager_task_handle_batch_sweep_start(ipc_ref_t* message);
+void key_manager_task_handle_batch_sweep_transfer(ipc_ref_t* message);
+void key_manager_task_handle_batch_sweep_finalize(ipc_ref_t* message);
+void key_manager_task_handle_batch_sweep_sign(ipc_ref_t* message);
+void key_manager_task_handle_batch_sweep_get_signatures(ipc_ref_t* message);
+void key_manager_task_handle_batch_sweep_status(ipc_ref_t* message);

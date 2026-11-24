@@ -33,7 +33,6 @@ tower = { workspace = true, features = ["util"] }
 tower-http = { workspace = true, features = ["catch-panic"] }
 tracing = { workspace = true }
 ulid = { workspace = true }
-utoipa-swagger-ui = { workspace = true }
 
 # path dependencies
 account = { workspace = true }
@@ -88,6 +87,8 @@ workers = { workspace = true }
 wsm-rust-client = { workspace = true }
 
 [dev-dependencies]
+# Exercise the actual app proof encoder at the server signing boundary.
+chaincode-delegation = { path = "../../../../app/rust/chaincode-delegation" }
 authn_authz = { workspace = true, features = ["test-utils"] }
 aws-sdk-sqs = { workspace = true }
 base64 = { workspace = true }
@@ -109,7 +110,6 @@ regex = { version = "1.10.6", features = [] }
 rstest = { workspace = true }
 sha2 = { workspace = true }
 tower = { workspace = true, features = ["util"] }
-wsm-compat = { workspace = true }
 
 [features]
 partnerships = ["dep:partnerships"]

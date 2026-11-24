@@ -59,6 +59,17 @@ bool fwup_is_coproc_pending(void) {
   return fwup_coproc_pending;
 }
 
+static bool fwup_is_pending_for_role(fwpb_mcu_role mcu_role) {
+  switch (mcu_role) {
+    case fwpb_mcu_role_MCU_ROLE_CORE:
+      return fwup_pending;
+    case fwpb_mcu_role_MCU_ROLE_UXC:
+      return fwup_coproc_pending;
+    default:
+      return false;
+  }
+}
+
 void fwup_mark_reset_pending(void) {
   fwup_reset_pending = true;
 }
@@ -78,6 +89,10 @@ NO_OPTIMIZE secure_bool_t fwup_get_require_confirmation(void) {
 static bool is_delta_update(fwpb_fwup_mode mode) {
   return (mode == fwpb_fwup_mode_FWUP_MODE_DELTA_INLINE ||
           mode == fwpb_fwup_mode_FWUP_MODE_DELTA_ONESHOT);
+}
+
+bool fwup_transfer_has_required_state(fwpb_mcu_role mcu_role, fwpb_fwup_mode mode) {
+  return !is_delta_update(mode) || fwup_is_pending_for_role(mcu_role);
 }
 
 void fwup_init(void* _target_slot_addr, void* _current_slot_addr, void* _target_slot_signature,

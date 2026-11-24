@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -87,6 +88,17 @@ fun TextField(
     }
   }
 
+  // Switching form layouts moves this field, which clears its focus, so a field that had focus
+  // takes it back. Read while composing the switch, before the move clears it.
+  var hasFocus by remember { mutableStateOf(false) }
+  val formLayout = LocalFormLayout.current
+  val hadFocusBeforeLayoutSwitch = remember(formLayout) { hasFocus }
+  LaunchedEffect(formLayout) {
+    if (hadFocusBeforeLayoutSwitch) {
+      focusRequester.requestFocus()
+    }
+  }
+
   fun normalizeModelValue(value: String) =
     when (model.transformation) {
       INVITE_CODE -> value.replace("-", "")
@@ -135,7 +147,7 @@ fun TextField(
   }
 
   TextField(
-    modifier = modifier,
+    modifier = modifier.onFocusChanged { hasFocus = it.hasFocus },
     placeholderText = model.placeholderText,
     state = state,
     testTag = resolveTestTag(testTag ?: model.testTag, textFieldTestTag(model.placeholderText)),
@@ -265,6 +277,8 @@ fun TextField(
   outputTransformation: OutputTransformation? = null,
   secure: Boolean = false,
 ) {
+  // Scratch values for fitting the font size below, recomputed on every composition.
+  @Suppress("VarsWithoutStateBacking")
   var textStyle =
     WalletTheme.labelStyle(
       type = labelType,
@@ -293,6 +307,7 @@ fun TextField(
           )
         }
 
+        @Suppress("VarsWithoutStateBacking")
         var intrinsics = calculateParagraph()
         with(LocalDensity.current) {
           while (

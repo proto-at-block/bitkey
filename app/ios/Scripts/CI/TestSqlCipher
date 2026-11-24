@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ios_dir="$(cd "$script_dir/../.." && pwd)"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+# Match project.yml's SQLCipher options, including the CommonCrypto provider.
+# Test on the macOS host so this regression needs no simulator runtime.
+xcrun --sdk macosx clang \
+  -DSQLITE_HAS_CODEC -DSQLITE_TEMP_STORE=3 -DSQLCIPHER_CRYPTO_CC -DNDEBUG \
+  -w "$ios_dir/Tests/SqlCipherWalTests.c" \
+  -framework Security -framework CoreFoundation -o "$work_dir/sqlcipher-wal-tests"
+"$work_dir/sqlcipher-wal-tests"

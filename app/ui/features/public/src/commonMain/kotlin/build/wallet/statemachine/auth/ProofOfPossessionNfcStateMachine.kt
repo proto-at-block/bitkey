@@ -112,4 +112,6 @@ data class ProofOfPossessionNfcProps(
    * screen should not be shown.
    */
   val onError: (build.wallet.nfc.NfcException) -> Boolean = { false },
+  /** Name for the Bitkey in the tap prompt, e.g. "old Bitkey". Defaults to "Bitkey". */
+  val tapPromptDeviceName: String? = null,
 )

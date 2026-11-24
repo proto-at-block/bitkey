@@ -58,4 +58,19 @@ class GettingStartedTaskDaoImplTests : FunSpec({
       dao.getTasks().shouldBeEmpty()
     }
   }
+
+  test("Remove completed getting started tasks") {
+    dao.tasks().test {
+      awaitItem().shouldBeEmpty()
+      dao.addTasks(listOf(task1, task2))
+      awaitItem().shouldContainExactly(task1, task2)
+
+      dao.updateTask(task1.id, Complete)
+      awaitItem().shouldContainExactly(task1.copy(state = Complete), task2)
+
+      dao.clearCompletedTasks()
+      awaitItem().shouldContainExactly(task2)
+      dao.getTasks().shouldContainExactly(task2)
+    }
+  }
 })

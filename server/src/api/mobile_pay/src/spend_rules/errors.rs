@@ -12,8 +12,16 @@ pub enum SpendRuleCheckError {
     OutputsDontBelongToDestinationWallet,
     #[error("Transaction spend total of {0} with existing spend of {1} for the day exceeds limit of {2}")]
     SpendLimitExceeded(u64, u64, u64),
+    #[error("Transaction retry changes the recorded wallet debit or change")]
+    RecordedSpendMismatch,
     #[error("Transaction change exceeds the daily change limit")]
     ChangeLimitExceeded,
+    #[error("Change commitment required")]
+    ChangeCommitmentRequired,
+    #[error("Invalid change proof")]
+    ChangeProofInvalid { range_start: u32, range_end: u32 },
+    #[error("Change index exceeds the server limit")]
+    ChangeIndexLimitExceeded { max_change_index: u32 },
     #[error("Spending limit inactive")]
     SpendLimitInactive,
     #[error("Invalid sweep transaction. Contains outputs to origin wallet.")]

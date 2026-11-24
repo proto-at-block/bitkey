@@ -43,6 +43,21 @@ class RouterTests : DescribeSpec({
         .shouldBe(Route.NavigationDeeplink(NavigationScreenId.NAVIGATION_SCREEN_ID_MONEY_HOME))
     }
 
+    it("deeplink from url with non-numeric screen id") {
+      Route.from("https://bitkey.world/links/app?context=screen&navigate_to_screen_id=abc")
+        .shouldBeNull()
+    }
+
+    it("deeplink from url with empty screen id") {
+      Route.from("https://bitkey.world/links/app?context=screen&navigate_to_screen_id=")
+        .shouldBeNull()
+    }
+
+    it("deeplink with non-numeric screen id") {
+      Route.from(mapOf(NotificationPayloadKeys.NAVIGATE_TO_SCREEN_ID to "abc"))
+        .shouldBeNull()
+    }
+
     it("deeplink from beneficiary path") {
       Route.from("https://bitkey.world/links/downloads/beneficiary#1234")
         .shouldBe(Route.BeneficiaryInvite("1234"))

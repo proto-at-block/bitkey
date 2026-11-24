@@ -36,6 +36,9 @@ keysetById:
 SELECT * FROM spendingKeysetEntity
 WHERE id = ?;
 
+updateServerMetadata:
+UPDATE spendingKeysetEntity SET serverKey = ? WHERE id = ?;
+
 deleteById:
 DELETE FROM spendingKeysetEntity WHERE spendingKeysetEntity.id = ?;
 

@@ -18,6 +18,7 @@ import build.wallet.time.isToday
 import build.wallet.ui.model.status.BannerStyle
 import build.wallet.ui.model.status.StatusBannerModel
 import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
 import kotlinx.datetime.toLocalDateTime
 
 @BitkeyInject(ActivityScope::class)
@@ -77,26 +78,17 @@ class HomeStatusBannerUiStateMachineImpl(
             when (appFunctionalityStatus.cause) {
               is F8eUnreachable -> "Unable to reach Bitkey services"
               is InternetUnreachable -> "Offline"
+              is BitcoinNetworkUnreachable -> BITCOIN_NETWORK_UNREACHABLE_TITLE
               InactiveApp, EmergencyExitMode -> "Limited Functionality"
             },
           subtitle =
             when (val cause = appFunctionalityStatus.cause) {
               is F8eUnreachable -> "Some features may not be available"
               is EmergencyExitMode -> "Emergency Exit Mode"
-              is InternetUnreachable -> {
-                cause.lastElectrumSyncReachableTime
-                  ?.let { date ->
-                    val dateTime = date.toLocalDateTime(timeZoneProvider.current())
-                    when {
-                      date.isToday(clock, timeZoneProvider) -> dateTimeFormatter.localTime(dateTime)
-                      date.isThisYear(
-                        clock,
-                        timeZoneProvider
-                      ) -> dateTimeFormatter.shortDate(dateTime)
-                      else -> dateTimeFormatter.shortDateWithYear(dateTime)
-                    }
-                  }
-                  ?.let { "Balance last updated $it" }
+              is InternetUnreachable -> balanceLastUpdated(cause.lastElectrumSyncReachableTime)
+              is BitcoinNetworkUnreachable -> when {
+                cause.usingCustomServer -> "Check your server settings →"
+                else -> balanceLastUpdated(cause.lastSyncTime)
               }
               InactiveApp -> "Your wallet is active on another phone"
             },
@@ -111,5 +103,18 @@ class HomeStatusBannerUiStateMachineImpl(
         )
       }
     }
+  }
+
+  private fun balanceLastUpdated(lastSyncTime: Instant?): String? {
+    return lastSyncTime
+      ?.let { date ->
+        val dateTime = date.toLocalDateTime(timeZoneProvider.current())
+        when {
+          date.isToday(clock, timeZoneProvider) -> dateTimeFormatter.localTime(dateTime)
+          date.isThisYear(clock, timeZoneProvider) -> dateTimeFormatter.shortDate(dateTime)
+          else -> dateTimeFormatter.shortDateWithYear(dateTime)
+        }
+      }
+      ?.let { "Balance last updated $it" }
   }
 }

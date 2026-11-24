@@ -1,0 +1,14 @@
+[package]
+name = "rusqlite"
+version = "0.31.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+license = "MIT"
+description = "BDK compatibility facade for patched rusqlite"
+
+[dependencies]
+rusqlite-patched = { package = "rusqlite", version = "=0.41.1", default-features = false, features = ["cache", "fallible_uint"] }
+
+[features]
+bundled = ["rusqlite-patched/bundled"]

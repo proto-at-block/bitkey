@@ -48,7 +48,8 @@ interface NfcComponent {
           firmwareDeviceInfoDao = firmwareDeviceInfoDao,
           firmwareTelemetryUploader = firmwareTelemetryUploader,
           firmwareCommsLogBuffer = firmwareCommsLogBuffer,
-          firmwareCommsLoggingFeatureFlag = firmwareCommsLoggingFeatureFlag
+          firmwareCommsLoggingFeatureFlag = firmwareCommsLoggingFeatureFlag,
+          eventTracker = eventTracker
         ),
         showConfirmation(),
         lockDevice(),

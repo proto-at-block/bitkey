@@ -53,7 +53,7 @@ const TXID_LEN: usize = 32;
 const MAX_DERIVATION_PATH: usize = 5;
 const MAX_SPK_LEN: usize = 35;
 
-fn validate_xpub(xpub: &SweepXpub) -> Result<(), CommandError> {
+pub(crate) fn validate_xpub(xpub: &SweepXpub) -> Result<(), CommandError> {
     if xpub.pubkey.len() != XPUB_PUBKEY_LEN || xpub.chaincode.len() != XPUB_CHAINCODE_LEN {
         return Err(CommandError::InvalidArguments);
     }

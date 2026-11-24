@@ -3,6 +3,7 @@ package build.wallet.statemachine.recovery.conflict
 import build.wallet.bitkey.f8e.FullAccountIdMock
 import build.wallet.bitkey.factor.PhysicalFactor.App
 import build.wallet.bitkey.factor.PhysicalFactor.Hardware
+import build.wallet.coroutines.turbine.turbines
 import build.wallet.recovery.RecoveryConflictServiceError.CommsVerificationRequired
 import build.wallet.recovery.RecoveryConflictServiceError.LocalCancelRecoveryConflictError
 import build.wallet.recovery.RecoveryConflictServiceFake
@@ -18,12 +19,11 @@ import com.github.michaelbull.result.Err
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 
 class SomeoneElseIsRecoveringUiStateMachineImplTests : FunSpec({
-  val recoveryConflictService = RecoveryConflictServiceFake()
+  val recoveryConflictService = RecoveryConflictServiceFake(turbines::create)
 
   val recoveryNotificationVerificationUiStateMachine =
     object : RecoveryNotificationVerificationUiStateMachine,
@@ -61,6 +61,8 @@ class SomeoneElseIsRecoveringUiStateMachineImplTests : FunSpec({
         secondaryButton.shouldNotBeNull().onClick()
       }
 
+      recoveryConflictService.cancelRecoveryConflictCalls.awaitItem().shouldBe(FullAccountIdMock)
+
       awaitUntilBodyMock<RecoveryNotificationVerificationUiProps> {
         fullAccountId.shouldBe(FullAccountIdMock)
         onRollback()
@@ -84,6 +86,8 @@ class SomeoneElseIsRecoveringUiStateMachineImplTests : FunSpec({
         isLoading.shouldBeTrue()
       }
 
+      recoveryConflictService.cancelRecoveryConflictCalls.awaitItem().shouldBe(FullAccountIdMock)
+
       awaitItem().bottomSheetModel.shouldNotBeNull()
         .onClosed()
 
@@ -102,12 +106,11 @@ class SomeoneElseIsRecoveringUiStateMachineImplTests : FunSpec({
         secondaryButton.shouldNotBeNull().onClick()
       }
 
-      awaitUntilBody<ShowingSomeoneElseIsRecoveringBodyModel>(
-        matching = { recoveryConflictService.latestCancelAccountId == FullAccountIdMock }
-      ) {
+      awaitBody<ShowingSomeoneElseIsRecoveringBodyModel> {
         isLoading.shouldBeTrue()
-        recoveryConflictService.latestCancelAccountId.shouldBe(FullAccountIdMock)
       }
+
+      recoveryConflictService.cancelRecoveryConflictCalls.awaitItem().shouldBe(FullAccountIdMock)
     }
   }
 })

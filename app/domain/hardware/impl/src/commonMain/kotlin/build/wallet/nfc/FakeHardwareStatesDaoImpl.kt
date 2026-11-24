@@ -6,7 +6,7 @@ import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.logging.logFailure
 import build.wallet.sqldelight.awaitAsOneOrNullResult
-import build.wallet.sqldelight.awaitTransactionWithResult
+import build.wallet.sqldelight.awaitTransaction
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 
@@ -17,7 +17,7 @@ class FakeHardwareStatesDaoImpl(
   override suspend fun setTransactionVerificationEnabled(enabled: Boolean): Result<Unit, DbError> =
     databaseProvider.database()
       .fakeHardwareStatesQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         setTransactionVerificationEnabled(enabled)
       }.logFailure {
         "Failed to set Transaction Verification enabled state to $enabled"
@@ -37,7 +37,7 @@ class FakeHardwareStatesDaoImpl(
   override suspend fun clear(): Result<Unit, DbError> =
     databaseProvider.database()
       .fakeHardwareStatesQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         clear()
       }.logFailure {
         "Failed to clear fake hardware states"

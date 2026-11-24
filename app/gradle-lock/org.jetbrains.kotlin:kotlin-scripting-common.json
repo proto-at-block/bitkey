@@ -2,17 +2,16 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-scripting-common",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-scripting-common-2.2.20.jar": "fb99ff7f0cd952da68d548d3f3d644ae5078b0b96fc9baf065ec1466a293b805"
+                        "kotlin-scripting-common-2.4.21.jar": "67817eeee13da1f827f7ab9b961e300c2a6c612c290dfebb12db2eafcf0813b3"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "kotlin-compiler"
+                "build-classpath"
             ]
         }
     ]

@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.build:builder-test-api",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "builder-test-api-8.10.1.jar": "78c14054016afd5df7fd597734319cef58fd23974ad14a44ec7bf97a4b2358b2"
+                        "builder-test-api-9.5.1.jar": "3cdf0caf8b2a104eb6239d4ea3e95a6c20ba2e76fa0ad1134c8e93e7757bd432"
                     }
                 }
             ],

@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:runtime",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-metadata-2.0.2.jar": "52c5c14237ddb27585bdccccfd5257152058a76b9a2db4870777a06d9c128961"
+                        "runtime-metadata-2.3.2.jar": "a986b0c6d09d85f1cc5a1daa0e4f10c442e1753c2283fc37eb98885ff3566091"
                     }
                 }
             ],

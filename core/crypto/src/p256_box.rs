@@ -8,11 +8,10 @@ use chacha20poly1305::{
 use hkdf::Hkdf;
 use p256::{
     ecdh::diffie_hellman,
-    elliptic_curve::{sec1::ToEncodedPoint, zeroize::Zeroizing},
+    elliptic_curve::{sec1::ToSec1Point, zeroize::Zeroizing, Generate},
     pkcs8::{DecodePrivateKey, DecodePublicKey},
     PublicKey, SecretKey,
 };
-use rand::rngs::OsRng;
 use sha2::Sha256;
 use thiserror::Error;
 
@@ -184,7 +183,7 @@ impl Default for P256BoxKeyPair {
 
 impl P256BoxKeyPair {
     pub fn new() -> Self {
-        let secret_key = SecretKey::random(&mut OsRng);
+        let secret_key = SecretKey::generate();
 
         Self { secret_key }
     }
@@ -199,7 +198,7 @@ impl P256BoxKeyPair {
     pub fn public_key(&self) -> Vec<u8> {
         self.secret_key
             .public_key()
-            .to_encoded_point(true)
+            .to_sec1_point(true)
             .as_bytes()
             .to_vec()
     }
@@ -235,6 +234,42 @@ mod tests {
         let decrypted_data = bob_crypto_box.decrypt(&nonce, &ciphertext).unwrap();
 
         assert_eq!(plaintext.to_vec(), decrypted_data);
+    }
+
+    // Generated with p256 0.13. Pins key encodings and ciphertexts across p256 upgrades.
+    #[test]
+    fn test_known_answer() {
+        const PK_A_COMPRESSED: &str =
+            "020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed";
+        const PK_B_COMPRESSED: &str =
+            "03d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf3";
+        const PK_A_SPKI: &str = "3059301306072a8648ce3d020106082a8648ce3d030107034200040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794";
+        const SK_B_PKCS8: &str = "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02010104202222222222222222222222222222222222222222222222222222222222222222a14403420004d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf350185e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285";
+        const CIPHERTEXT: &str =
+            "7030dea5235bfd8bbe2761edaf43af3e12b3492c08db4b8cb5fa0addf06bbfa49d1fb5072b";
+        let nonce = [0x33u8; 24];
+        let plaintext = b"p256_box known answer";
+
+        let alice = P256BoxKeyPair::from_secret_bytes(vec![0x11; 32]).unwrap();
+        let bob = P256BoxKeyPair::from_secret_bytes(vec![0x22; 32]).unwrap();
+        assert_eq!(hex::encode(alice.public_key()), PK_A_COMPRESSED);
+        assert_eq!(hex::encode(bob.public_key()), PK_B_COMPRESSED);
+
+        // Raw secret key and SEC1 public key.
+        let alice_box = P256Box::new(&bob.public_key(), &alice.secret_key()).unwrap();
+        let ciphertext = alice_box.encrypt(&nonce, plaintext).unwrap();
+        assert_eq!(hex::encode(&ciphertext), CIPHERTEXT);
+
+        // PKCS#8 secret key and SPKI public key.
+        let bob_box = P256Box::new(
+            &hex::decode(PK_A_SPKI).unwrap(),
+            &hex::decode(SK_B_PKCS8).unwrap(),
+        )
+        .unwrap();
+        let decrypted = bob_box
+            .decrypt(&nonce, &hex::decode(CIPHERTEXT).unwrap())
+            .unwrap();
+        assert_eq!(decrypted, plaintext);
     }
 
     #[test]

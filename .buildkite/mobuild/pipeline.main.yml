@@ -2,32 +2,24 @@ notify:
   - slack: "#bitkey-mobile-robots"
     if: build.state == "failed"
 
+x-agents: &agents
+  xcode: 27.1.0 # routes only; Xcode is selected from .xcode-version
+
+x-retry: &retry
+  automatic:
+    - exit_status: -1  # Agent was lost
+      limit: 2
+    - exit_status: 255 # Forced agent shutdown
+      limit: 2
+
 steps:
   - label: "Main branch debug build"
-    retry:
-      automatic:
-        - exit_status: -1  # Agent was lost
-          limit: 2
-        - exit_status: 255 # Forced agent shutdown
-          limit: 2
-    agents:
-      xcode: 26.5.0
-    env:
-      SKIP_BUILDKITE_AGENT_CHECKOUT: "true"
-    plugins:
-      - squareup/ios-builder#v1.2.0:
-          build_action: debug
+    retry: *retry
+    agents: *agents
+    command: "./app/ios/Scripts/CI/BuildDebug"
   - label: "Main branch unit test"
-    retry:
-      automatic:
-        - exit_status: -1  # Agent was lost
-          limit: 2
-        - exit_status: 255 # Forced agent shutdown
-          limit: 2
-    agents:
-      xcode: 26.5.0
+    retry: *retry
+    agents: *agents
     env:
-      SKIP_BUILDKITE_AGENT_CHECKOUT: "true"
-    plugins:
-      - squareup/ios-builder#v1.2.0:
-          build_action: unit
+      MACOS_ENVIRONMENT_COMPRESS_DIRECTORIES: "*.xcresult"
+    command: "./app/ios/Scripts/CI/RunTests WalletUnitTests -retry-tests-on-failure -test-iterations 3"

@@ -16,7 +16,10 @@ public class BdkBlockchainFactoryImpl : BdkBlockchainFactory {
         runCatchingElectrum {
           val electrumClient = ElectrumClient(
             url = config.config.url,
-            socks5 = config.config.socks5
+            socks5 = config.config.socks5,
+            timeoutSecs = config.config.timeout?.coerceAtMost(UByte.MAX_VALUE.toUInt())?.toUByte(),
+            retry = config.config.retry.coerceIn(0, UByte.MAX_VALUE.toInt()).toUByte(),
+            validateDomain = config.config.validateDomain
           )
           BdkBlockchainImpl(BdkElectrumClientImpl(electrumClient))
         }

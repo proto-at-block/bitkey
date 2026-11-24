@@ -136,6 +136,21 @@ void fwup_mark_coproc_pending(bool pending);
 bool fwup_is_coproc_pending(void);
 
 /**
+ * @brief Check whether a transfer can be written for the update state since boot.
+ *
+ * Delta chunks are written to a patch file that only fwup_start opens (and boot deletes), so
+ * they need an update started since boot for @p mcu_role. Normal-mode chunks are written
+ * straight to the target slot set up in fwup_init, so they are accepted after a reboot.
+ *
+ * @param mcu_role The MCU the transfer targets.
+ * @param mode The transfer's FWUP mode.
+ *
+ * @return `false` if @p mode is a delta mode and no FWUP was started for @p mcu_role since boot
+ * (unknown roles count as not started), otherwise `true`.
+ */
+bool fwup_transfer_has_required_state(fwpb_mcu_role mcu_role, fwpb_fwup_mode mode);
+
+/**
  * @brief Mark that FWUP is finalizing and an MCU reset/reboot is pending.
  */
 void fwup_mark_reset_pending(void);

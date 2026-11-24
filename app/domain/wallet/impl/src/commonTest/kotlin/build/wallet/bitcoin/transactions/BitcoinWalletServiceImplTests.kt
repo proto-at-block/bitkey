@@ -5,11 +5,17 @@ package build.wallet.bitcoin.transactions
 import app.cash.turbine.test
 import build.wallet.account.AccountServiceFake
 import build.wallet.account.AccountStatus.ActiveAccount
+import build.wallet.bdk.bindings.BdkError
+import build.wallet.bdk.bindings.BdkOutPoint
 import build.wallet.bitcoin.address.someBitcoinAddress
 import build.wallet.bitcoin.balance.BitcoinBalanceFake
 import build.wallet.bitcoin.blockchain.BitcoinBlockchainMock
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimatorMock
+import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority.FASTEST
+import build.wallet.bitcoin.wallet.CoinSelectionStrategy
+import build.wallet.bitcoin.wallet.ImmatureCoinbaseUtxosError
+import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod
 import build.wallet.bitcoin.wallet.SpendingWalletMock
 import build.wallet.bitcoin.wallet.shouldBeZero
 import build.wallet.bitkey.f8e.FullAccountId
@@ -33,6 +39,7 @@ import build.wallet.money.matchers.shouldBeZero
 import build.wallet.platform.app.AppSessionManagerFake
 import build.wallet.platform.app.AppSessionState
 import build.wallet.testing.shouldBeErr
+import build.wallet.testing.shouldBeErrOfType
 import build.wallet.testing.shouldBeOk
 import build.wallet.time.ClockFake
 import build.wallet.time.someInstant
@@ -44,6 +51,8 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeTypeOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -233,6 +242,24 @@ class BitcoinWalletServiceImplTests : FunSpec({
     }
   }
 
+  test("syncWithWideLookahead syncs the wallet with the wide window") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    service.transactionsData().test {
+      wallet.initializeCalls.awaitItem()
+      wallet.launchPeriodicSyncCalls.awaitItem()
+      wallet.syncCalls.awaitItem()
+
+      awaitUntilNotNull()
+
+      service.syncWithWideLookahead()
+
+      wallet.syncCalls.awaitItem().shouldBe(SpendingWalletMock.WideLookaheadSync)
+    }
+  }
+
   test("initialize wallet and launch periodic sync") {
     createBackgroundScope().launch {
       service.executeWork()
@@ -266,7 +293,8 @@ class BitcoinWalletServiceImplTests : FunSpec({
       appSessionManager.appSessionState.value = AppSessionState.FOREGROUND
     }
 
-    wallet.syncCalls.awaitItem()
+    // Foregrounding checks a wider window of unrevealed addresses than the periodic sync does.
+    wallet.syncCalls.awaitItem().shouldBe(SpendingWalletMock.WideLookaheadSync)
   }
 
   test("wallet is updated when keyset changes") {
@@ -330,6 +358,67 @@ class BitcoinWalletServiceImplTests : FunSpec({
       .shouldBe(someInstant)
     outgoingTransactionDetailDao.confirmationTimeForTransaction("abcdef")
       .shouldBe(someInstant + 10.minutes)
+    wallet.recordedBroadcasts.shouldContainExactly(PsbtMock)
+  }
+
+  test("broadcast records the transaction in the wallet when the sync after it fails") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+    wallet.initializeCalls.awaitItem()
+    wallet.launchPeriodicSyncCalls.awaitItem()
+    wallet.syncCalls.awaitItem()
+
+    wallet.syncResult = Err(Error("sync failed"))
+    service.broadcast(PsbtMock, estimatedTransactionPriority = FASTEST).shouldBeErrOfType<Error>()
+
+    bitcoinBlockchain.broadcastCalls.awaitItem().shouldBe(PsbtMock)
+    outgoingTransactionDetailDao.insertCalls.awaitItem()
+    wallet.syncCalls.awaitItem()
+    wallet.recordedBroadcasts.shouldContainExactly(PsbtMock)
+  }
+
+  test("broadcast records a published transaction when the caller is cancelled") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+    wallet.initializeCalls.awaitItem()
+    wallet.launchPeriodicSyncCalls.awaitItem()
+    wallet.syncCalls.awaitItem()
+
+    val publish = CompletableDeferred<Unit>()
+    bitcoinBlockchain.onBroadcast = { publish.await() }
+    val broadcast = launch {
+      service.broadcast(PsbtMock, estimatedTransactionPriority = FASTEST)
+    }
+    bitcoinBlockchain.broadcastCalls.awaitItem().shouldBe(PsbtMock)
+
+    // The send screen closes while the transaction is being published.
+    broadcast.cancel()
+    publish.complete(Unit)
+    broadcast.join()
+
+    wallet.recordedBroadcasts.shouldContainExactly(PsbtMock)
+    // These fakes don't suspend, so the rest of the broadcast runs before cancellation lands.
+    outgoingTransactionDetailDao.insertCalls.awaitItem()
+    wallet.syncCalls.awaitItem()
+  }
+
+  test("failed broadcast keeps its change reserved but records nothing in the wallet") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+    wallet.initializeCalls.awaitItem()
+    wallet.launchPeriodicSyncCalls.awaitItem()
+    wallet.syncCalls.awaitItem()
+
+    bitcoinBlockchain.broadcastResult = Err(BdkError.Generic(cause = null, message = "rejected"))
+    service.broadcast(PsbtMock, estimatedTransactionPriority = FASTEST).shouldBeErrOfType<BdkError>()
+
+    bitcoinBlockchain.broadcastCalls.awaitItem().shouldBe(PsbtMock)
+    // The transaction may have been published even though the broadcast failed.
+    wallet.reservedChange.shouldContainExactly(PsbtMock)
+    wallet.recordedBroadcasts.shouldBeEmpty()
   }
 
   test("load transactions data") {
@@ -362,7 +451,11 @@ class BitcoinWalletServiceImplTests : FunSpec({
         money = BitcoinMoney.sats(1_000_000)
       )
 
-      val psbts = service.createPsbtsForSendAmount(sendAmount, someBitcoinAddress)
+      val psbts = service.createPsbtsForSendAmount(
+        sendAmount = sendAmount,
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = emptySet()
+      )
         .shouldBeOk()
 
       psbts.fastest.shouldNotBeNull()
@@ -376,7 +469,8 @@ class BitcoinWalletServiceImplTests : FunSpec({
       service.executeWork()
     }
 
-    wallet.createSignedPsbtResult = Err(Error())
+    val psbtError = Error("BDK failed")
+    wallet.createSignedPsbtResult = Err(psbtError)
 
     service.transactionsData().test {
       wallet.initializeCalls.awaitItem()
@@ -389,8 +483,42 @@ class BitcoinWalletServiceImplTests : FunSpec({
         money = BitcoinMoney.sats(1_000_000)
       )
 
-      service.createPsbtsForSendAmount(sendAmount, someBitcoinAddress)
-        .shouldBeErr(Error("Error creating PSBT for 60 minutes"))
+      service.createPsbtsForSendAmount(
+        sendAmount = sendAmount,
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = emptySet()
+      )
+        .shouldBeErr(Error("Error creating PSBT for 60 minutes (Error)"))
+    }
+  }
+
+  test("building psbts with a selection - insufficient funds error omits BDK details") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    wallet.createSignedPsbtResult = Err(
+      BdkError.InsufficientFunds(
+        cause = Error("needed 25000 sats, available 20000 sats"),
+        message = "needed 25000 sats, available 20000 sats"
+      )
+    )
+
+    service.transactionsData().test {
+      wallet.initializeCalls.awaitItem()
+      wallet.launchPeriodicSyncCalls.awaitItem()
+      wallet.syncCalls.awaitItem()
+      awaitUntil { it != null }
+
+      service.createPsbtsForSendAmount(
+        sendAmount = BitcoinTransactionSendAmount.ExactAmount(BitcoinMoney.sats(25_000)),
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = setOf(BdkOutPoint(txid = "selected", vout = 0u))
+      ).shouldBeErr(
+        InsufficientFundsForSendError(
+          "Error creating PSBT for 60 minutes. Selected UTXOs do not contain enough spendable value."
+        )
+      )
     }
   }
 
@@ -407,12 +535,144 @@ class BitcoinWalletServiceImplTests : FunSpec({
 
       val psbts = service.createPsbtsForSendAmount(
         sendAmount = BitcoinTransactionSendAmount.SendAll,
-        recipientAddress = someBitcoinAddress
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = emptySet()
       ).shouldBeOk()
 
       psbts.fastest.shouldNotBeNull()
       psbts.thirtyMinutes.shouldNotBeNull()
       psbts.sixtyMinutes.shouldNotBeNull()
+    }
+  }
+
+  test("building psbts for send all - keeps slower psbt when faster priorities fail") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    wallet.createSignedPsbtResultsByFeeRate[FeeRate(2.0f)] = Err(
+      BdkError.InsufficientFunds(cause = null, message = null)
+    )
+
+    service.transactionsData().test {
+      wallet.initializeCalls.awaitItem()
+      wallet.launchPeriodicSyncCalls.awaitItem()
+      wallet.syncCalls.awaitItem()
+      awaitUntil { it != null }
+
+      val psbts = service.createPsbtsForSendAmount(
+        sendAmount = BitcoinTransactionSendAmount.SendAll,
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = setOf(BdkOutPoint(txid = "selected", vout = 0u))
+      ).shouldBeOk()
+
+      psbts.sixtyMinutes.shouldNotBeNull()
+      psbts.thirtyMinutes.shouldBeNull()
+      psbts.fastest.shouldBeNull()
+    }
+  }
+
+  test("building psbts for send all - keeps slower psbts when fastest priority fails") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    wallet.createSignedPsbtResultsByFeeRate[FeeRate(3.0f)] = Err(
+      BdkError.InsufficientFunds(cause = null, message = null)
+    )
+
+    service.transactionsData().test {
+      wallet.initializeCalls.awaitItem()
+      wallet.launchPeriodicSyncCalls.awaitItem()
+      wallet.syncCalls.awaitItem()
+      awaitUntil { it != null }
+
+      val psbts = service.createPsbtsForSendAmount(
+        sendAmount = BitcoinTransactionSendAmount.SendAll,
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = emptySet()
+      ).shouldBeOk()
+
+      psbts.sixtyMinutes.shouldNotBeNull()
+      psbts.thirtyMinutes.shouldNotBeNull()
+      psbts.fastest.shouldBeNull()
+    }
+  }
+
+  test("building psbts for exact amount - manual selection spends only selected UTXOs") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    val selectedOutPoints = setOf(BdkOutPoint(txid = "selected", vout = 0u))
+
+    service.transactionsData().test {
+      wallet.initializeCalls.awaitItem()
+      wallet.launchPeriodicSyncCalls.awaitItem()
+      wallet.syncCalls.awaitItem()
+      awaitUntil { it != null }
+
+      service.createPsbtsForSendAmount(
+        sendAmount = BitcoinTransactionSendAmount.ExactAmount(BitcoinMoney.sats(1_000_000)),
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = selectedOutPoints
+      ).shouldBeOk()
+
+      // The fastest PSBT is built last. Without manual selection it would reuse the previous
+      // PSBT's inputs as Preselected, which lets BDK add more.
+      wallet.lastCreateSignedPsbtConstructionType
+        .shouldBeTypeOf<PsbtConstructionMethod.Regular>()
+        .coinSelectionStrategy
+        .shouldBe(CoinSelectionStrategy.ManuallySelected(selectedOutPoints))
+    }
+  }
+
+  test("building psbts for send all - manual selection spends only selected UTXOs") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    val selectedOutPoints = setOf(BdkOutPoint(txid = "selected", vout = 0u))
+
+    service.transactionsData().test {
+      wallet.initializeCalls.awaitItem()
+      wallet.launchPeriodicSyncCalls.awaitItem()
+      wallet.syncCalls.awaitItem()
+      awaitUntil { it != null }
+
+      service.createPsbtsForSendAmount(
+        sendAmount = BitcoinTransactionSendAmount.SendAll,
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = selectedOutPoints
+      ).shouldBeOk()
+
+      wallet.lastCreateSignedPsbtConstructionType
+        .shouldBeTypeOf<PsbtConstructionMethod.Regular>()
+        .coinSelectionStrategy
+        .shouldBe(CoinSelectionStrategy.ManuallySelected(selectedOutPoints))
+    }
+  }
+
+  test("building psbts with a selection - immature coinbase error keeps its type") {
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    val selectedOutPoints = setOf(BdkOutPoint(txid = "selected", vout = 0u))
+    val immatureCoinbaseError = ImmatureCoinbaseUtxosError(selectedOutPoints)
+    wallet.createSignedPsbtResult = Err(immatureCoinbaseError)
+
+    service.transactionsData().test {
+      wallet.initializeCalls.awaitItem()
+      wallet.launchPeriodicSyncCalls.awaitItem()
+      wallet.syncCalls.awaitItem()
+      awaitUntil { it != null }
+
+      service.createPsbtsForSendAmount(
+        sendAmount = BitcoinTransactionSendAmount.SendAll,
+        recipientAddress = someBitcoinAddress,
+        selectedOutPoints = selectedOutPoints
+      ).shouldBeErr(immatureCoinbaseError)
     }
   }
 })

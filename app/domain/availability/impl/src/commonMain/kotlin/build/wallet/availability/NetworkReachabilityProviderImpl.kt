@@ -1,5 +1,6 @@
 package build.wallet.availability
 
+import build.wallet.availability.NetworkConnection.ElectrumSyncerNetworkConnection
 import build.wallet.availability.NetworkConnection.HttpClientNetworkConnection.F8e
 import build.wallet.availability.NetworkReachability.REACHABLE
 import build.wallet.availability.NetworkReachability.UNREACHABLE
@@ -12,6 +13,7 @@ import com.github.michaelbull.result.onSuccess
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.updateAndGet
 
 @BitkeyInject(AppScope::class)
 class NetworkReachabilityProviderImpl(
@@ -20,6 +22,8 @@ class NetworkReachabilityProviderImpl(
   private val networkReachabilityEventDao: NetworkReachabilityEventDao,
 ) : NetworkReachabilityProvider {
   private val internetStatusMutableFlow = MutableStateFlow(REACHABLE)
+  private val bitcoinNetworkStatusMutableFlow = MutableStateFlow(REACHABLE)
+  private val consecutiveBitcoinNetworkFailures = MutableStateFlow(0)
   private val f8eStatusMutableFlowMap:
     MutableMap<F8eEnvironment, MutableStateFlow<NetworkReachability>> =
     mutableMapOf()
@@ -44,6 +48,9 @@ class NetworkReachabilityProviderImpl(
     return f8eStatusMutableFlow(environment)
   }
 
+  override fun bitcoinNetworkReachabilityFlow(): StateFlow<NetworkReachability> =
+    bitcoinNetworkStatusMutableFlow
+
   override suspend fun updateNetworkReachabilityForConnection(
     httpClient: HttpClient?,
     reachability: NetworkReachability,
@@ -56,6 +63,10 @@ class NetworkReachabilityProviderImpl(
 
     // Persist the event
     networkReachabilityEventDao.insertReachabilityEvent(connection, reachability)
+
+    if (connection is ElectrumSyncerNetworkConnection) {
+      updateBitcoinNetworkReachability(reachability)
+    }
 
     // Update the flows based on the status
     when (reachability) {
@@ -132,9 +143,21 @@ class NetworkReachabilityProviderImpl(
     }
   }
 
+  private fun updateBitcoinNetworkReachability(reachability: NetworkReachability) {
+    // Failures while offline are explained by being offline, so they don't count.
+    if (reachability == REACHABLE || !internetConnectionChecker.isConnected()) {
+      consecutiveBitcoinNetworkFailures.value = 0
+      bitcoinNetworkStatusMutableFlow.value = REACHABLE
+    } else if (consecutiveBitcoinNetworkFailures.updateAndGet { it + 1 } >= FAILURES_BEFORE_UNREACHABLE) {
+      bitcoinNetworkStatusMutableFlow.value = UNREACHABLE
+    }
+  }
+
   private fun f8eStatusMutableFlow(
     environment: F8eEnvironment,
   ): MutableStateFlow<NetworkReachability> {
     return f8eStatusMutableFlowMap.getOrPut(environment) { MutableStateFlow(REACHABLE) }
   }
 }
+
+private const val FAILURES_BEFORE_UNREACHABLE = 2

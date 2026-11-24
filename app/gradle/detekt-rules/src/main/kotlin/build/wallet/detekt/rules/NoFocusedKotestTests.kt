@@ -1,12 +1,9 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.CodeSmell
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.api.Debt
-import io.gitlab.arturbosch.detekt.api.Entity
-import io.gitlab.arturbosch.detekt.api.Issue
-import io.gitlab.arturbosch.detekt.api.Rule
-import io.gitlab.arturbosch.detekt.api.Severity
+import dev.detekt.api.Config
+import dev.detekt.api.Entity
+import dev.detekt.api.Finding
+import dev.detekt.api.Rule
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 
@@ -33,14 +30,11 @@ import org.jetbrains.kotlin.psi.KtStringTemplateExpression
  * })
  * </compliant>
  */
-class NoFocusedKotestTests(config: Config = Config.empty) : Rule(config) {
-  override val issue = Issue(
-    id = javaClass.simpleName,
-    severity = Severity.Defect,
-    description = "Kotest focus tests (f: prefix) should not be committed. " +
-      "They cause other tests in the class to be silently skipped.",
-    debt = Debt.FIVE_MINS
-  )
+class NoFocusedKotestTests(config: Config = Config.empty) : Rule(
+  config,
+  "Kotest focus tests (f: prefix) should not be committed. " +
+    "They cause other tests in the class to be silently skipped."
+) {
 
   // Kotest test function names that support focus/bang prefixes
   private val kotestTestFunctions = setOf(
@@ -88,8 +82,7 @@ class NoFocusedKotestTests(config: Config = Config.empty) : Rule(config) {
     // Check for focus prefix (f: at the start of the test name)
     if (testName.startsWith("f:")) {
       report(
-        CodeSmell(
-          issue = issue,
+        Finding(
           entity = Entity.from(expression),
           message = "Test '$testName' uses the focus prefix 'f:' which will cause " +
             "other tests to be skipped. Remove the 'f:' prefix before committing."

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.hot-reload:hot-reload-annotations",
     "components": [
         {
-            "version": "1.0.0",
+            "version": "1.1.1",
             "variants": [
                 {
                     "artifacts": {
-                        "hot-reload-annotations-metadata-1.0.0.jar": "dc3831830947e306cfec3b7f10a4b97cdf95acc8e7b4a30b9d050e6a2388ea95"
+                        "hot-reload-annotations-metadata-1.1.1.jar": "15f4d062929fe93e3acf6ae2ea56807e1d0b2a158f99f884de7bdadafa6f7397"
                     }
                 }
             ],

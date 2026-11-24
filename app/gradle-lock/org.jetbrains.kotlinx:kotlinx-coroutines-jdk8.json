@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlinx:kotlinx-coroutines-jdk8",
     "components": [
         {
-            "version": "1.9.0",
+            "version": "1.10.2",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlinx-coroutines-jdk8-1.9.0.jar": "d18138c8c1c34b2ba9af373241e7341376fdf80d1e702dfa90929d320131f37c"
+                        "kotlinx-coroutines-jdk8-1.10.2.jar": "f861f9fa3b3088e6f7c59bc92a91adacf687b5bdeb081cf3608c5454f7739625"
                     }
                 }
             ],

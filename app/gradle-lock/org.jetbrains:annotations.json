@@ -11,9 +11,8 @@
                 }
             ],
             "dependency-locking-groups": [
-                "SQLDelight-DialectClasspath",
                 "SQLDelight-InternalClasspath",
-                "gradle-plugins[app]",
+                "build-toolchain",
                 "gradle-plugins[bitkey]",
                 "kotlin-compiler"
             ]
@@ -21,6 +20,11 @@
         {
             "version": "26.0.1",
             "variants": [
+                {
+                    "artifacts": {
+                        "annotations-26.0.1-common.jar": "4fcc7c604136a9fa34563b207c88f6b468c01d7814e9f709798a65ed7606eeb2"
+                    }
+                },
                 {
                     "artifacts": {
                         "annotations-26.0.1.jar": "2037be378980d3ba9333e97955f3b2cde392aa124d04ca73ce2eee6657199297"

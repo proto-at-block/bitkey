@@ -22,7 +22,9 @@ class BdkWalletProviderMock(
     } ?: return Err(BdkError.Generic(Error(), message = "Wallet not found"))
   }
 
-  override fun getBdkWalletV2(walletDescriptor: WalletDescriptor): Result<BdkV2Wallet, Throwable> {
+  override suspend fun getBdkWalletV2(
+    walletDescriptor: WalletDescriptor,
+  ): Result<BdkV2Wallet, Throwable> {
     return walletV2?.let {
       Ok(walletV2)
     } ?: return Err(IllegalStateException("BDK wallet mock not provided"))

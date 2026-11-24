@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.paparazzi:paparazzi-gradle-plugin",
     "components": [
         {
-            "version": "2.0.0-alpha02",
+            "version": "2.0.0-alpha05.1",
             "variants": [
                 {
                     "artifacts": {
-                        "paparazzi-gradle-plugin-2.0.0-alpha02.jar": "526ef3c633b51d0598ddf21d623b1ba84e5045fe32043875d573f24ad36b6aa4"
+                        "paparazzi-gradle-plugin-2.0.0-alpha05.1.jar": "9dc69d566430c01a36ba9a00e238156e16d0ea4fe208c953fad92ea435e631d7"
                     }
                 }
             ],

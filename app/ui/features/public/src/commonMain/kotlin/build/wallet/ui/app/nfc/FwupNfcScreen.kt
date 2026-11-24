@@ -3,15 +3,13 @@ package build.wallet.ui.app.nfc
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
 import bitkey.ui.Snapshot
 import bitkey.ui.SnapshotHost
-import bitkey.ui.framework_public.generated.resources.Res
-import bitkey.ui.framework_public.generated.resources.ios_nfc_background_fwup
-import bitkey.ui.framework_public.generated.resources.ios_nfc_background_fwup_light
 import build.wallet.platform.device.DeviceInfo
 import build.wallet.platform.device.DevicePlatform
 import build.wallet.statemachine.fwup.FwupNfcBodyModel
@@ -19,11 +17,8 @@ import build.wallet.statemachine.fwup.FwupNfcBodyModel.Status.*
 import build.wallet.ui.app.LocalDeviceInfo
 import build.wallet.ui.model.ComposeModel
 import build.wallet.ui.system.KeepScreenOn
-import build.wallet.ui.theme.LocalTheme
-import build.wallet.ui.theme.Theme
 import build.wallet.ui.theme.WalletTheme
 import build.wallet.ui.tokens.LabelType
-import org.jetbrains.compose.resources.painterResource
 
 private val IosFwupStatusContentOffset = (-8).dp
 
@@ -73,16 +68,11 @@ internal fun FwupNfcScreenInternalIos(
     followIosSystemTheme = true
   ) {
     val showDetailedIosInstructions = model.status.hasDetailedIosInstructions
-    val resolvedBackgroundPainter =
-      fwupIosBackgroundPainter(
-        showDetailedIosInstructions = showDetailedIosInstructions,
-        backgroundPainter = backgroundPainter
-      )
 
     NfcProgressScreenIosLayout(
       modifier = modifier,
       backgroundColor = WalletTheme.colors.background,
-      backgroundPainter = resolvedBackgroundPainter,
+      backgroundPainter = backgroundPainter,
       backgroundTopPadding = 200.dp,
       statusTopPadding = 40.dp,
       showDefaultHardwareBackground = !showDetailedIosInstructions
@@ -91,24 +81,6 @@ internal fun FwupNfcScreenInternalIos(
         status = model.status
       )
     }
-  }
-}
-
-@Composable
-private fun fwupIosBackgroundPainter(
-  showDetailedIosInstructions: Boolean,
-  backgroundPainter: Painter?,
-): Painter? {
-  val theme = LocalTheme.current
-  val backgroundDrawable = when (theme) {
-    Theme.DARK -> Res.drawable.ios_nfc_background_fwup
-    Theme.LIGHT -> Res.drawable.ios_nfc_background_fwup_light
-  }
-
-  return if (!showDetailedIosInstructions) {
-    backgroundPainter ?: painterResource(backgroundDrawable)
-  } else {
-    backgroundPainter
   }
 }
 
@@ -206,6 +178,7 @@ private fun FwupNfcStatusIndicator(status: FwupNfcBodyModel.Status) {
 }
 
 @Composable
+@NonRestartableComposable
 private fun FwupNfcStatusLabel(
   text: String,
   modifier: Modifier = Modifier,

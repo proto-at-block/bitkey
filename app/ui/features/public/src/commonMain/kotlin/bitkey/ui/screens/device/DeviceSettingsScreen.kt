@@ -109,9 +109,9 @@ class DeviceSettingsScreenPresenter(
 
     val appFunctionalityStatus by remember { appFunctionalityService.status }.collectAsState()
 
-    val securityAndRecoveryStatus by remember {
+    val deviceReplacementStatus by remember {
       derivedStateOf {
-        appFunctionalityStatus.featureStates.securityAndRecovery
+        appFunctionalityStatus.featureStates.deviceReplacement
       }
     }
 
@@ -146,8 +146,8 @@ class DeviceSettingsScreenPresenter(
           }
         }
 
-        val replaceDeviceEnabled by remember(securityAndRecoveryStatus) {
-          derivedStateOf { securityAndRecoveryStatus == Available }
+        val replaceDeviceEnabled by remember(deviceReplacementStatus) {
+          derivedStateOf { deviceReplacementStatus == Available }
         }
         fun goToFwup(firmwareUpdateState: FirmwareData.FirmwareUpdateState.PendingUpdate) {
           navigator.goTo(
@@ -529,6 +529,7 @@ class DeviceSettingsScreenPresenter(
           // firmware type when activeHardwareType is not yet available.
           showFingerprintsRow = (activeHardwareType ?: modelData.hardwareType) != HardwareType.W3,
           replaceDeviceEnabled = replaceDeviceEnabled,
+          upgradeDeviceEnabled = replaceDeviceEnabled,
           replacementPending = modelData.replacementPending,
           onUpdateVersion = when (val firmwareUpdateState = firmwareData?.firmwareUpdateState) {
             is FirmwareData.FirmwareUpdateState.UpToDate, null -> null

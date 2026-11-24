@@ -41,6 +41,8 @@ class WatchingWalletMock(
 
   override suspend fun sync(): Result<Unit, Error> = Ok(Unit)
 
+  override suspend fun fullScan(): Result<Unit, Error> = Ok(Unit)
+
   override fun launchPeriodicSync(
     scope: CoroutineScope,
     interval: Duration,

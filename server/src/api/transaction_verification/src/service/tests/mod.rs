@@ -1,4 +1,4 @@
-use std::{str::FromStr, sync::Arc};
+use std::sync::Arc;
 
 use crate::{
     repository::TransactionVerificationRepository,
@@ -88,17 +88,13 @@ pub async fn setup_account_with_transaction_verification_policy(
 pub(crate) async fn setup_test_verification(
     service: &Service,
 ) -> (TransactionVerification, String, String) {
-    // Create a test PSBT
-    let psbt_str = "cHNidP8BAHUCAAAAASaBcTce3/KF6Tet7qSze3gADAVmy7OtZGQXE8pCFxv2AAAAAAD+////AtPf9QUAAAAAGXapFNDFmQPFusKGh2DpD9UhpGZap2UgiKwA4fUFAAAAABepFDVF5uM7gyxHBQ8k0+65PJwDlIvHh7MuEwAAAQD9pQEBAAAAAAECiaPHHqtNIOA3G7ukzGmPopXJRjr6Ljl/hTPMti+VZ+UBAAAAFxYAFL4Y0VKpsBIDna89p95PUzSe7LmF/////4b4qkOnHf8USIk6UwpyN+9rRgi7st0tAXHmOuxqSJC0AQAAABcWABT+Pp7xp0XpdNkCxDVZQ6vLNL1TU/////8CAMLrCwAAAAAZdqkUhc/xCX/Z4Ai7NK9wnGIZeziXikiIrHL++E4sAAAAF6kUM5cluiHv1irHU6m80GfWx6ajnQWHAkcwRAIgJxK+IuAnDzlPVoMR3HyppolwuAJf3TskAinwf4pfOiQCIAGLONfc0xTnNMkna9b7QPZzMlvEuqFEyADS8vAtsnZcASED0uFWdJQbrUqZY3LLh+GFbTZSYG2YVi/jnF6efkE/IQUCSDBFAiEA0SuFLYXc2WHS9fSrZgZU327tzHlMDDPOXMMJ/7X85Y0CIGczio4OFyXBl/saiK9Z9R5E5CVbIBZ8hoQDHAXR8lkqASECI7cr7vCWXRC+B3jv7NYfysb3mk6haTkzgHNEZPhPKrMAAAAAAAAA";
-    let psbt = Psbt::from_str(psbt_str).unwrap();
-
-    // Get a test account
-    let account = setup_account_with_transaction_verification_policy(None).await;
+    let fixture = psbt_authentication_tests::signed_fixture(false);
+    let account = psbt_authentication_tests::account_for_fixture(service, &fixture, None).await;
 
     // Create a transaction verification
     let tx_verification = TransactionVerification::new_pending(
         &account.id,
-        psbt,
+        fixture.psbt,
         CurrencyCode::USD,
         BitcoinDisplayUnit::Satoshi,
         false,
@@ -128,6 +124,9 @@ mod initiate_tests;
 
 #[cfg(test)]
 mod verification_tests;
+
+#[cfg(test)]
+mod psbt_authentication_tests;
 
 #[derive(Clone)]
 struct TestSanctionsService {

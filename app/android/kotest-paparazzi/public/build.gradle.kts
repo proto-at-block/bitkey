@@ -11,6 +11,8 @@ buildLogic {
 
 dependencies {
   api(libs.android.test.paparazzi)
+  implementation(libs.jvm.bytebuddy)
+  implementation(libs.jvm.bytebuddy.agent)
   api(libs.kmp.test.kotest.framework.engine)
   api(projects.android.uiCorePublic)
 }

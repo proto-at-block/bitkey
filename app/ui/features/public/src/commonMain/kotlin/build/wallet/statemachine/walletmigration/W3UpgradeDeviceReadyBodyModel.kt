@@ -13,7 +13,8 @@ import build.wallet.ui.model.toolbar.ToolbarAccessoryModel
 import build.wallet.ui.model.toolbar.ToolbarModel
 
 /**
- * "Do you have a new Bitkey device ready?" screen.
+ * "Set up your new Bitkey" screen.
+ * Shown before pairing; the new Bitkey doesn't need to be set up yet.
  */
 data class W3UpgradeDeviceReadyBodyModel(
   override val onBack: (() -> Unit)?,
@@ -30,25 +31,25 @@ data class W3UpgradeDeviceReadyBodyModel(
       },
       title = ToolbarTitleModel.Large(
         eyebrow = w3UpgradeStepEyebrow(step, totalSteps),
-        title = "Do you have a new Bitkey device ready?"
+        title = "Set up your new Bitkey"
       )
     ),
     formScreenLayout = FormScreenLayoutModel.LargeTitle(scrollable = false),
     header = FormHeaderModel(
       headline = null,
       sublineModel = StringModel(
-        "You'll need to pair a new Bitkey device before you can start the process of replacing the old one."
+        "We'll walk you through pairing your new Bitkey with this app. It doesn't need to be set up yet."
       )
     ),
     mainContentList = immutableListOf(),
     primaryButton = ButtonModel(
-      text = "Yes",
+      text = "Set up new Bitkey",
       size = ButtonModel.Size.Footer,
       treatment = ButtonModel.Treatment.Primary,
       onClick = StandardClick(onYes)
     ),
     secondaryButton = ButtonModel(
-      text = "No",
+      text = "I don't have a new Bitkey",
       size = ButtonModel.Size.Footer,
       treatment = ButtonModel.Treatment.Secondary,
       onClick = StandardClick(onNo)

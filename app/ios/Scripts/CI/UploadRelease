@@ -10,7 +10,7 @@ echo "Getting GitHub token"
 GH_TOKEN=$("$script_full_path/GetGHToken")
 export GH_TOKEN
 
-release_version="${GIT_BRANCH##*/}"
+release_version="${BUILDKITE_BRANCH##*/}"
 release_type="$1"
 
 echo "Copying IPA"

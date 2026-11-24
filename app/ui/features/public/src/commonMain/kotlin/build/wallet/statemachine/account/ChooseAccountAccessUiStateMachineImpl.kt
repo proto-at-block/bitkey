@@ -66,8 +66,8 @@ class ChooseAccountAccessUiStateMachineImpl(
 ) : ChooseAccountAccessUiStateMachine {
   private companion object {
     const val LOG_TAG = "[OrphanedKeyRecovery]"
-    const val PRIVACY_NOTICE_URL = "https://bitkey.world/en-US/legal/privacy-notice"
-    const val TERMS_OF_SERVICE_URL = "https://bitkey.world/en-US/legal/terms-of-service"
+    const val PRIVACY_NOTICE_URL = "https://bitkey.world/legal/privacy-notice"
+    const val TERMS_OF_SERVICE_URL = "https://bitkey.world/legal/terms-of-service"
   }
 
   @Composable

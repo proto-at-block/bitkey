@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:compiler-env",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "compiler-env-2.0.2.jar": "77c281f953b30e1d3a0c758470dc404b754ced1df3a947300b0412342c5ec767"
+                        "compiler-env-2.3.2.jar": "e40d283282a9c31a80adf2538d1d706f71dacddc5b004582694dc6d693b29a00"
                     }
                 }
             ],

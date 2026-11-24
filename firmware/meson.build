@@ -60,6 +60,17 @@ platform = meson.get_external_property('platform', build_machine.system())
 
 message('Building for ' + system)
 
+# Manufacturing production passes use dev compiler flags, but must retain the
+# normal resources in shared libraries even when the benchmark option is set.
+change_commitment_benchmark_enabled = (
+  get_option('enable_change_commitment_benchmark') and
+  system == 'efr32mg24' and platform == 'w3-core' and
+  not get_option('config_prod') and not get_option('config_mfgtest_prod')
+)
+if change_commitment_benchmark_enabled
+  add_project_arguments('-DENABLE_CHANGE_COMMITMENT_BENCHMARK=1', language: 'c')
+endif
+
 if get_option('enable_sysview')
   if get_option('config_prod')
     # Defense-in-depth for direct `meson setup` use. The inv build wrapper

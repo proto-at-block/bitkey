@@ -2,16 +2,28 @@
     "module-identifier": "com.android.tools:sdklib",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.0.0",
             "variants": [
                 {
                     "artifacts": {
-                        "sdklib-31.10.1.jar": "af153d7550264b9f79ef4a02b0f8917ed4d5a276644ce8de39d7ecf66794de24"
+                        "sdklib-32.0.0.jar": "e0374dde0b08d80c92ce1fc223e661d2d165b83324babe4f3368b71f654f4cd6"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
+                "build-classpath"
+            ]
+        },
+        {
+            "version": "32.5.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "sdklib-32.5.1.jar": "49ecc5222ed52e365319135808932d7f279a221904aaec5ccfa75293734872d4"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
                 "gradle-plugins[bitkey]"
             ]
         }

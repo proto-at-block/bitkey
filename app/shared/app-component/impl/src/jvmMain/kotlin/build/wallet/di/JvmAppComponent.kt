@@ -2,6 +2,7 @@ package build.wallet.di
 
 import bitkey.account.AccountConfigService
 import bitkey.f8e.account.UpdateDescriptorBackupsF8eClient
+import bitkey.f8e.account.WalletMetadataBackupF8eClient
 import bitkey.f8e.privilegedactions.ConfigureDelayDurationF8eClient
 import bitkey.metrics.MetricTrackerService
 import bitkey.notifications.NotificationsPreferencesCachedProvider
@@ -10,6 +11,7 @@ import bitkey.privilegedactions.ActionProofService
 import bitkey.privilegedactions.FingerprintResetService
 import bitkey.recovery.DescriptorBackupService
 import bitkey.recovery.RecoveryStatusService
+import bitkey.recovery.WalletMetadataServerBackupService
 import bitkey.recovery.fundslost.FundsLostRiskService
 import bitkey.securitycenter.SecurityActionsService
 import build.wallet.account.AccountService
@@ -23,6 +25,7 @@ import build.wallet.bitcoin.AppPrivateKeyDao
 import build.wallet.bitcoin.blockchain.BitcoinBlockchain
 import build.wallet.bitcoin.export.ExportTransactionsService
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
+import build.wallet.bitcoin.fees.BitcoinTransactionFeeEstimator
 import build.wallet.bitcoin.keys.ExtendedKeyGenerator
 import build.wallet.bitcoin.sync.ElectrumServerSettingProvider
 import build.wallet.bitcoin.transactions.BitcoinWalletService
@@ -203,6 +206,7 @@ interface JvmAppComponent {
   val utxoConsolidationService: UtxoConsolidationService
   val writableCloudStoreAccountRepository: WritableCloudStoreAccountRepository
   val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator
+  val bitcoinTransactionFeeEstimator: BitcoinTransactionFeeEstimator
   val metricTrackerService: MetricTrackerService
   val descriptorBackupService: DescriptorBackupService
   val onboardingKeyboxSealedSsekDao: OnboardingKeyboxSealedSsekDao
@@ -210,12 +214,14 @@ interface JvmAppComponent {
   val onboardingCanUseKeyboxKeysetsFeatureFlag: OnboardingCanUseKeyboxKeysetsFeatureFlag
   val privateWalletMigrationDao: PrivateWalletMigrationDao
   val utxoMaxConsolidationCountFeatureFlag: UtxoMaxConsolidationCountFeatureFlag
-  val ageRangeVerificationFeatureFlag: AgeRangeVerificationFeatureFlag
   val updateToPrivateWalletOnRecoveryFeatureFlag: UpdateToPrivateWalletOnRecoveryFeatureFlag
   val bdk2FeatureFlag: Bdk2FeatureFlag
   val speedUpTransactionFeatureFlag: SpeedUpTransactionFeatureFlag
   val onboardingCompletionDao: OnboardingCompletionDao
   val sharedCloudBackupsFeatureFlag: SharedCloudBackupsFeatureFlag
+  val transactionNotesFeatureFlag: TransactionNotesFeatureFlag
+  val walletMetadataServerBackupService: WalletMetadataServerBackupService
+  val walletMetadataBackupF8eClient: WalletMetadataBackupF8eClient
   val jvmInternetConnectionChecker: InternetConnectionCheckerImpl
   val networkReachabilityProvider: NetworkReachabilityProvider
   val appFunctionalityService: AppFunctionalityService

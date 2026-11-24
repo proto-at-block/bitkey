@@ -54,6 +54,7 @@ fun TestConfiguration.paparazziExtension(
   } else {
     "src/test/snapshots/$componentName"
   }
+  LayoutlibTouchMode.install()
   val paparazzi = Paparazzi(
     deviceConfig = deviceConfig.copy(
       layoutDirection = if (rtl) LayoutDirection.RTL else LayoutDirection.LTR
@@ -75,7 +76,10 @@ private fun determineHandler(
   return if (isVerifying) {
     SnapshotVerifier(maxPercentDifference, rootDirectory = rootDirectory)
   } else {
-    HtmlReportWriter(snapshotRootDirectory = rootDirectory)
+    HtmlReportWriter(
+      maxPercentDifference = maxPercentDifference,
+      snapshotRootDirectory = rootDirectory
+    )
   }
 }
 

@@ -8,6 +8,10 @@ import build.wallet.statemachine.core.Icon
 import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.form.FormHeaderModel
 import build.wallet.statemachine.core.form.FormMainContentModel
+import build.wallet.ui.model.StandardClick
+import build.wallet.ui.model.button.ButtonModel
+import build.wallet.ui.model.button.ButtonModel.Size.Footer
+import build.wallet.ui.model.button.ButtonModel.Treatment.Secondary
 import build.wallet.ui.model.icon.IconImage
 import build.wallet.ui.model.icon.IconModel
 import build.wallet.ui.model.icon.IconSize
@@ -27,6 +31,8 @@ data class AppFunctionalityStatusBodyModel(
   val cause: ConnectivityCause,
   val dateFormatter: (Instant) -> String,
   val onClose: () -> Unit,
+  val onEditServer: (() -> Unit)? = null,
+  val onUseDefaultServer: (() -> Unit)? = null,
 ) : FormBodyModel(
     id = AppFunctionalityEventTrackerScreenId.APP_FUNCTIONALITY_STATUS,
     onBack = onClose,
@@ -37,11 +43,16 @@ data class AppFunctionalityStatusBodyModel(
         is F8eUnreachable -> "We’re having trouble reaching Bitkey services."
         is InternetUnreachable -> "It looks like you’re offline."
         EmergencyExitMode -> "You're in Emergency Exit Mode."
+        is BitcoinNetworkUnreachable -> when {
+          cause.usingCustomServer -> "We can't reach the Bitcoin network through your server."
+          else -> "We're having trouble reaching the Bitcoin network."
+        }
       },
       subline = when (cause) {
         is F8eUnreachable -> "Some features may not be available:"
         is InternetUnreachable -> "Some functionality may not be available until you’re connected to the internet:"
         EmergencyExitMode -> "Some features may not be available."
+        is BitcoinNetworkUnreachable -> cause.sheetSubline
       }
     ),
     mainContentList = immutableListOf(
@@ -54,8 +65,25 @@ data class AppFunctionalityStatusBodyModel(
         )
       )
     ),
-    primaryButton = null
+    primaryButton = onEditServer?.let {
+      ButtonModel(text = "Edit server", size = Footer, onClick = StandardClick(it))
+    },
+    secondaryButton = onUseDefaultServer?.let {
+      ButtonModel(
+        text = "Use Bitkey's default server",
+        treatment = Secondary,
+        size = Footer,
+        onClick = StandardClick(it)
+      )
+    }
   )
+
+val BitcoinNetworkUnreachable.sheetSubline: String
+  get() = when {
+    usingCustomServer -> "Make sure your server is running, then try again. Your funds are safe."
+    else ->
+      "Your balance may be out of date until we reconnect. Your funds are safe."
+  }
 
 fun FunctionalityFeatureStates.listItemModels(
   dateFormatter: (Instant) -> String,

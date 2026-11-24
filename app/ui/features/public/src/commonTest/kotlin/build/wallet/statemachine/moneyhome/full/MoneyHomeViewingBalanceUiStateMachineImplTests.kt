@@ -15,11 +15,15 @@ import build.wallet.coachmark.CoachmarkIdentifier
 import build.wallet.coachmark.CoachmarkServiceMock
 import build.wallet.compose.collections.immutableListOf
 import build.wallet.coroutines.turbine.turbines
+import build.wallet.feature.FeatureFlagDaoFake
+import build.wallet.feature.flags.HideHomeActionsFeatureFlag
+import build.wallet.feature.setFlagValue
 import build.wallet.fwup.FirmwareDataServiceFake
 import build.wallet.home.GettingStartedTaskDaoMock
 import build.wallet.inappsecurity.MoneyHomeHiddenStatusProviderFake
 import build.wallet.money.display.BitcoinDisplayPreferenceRepositoryFake
 import build.wallet.money.formatter.MoneyDisplayFormatterFake
+import build.wallet.pricechart.HomeActionVisibilityPreferenceFake
 import build.wallet.platform.haptics.HapticsMock
 import build.wallet.platform.web.InAppBrowserNavigatorMock
 import build.wallet.statemachine.ScreenStateMachineMock
@@ -83,6 +87,9 @@ class MoneyHomeViewingBalanceUiStateMachineImplTests : FunSpec({
   val firmwareDataService = FirmwareDataServiceFake()
   val migrationService = MigrationServiceFake()
   val bitcoinDisplayPreferenceRepository = BitcoinDisplayPreferenceRepositoryFake()
+  val homeActionVisibilityPreference = HomeActionVisibilityPreferenceFake()
+  val featureFlagDao = FeatureFlagDaoFake()
+  val hideHomeActionsFeatureFlag = HideHomeActionsFeatureFlag(featureFlagDao)
 
   val setStateCalls = turbines.create<MoneyHomeUiState>("setState calls")
   val onSettingsCalls = turbines.create<Unit>("onSettings calls")
@@ -138,13 +145,47 @@ class MoneyHomeViewingBalanceUiStateMachineImplTests : FunSpec({
     partnerTransferLinkUiStateMachine = object : PartnerTransferLinkUiStateMachine,
       ScreenStateMachineMock<PartnerTransferLinkProps>("partner-transfer-link") {},
     migrationService = migrationService,
-    bitcoinDisplayPreferenceRepository = bitcoinDisplayPreferenceRepository
+    bitcoinDisplayPreferenceRepository = bitcoinDisplayPreferenceRepository,
+    homeActionVisibilityPreference = homeActionVisibilityPreference,
+    hideHomeActionsFeatureFlag = hideHomeActionsFeatureFlag
   )
 
   beforeTest {
     coachmarkService.reset()
     bitcoinWalletService.reset()
     migrationService.reset()
+    homeActionVisibilityPreference.clear()
+    featureFlagDao.reset()
+    hideHomeActionsFeatureFlag.setFlagValue(true)
+  }
+
+  test("hides Buy and Sell actions when disabled in appearance preferences") {
+    homeActionVisibilityPreference.isBuyVisible.value = false
+    homeActionVisibilityPreference.isSellVisible.value = false
+
+    stateMachine.test(props) {
+      awaitBody<MoneyHomeBodyModel> {
+        buttonsModel.shouldBeInstanceOf<build.wallet.statemachine.moneyhome.MoneyHomeButtonsModel.MoneyMovementButtonsModel>()
+          .buttons
+          .map { it.iconModel.text }
+          .shouldBe(listOf("Send", "Receive"))
+      }
+    }
+  }
+
+  test("shows Buy and Sell when the flag is off, even if hidden in appearance preferences") {
+    hideHomeActionsFeatureFlag.setFlagValue(false)
+    homeActionVisibilityPreference.isBuyVisible.value = false
+    homeActionVisibilityPreference.isSellVisible.value = false
+
+    stateMachine.test(props) {
+      awaitBody<MoneyHomeBodyModel> {
+        buttonsModel.shouldBeInstanceOf<build.wallet.statemachine.moneyhome.MoneyHomeButtonsModel.MoneyMovementButtonsModel>()
+          .buttons
+          .map { it.iconModel.text }
+          .shouldBe(listOf("Buy", "Sell", "Send", "Receive"))
+      }
+    }
   }
 
   test("displays PrivateWalletHomeCoachmark when available") {
@@ -274,6 +315,18 @@ class MoneyHomeViewingBalanceUiStateMachineImplTests : FunSpec({
       setStateCalls.awaitItem().shouldBe(
         ViewingBalanceUiState(bottomSheetDisplayState = null)
       )
+    }
+  }
+
+  test("pull to refresh syncs with the wide lookahead window") {
+    transactionsActivityService.reset()
+    bitcoinWalletService.transactionsData.value = TransactionsDataMock
+
+    stateMachine.test(props.copy(state = ViewingBalanceUiState(isRefreshing = true))) {
+      awaitBody<MoneyHomeBodyModel> {}
+
+      setStateCalls.awaitItem().shouldBe(ViewingBalanceUiState(isRefreshing = false))
+      transactionsActivityService.wideLookaheadSyncCalls.shouldBe(1)
     }
   }
 

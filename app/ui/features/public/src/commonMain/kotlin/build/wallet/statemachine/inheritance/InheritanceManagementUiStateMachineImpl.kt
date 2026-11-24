@@ -179,7 +179,10 @@ class InheritanceManagementUiStateMachineImpl(
                           UiState.BeneficiaryApprovedClaimWarning(currentState.contactState.relationship.id)
                         }
                       } else {
-                        UiState.RemovingRelationship(currentState.contactState.relationship)
+                        UiState.RemovingRelationship(
+                          recoveryEntity = currentState.contactState.relationship,
+                          hasActiveClaim = currentState.contactState.hasActiveClaim
+                        )
                       }
                     },
                     onShare = { invite ->
@@ -230,6 +233,7 @@ class InheritanceManagementUiStateMachineImpl(
                   account = props.account,
                   body = it,
                   recoveryEntity = currentState.recoveryEntity,
+                  hasActiveClaim = currentState.hasActiveClaim,
                   onSuccess = {
                     uiState = UiState.ManagingInheritance(
                       toastState = when (currentState.recoveryEntity) {
@@ -416,15 +420,19 @@ private fun List<ContactClaimState.Beneficiary>.tcListItemModel(
   clock: Clock,
   onManageClick: (ContactClaimState.Beneficiary) -> Unit,
 ) = map { state ->
+  val unendorsedSetupStatus = state.unendorsedSetupStatus
   ListItemModel(
     title = state.relationship.trustedContactAlias.alias,
     leadingAccessory = ListItemAccessory.ContactAvatarAccessory(
       name = state.relationship.trustedContactAlias.alias,
-      isLoading = state.isPendingInvite(clock) || state.hasActiveClaim
+      isLoading = state.isPendingInvite(clock) ||
+        unendorsedSetupStatus == UnendorsedSetupStatus.Pending ||
+        state.hasActiveClaim
     ),
     secondaryText = when {
       state.isExpiredInvite(clock) -> "Expired"
       state.isPendingInvite(clock) -> "Pending"
+      unendorsedSetupStatus != null -> unendorsedSetupStatus.text
       state.hasApprovedClaim || state.hasCompletedClaim -> "Claim approved"
       state.hasActiveClaim -> "Claim pending"
       else -> "Active"
@@ -443,6 +451,26 @@ private fun ContactClaimState.Beneficiary.isPendingInvite(clock: Clock) =
 
 private fun ContactClaimState.Beneficiary.isExpiredInvite(clock: Clock) =
   (relationship as? Invitation)?.isExpired(clock) == true
+
+/**
+ * Setup status for a beneficiary that accepted their invite but hasn't been endorsed yet.
+ * Null for invitations and endorsed beneficiaries.
+ */
+private val ContactClaimState.Beneficiary.unendorsedSetupStatus: UnendorsedSetupStatus?
+  get() = when ((relationship as? UnendorsedTrustedContact)?.authenticationState) {
+    null -> null
+    TrustedContactAuthenticationState.FAILED,
+    TrustedContactAuthenticationState.PAKE_DATA_UNAVAILABLE,
+    -> UnendorsedSetupStatus.Failed
+    TrustedContactAuthenticationState.TAMPERED -> UnendorsedSetupStatus.Invalid
+    else -> UnendorsedSetupStatus.Pending
+  }
+
+private enum class UnendorsedSetupStatus(val text: String) {
+  Pending("Pending"),
+  Failed("Failed"),
+  Invalid("Invalid"),
+}
 
 private fun ImmutableList<ContactClaimState.Benefactor>.pcListItemModel(
   onManageClick: (ContactClaimState.Benefactor) -> Unit,
@@ -529,6 +557,7 @@ private sealed interface UiState {
 
   data class RemovingRelationship(
     val recoveryEntity: RecoveryEntity,
+    val hasActiveClaim: Boolean,
   ) : UiState
 
   data class ManageRelationship(

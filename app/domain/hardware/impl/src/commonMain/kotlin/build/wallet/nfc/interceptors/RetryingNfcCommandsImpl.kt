@@ -363,6 +363,20 @@ private open class RetryingNfcCommands(
 private class RetryingW3NfcCommands(
   private val w3Commands: W3NfcCommands,
 ) : RetryingNfcCommands(w3Commands), W3NfcCommands {
+  // Initiation creates device-side pending state; a lost response is not safe to replay.
+  override suspend fun deriveChangeCommitment(
+    session: NfcSession,
+    version: UInt,
+    rangeStart: UInt,
+    rangeCount: UInt,
+    leafVersion: UInt,
+    entityId: String,
+    nonce: String,
+    tokenBinding: String,
+  ) = w3Commands.deriveChangeCommitment(
+    session, version, rangeStart, rangeCount, leafVersion, entityId, nonce, tokenBinding
+  )
+
   override suspend fun signActionProof(
     session: NfcSession,
     version: UInt,
@@ -486,6 +500,48 @@ private class RetryingW3NfcCommands(
     wrapHardwareInteraction(
       retry { w3Commands.fullAccountCloudBackupRestoration(session, sealedCseks, onCsekUnsealed) }
     )
+
+  // A replay is safe: a second status request leaves the round as the first one would.
+  override suspend fun batchSweepGetStatus(session: NfcSession): BatchSweepStatus =
+    retry { w3Commands.batchSweepGetStatus(session) }
+
+  // Not retried: start clears any round stored on the device.
+  override suspend fun batchSweepStart(
+    session: NfcSession,
+    sweepContext: SweepSigningContext,
+    numTransactions: UInt,
+    payloadSize: UInt,
+    displayPreference: HwDisplayPreference?,
+  ) = w3Commands.batchSweepStart(
+    session = session,
+    sweepContext = sweepContext,
+    numTransactions = numTransactions,
+    payloadSize = payloadSize,
+    displayPreference = displayPreference
+  )
+
+  // Not retried: the device may have stored the chunk, so a replay repeats its sequence id.
+  override suspend fun batchSweepTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    chunkData: ByteString,
+  ): BatchSweepTransferResult = w3Commands.batchSweepTransfer(session, sequenceId, chunkData)
+
+  // Not retried: it starts an approval on the device.
+  override suspend fun batchSweepFinalize(
+    session: NfcSession,
+    commitmentHash: ByteString,
+  ): ConfirmationHandles = w3Commands.batchSweepFinalize(session, commitmentHash)
+
+  // Replay is safe: the device signs the whole round when the user approves it, before it reports
+  // the approval, so this command only reads the stored signatures and wallet.proto calls it
+  // idempotent. A replay returns the same signatures.
+  override suspend fun batchSweepGetSignatures(
+    session: NfcSession,
+    startIndex: UInt,
+    count: UInt,
+  ): List<BatchSweepSignature> =
+    retry { w3Commands.batchSweepGetSignatures(session, startIndex, count) }
 
   override suspend fun getAddress(
     session: NfcSession,

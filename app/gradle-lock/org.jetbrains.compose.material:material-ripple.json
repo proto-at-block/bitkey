@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.material:material-ripple",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "material-ripple-1.10.0-rc02.jar": "71eeb6cea9e5fcf3e93e8463e188ceb1e44887183a02021dd0c2f424a5ab1c4a"
+                        "material-ripple-1.11.1.jar": "6822a2275c98927b863546d775853276b1599214e4234d9bb47107b2da7074e3"
                     }
                 }
             ],

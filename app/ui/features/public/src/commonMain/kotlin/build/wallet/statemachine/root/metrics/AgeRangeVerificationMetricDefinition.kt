@@ -26,9 +26,8 @@ import bitkey.metrics.MetricOutcome
  * `source` (ios/android) and `os.*` attributes to every action, so platform behavior can be
  * split on those attributes directly.
  *
- * This metric is only emitted when the `age-range-verification-enabled` feature flag is
- * enabled (i.e. when a real platform age check can actually run), and never for the
- * Emergency (EEK) app variant, where the check is short-circuited.
+ * This metric is never emitted for the Emergency (EEK) app variant, where the check is
+ * short-circuited.
  */
 data object AgeRangeVerificationMetricDefinition : MetricDefinition {
   override val name = MetricName("age_range_verification")

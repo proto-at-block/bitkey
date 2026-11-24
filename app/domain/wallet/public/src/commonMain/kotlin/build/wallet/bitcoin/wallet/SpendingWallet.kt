@@ -9,7 +9,9 @@ import build.wallet.bitcoin.fees.FeePolicy
 import build.wallet.bitcoin.fees.FeeRate
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.transactions.Psbt
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import kotlinx.datetime.Instant
 
 /**
  * Represents a spending bitcoin wallet. Provides same APIs as [WatchingWallet] but with additional
@@ -32,6 +34,27 @@ interface SpendingWallet : WatchingWallet {
    * Checks if the balance is spendable.
    */
   suspend fun isBalanceSpendable(): Result<Boolean, Error>
+
+  /**
+   * Keeps later PSBT builds from paying change to [psbt]'s change address. Call this just before
+   * publishing [psbt], or handing it to F8e to publish, so that its change stays reserved even if
+   * the outcome of publishing it is unknown.
+   *
+   * Does nothing for wallets whose PSBT builds keep their change reserved.
+   */
+  suspend fun reserveChange(psbt: Psbt): Result<Unit, Error> = Ok(Unit)
+
+  /**
+   * Records a transaction that was just published, so that the wallet treats its inputs as spent
+   * and its change as used before a sync sees it. Call this only once the transaction is known to
+   * be published, such as when Electrum accepts it: its signatures aren't checked.
+   *
+   * Does nothing for wallets whose PSBT builds keep their change reserved.
+   */
+  suspend fun recordBroadcastTransaction(
+    psbt: Psbt,
+    broadcastTime: Instant,
+  ): Result<Unit, Error> = Ok(Unit)
 
   /**
    * Enum class representing the different ways to construct PSBTs with BDK.
@@ -58,11 +81,14 @@ interface SpendingWallet : WatchingWallet {
      * @param recipientAddress - Address to which the funds will be sent.
      * @param feePolicy - Fee policy to be used in the transaction.
      * @param utxos - UTXOs that will be drained from the wallet and spent in the transaction.
+     * @param includeFrozen - Whether [utxos] may include frozen UTXOs. Only migration
+     * consolidations, which have to move every coin, set this.
      */
     data class DrainAllFromUtxos(
       val recipientAddress: BitcoinAddress,
       val feePolicy: FeePolicy,
       val utxos: Set<BdkUtxo>,
+      val includeFrozen: Boolean = false,
     ) : PsbtConstructionMethod {
       init {
         require(utxos.isNotEmpty()) { "UTXOs can't be empty." }
@@ -120,12 +146,23 @@ interface SpendingWallet : WatchingWallet {
 
 /**
  * Specifies the coin selection strategy to be used when building a [Psbt].
+ *
+ * On BDK2 with coin control on, every strategy except [IncludeFrozen] and a [ManuallySelected]
+ * with [ManuallySelected.includeFrozen] set keeps frozen UTXOs out of the transaction: BDK skips them when it picks inputs, and the wallet rejects a build that names
+ * one as an input. With coin control off, freezes have no effect.
  */
 sealed interface CoinSelectionStrategy {
   /**
-   * Default coin selection strategy - lets the BDK choose from all available inputs
+   * Default coin selection strategy - lets the BDK choose from all available unfrozen inputs
    */
   data object Default : CoinSelectionStrategy
+
+  /**
+   * Like [Default], but frozen UTXOs are eligible too. Only for flows that must move every coin
+   * regardless of the customer's freezes: recovery and app key sweeps, inheritance claims, and
+   * checks for whether any funds remain.
+   */
+  data object IncludeFrozen : CoinSelectionStrategy
 
   /**
    * Strict coin selection strategy - only use the provided [inputs]
@@ -136,4 +173,24 @@ sealed interface CoinSelectionStrategy {
    * Preselected coin selection strategy - use the provided [inputs] and let the BDK pull in more if needed
    */
   data class Preselected(val inputs: Set<BdkTxIn>) : CoinSelectionStrategy
+
+  /**
+   * Customer-chosen coin selection - spend exactly the provided [outPoints] and nothing else.
+   *
+   * Every outpoint is included as an input, even if a subset would cover the amount, so the
+   * customer's selection can also consolidate. BDK fails with insufficient funds rather than
+   * pulling in other wallet UTXOs when the selection cannot cover the amount plus fees.
+   * The selection can't include frozen UTXOs unless [includeFrozen] is set.
+   *
+   * @property includeFrozen Whether [outPoints] may include frozen UTXOs. Only per-coin sweeps,
+   * which have to move every coin, set this.
+   */
+  data class ManuallySelected(
+    val outPoints: Set<BdkOutPoint>,
+    val includeFrozen: Boolean = false,
+  ) : CoinSelectionStrategy {
+    init {
+      require(outPoints.isNotEmpty()) { "Manually selected outpoints can't be empty." }
+    }
+  }
 }

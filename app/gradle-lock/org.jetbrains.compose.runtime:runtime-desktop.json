@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.runtime:runtime-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-desktop-1.10.0-rc02.jar": "05f5570c0a7ea8addd6fe9507a70f293efa7f1450d8b9b16dc3c8fee21cc6127"
+                        "runtime-desktop-1.11.1.jar": "bceb2c506e4209934be01ac0f45332b0c12b7886ee00dc390c7bbdfbf58f4217"
                     }
                 }
             ],

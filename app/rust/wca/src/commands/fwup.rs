@@ -130,7 +130,9 @@ fn fwup_transfer(
         match FwupTransferRspStatus::try_from(rsp_status) {
             Ok(FwupTransferRspStatus::Unspecified) => Err(CommandError::UnspecifiedCommandError),
             Ok(FwupTransferRspStatus::Success) => Ok(true),
-            Ok(FwupTransferRspStatus::Error) => Err(CommandError::FirmwareUpdateTransferFailed),
+            Ok(FwupTransferRspStatus::Error | FwupTransferRspStatus::NoUpdateInProgress) => {
+                Err(CommandError::FirmwareUpdateTransferFailed)
+            }
             Ok(FwupTransferRspStatus::Unauthenticated) => Err(CommandError::Unauthenticated),
             Err(_) => Err(CommandError::InvalidResponse),
         }

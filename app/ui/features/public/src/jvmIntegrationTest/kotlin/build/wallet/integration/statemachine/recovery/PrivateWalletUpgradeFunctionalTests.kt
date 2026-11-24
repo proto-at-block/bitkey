@@ -42,14 +42,18 @@ import build.wallet.testing.AppTester
 import build.wallet.testing.AppTester.Companion.launchLegacyWalletApp
 import build.wallet.testing.ext.addSomeFunds
 import build.wallet.testing.ext.decryptCloudBackupKeys
+import build.wallet.testing.ext.enableWalletMetadataSync
 import build.wallet.testing.ext.onboardFullAccountWithFakeHardware
+import build.wallet.testing.ext.syncWalletMetadataBackup
 import build.wallet.testing.ext.verifyCanUseKeyboxKeysets
+import build.wallet.testing.ext.verifyWalletMetadataBackupSealedUnderDescriptorSsek
 import build.wallet.testing.tags.TestTag.FlakyTest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.core.test.TestScope
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotBeBlank
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeTypeOf
@@ -59,7 +63,12 @@ import kotlinx.coroutines.flow.first
 
 class PrivateWalletUpgradeFunctionalTests : FunSpec({
   test("happy path - onboard with legacy wallet, then upgrade to private wallet.") {
-    val app = launchLegacyAppReadyForMigration()
+    val app = launchLegacyWalletApp()
+    app.enableWalletMetadataSync()
+    app.onboardFullAccountWithFakeHardware()
+    // Run a pass before the migration, so the re-seal checked below comes from the migration
+    // itself and not from the first pass after launch.
+    val originalSsek = app.syncWalletMetadataBackup()
     app.addSomeFunds(BitcoinMoney.sats(50_000), waitForConfirmation = true)
 
     lateinit var upgradeDestinationAddress: BitcoinAddress
@@ -126,7 +135,12 @@ class PrivateWalletUpgradeFunctionalTests : FunSpec({
       val transactionData = awaitUntil { it?.transactions?.size == 1 }.shouldNotBeNull()
       val upgradeTransaction = transactionData.transactions.first()
       upgradeTransaction.recipientAddress.shouldBe(upgradeDestinationAddress)
+
+      cancelAndIgnoreRemainingEvents()
     }
+
+    // The hardware unseals the descriptor backups' new SSEK in a recovery.
+    app.verifyWalletMetadataBackupSealedUnderDescriptorSsek().shouldNotBe(originalSsek)
   }
 
   test("insufficient funds prevents confirming migration") {
@@ -355,6 +369,8 @@ class PrivateWalletUpgradeFunctionalTests : FunSpec({
       val transactionData = awaitUntil { it?.transactions?.size == 1 }.shouldNotBeNull()
       val upgradeTransaction = transactionData.transactions.first()
       upgradeTransaction.recipientAddress.shouldBe(upgradeDestinationAddress)
+
+      cancelAndIgnoreRemainingEvents()
     }
   }
 

@@ -147,6 +147,7 @@ pub struct RouteState(
     pub PrivilegedActionService,
     pub AntiReplayRepository,
     pub PublicKeyRepository,
+    pub repository::account::AccountRepository,
 );
 
 impl RouterBuilder for RouteState {
@@ -183,6 +184,10 @@ impl RouterBuilder for RouteState {
                 get(get_touchpoints_for_account),
             )
             .route("/api/accounts/:account_id/keysets", get(account_keysets))
+            .route(
+                "/api/accounts/:account_id/keysets/:keyset_id/change-commitment",
+                post(crate::change_commitment::register_change_commitment),
+            )
             .route(
                 "/api/accounts/:account_id/keysets/:keyset_id",
                 put(rotate_spending_keyset),
@@ -260,6 +265,7 @@ impl From<RouteState> for SwaggerEndpoint {
 #[openapi(
     paths(
         account_keysets,
+        crate::change_commitment::register_change_commitment,
         account_status,
         activate_touchpoint_for_account,
         add_device_token_to_account,
@@ -307,6 +313,9 @@ impl From<RouteState> for SwaggerEndpoint {
             AccountAddTouchpointResponse,
             AccountGetTouchpointsResponse,
             AccountKeyset,
+            crate::change_commitment::RegisterChangeCommitmentRequest,
+            crate::change_commitment::RegisterChangeCommitmentResponse,
+            types::account::spending::ChangeCommitment,
             AccountStatusResponse,
             AccountVerifyTouchpointRequest,
             AccountVerifyTouchpointResponse,
@@ -1790,6 +1799,8 @@ pub struct PrivateMultiSigAccountKeyset {
     pub app_pub: PublicKey,
     pub hardware_pub: PublicKey,
     pub server_pub: PublicKey,
+    #[serde(default)]
+    pub change_commitment: Option<types::account::spending::ChangeCommitment>,
 }
 
 #[serde_as]
@@ -1846,6 +1857,7 @@ pub async fn account_keysets(
                     app_pub: private_multi_sig.app_pub,
                     hardware_pub: private_multi_sig.hardware_pub,
                     server_pub: private_multi_sig.server_pub,
+                    change_commitment: private_multi_sig.change_commitment,
                 })
             }
         })

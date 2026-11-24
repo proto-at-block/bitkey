@@ -528,6 +528,7 @@ class W3UpgradeUiStateMachineImpl(
             },
             // Enforce that the old W1 device is tapped, not the new W3.
             requiredHardwareType = HardwareType.W1,
+            tapPromptDeviceName = W3_UPGRADE_OLD_BITKEY,
             onError = wrongHardwareErrorHandler(
               expectedType = HardwareType.W1,
               retryState = state,
@@ -795,6 +796,7 @@ class W3UpgradeUiStateMachineImpl(
               ),
               hardwareVerification = HardwareVerification.NotRequired,
               hardwareTypeOverride = HardwareType.W3,
+              tapPromptDeviceName = W3_UPGRADE_NEW_BITKEY,
               screenPresentationStyle = ScreenPresentationStyle.Modal,
               segment = PrivateWalletMigrationAppSegment,
               actionDescription = "Rotating app auth keys on W3 hardware during upgrade",
@@ -844,6 +846,7 @@ class W3UpgradeUiStateMachineImpl(
               ),
               hardwareVerification = HardwareVerification.NotRequired,
               hardwareTypeOverride = HardwareType.W3,
+              tapPromptDeviceName = W3_UPGRADE_NEW_BITKEY,
               screenPresentationStyle = ScreenPresentationStyle.Modal,
               segment = PrivateWalletMigrationAppSegment,
               actionDescription = "Rotating app auth keys on W3 hardware to authorize upgrade",
@@ -997,6 +1000,7 @@ class W3UpgradeUiStateMachineImpl(
             ),
             hardwareVerification = HardwareVerification.NotRequired,
             hardwareTypeOverride = HardwareType.W3,
+            tapPromptDeviceName = W3_UPGRADE_NEW_BITKEY,
             segment = PrivateWalletMigrationAppSegment,
             actionDescription = "Authorize wallet upgrade",
             screenPresentationStyle = ScreenPresentationStyle.Modal,
@@ -1464,6 +1468,7 @@ class W3UpgradeUiStateMachineImpl(
         ),
         hardwareVerification = HardwareVerification.Required(),
         hardwareTypeOverride = HardwareType.W3,
+        tapPromptDeviceName = W3_UPGRADE_NEW_BITKEY,
         screenPresentationStyle = ScreenPresentationStyle.Modal,
         segment = PrivateWalletMigrationAppSegment,
         actionDescription = "Verifying keys and provisioning hardware descriptor during W3 upgrade",
@@ -1663,6 +1668,7 @@ private fun IntroPhaseModel(
           screenPresentationStyle = ScreenPresentationStyle.Modal,
           onBack = { onStateChange(W3UpgradeUiState.ShowingIntro) },
           requiredHardwareType = HardwareType.W1,
+          tapPromptDeviceName = W3_UPGRADE_OLD_BITKEY,
           onError = onWrongHardware(HardwareType.W1, state)
         )
       )
@@ -1838,8 +1844,8 @@ private fun showingDeviceReadyScreenModel(
     alertModel = if (state.showingNoDeviceAlert) {
       val dismissAlert = { onStateChange(state.copy(showingNoDeviceAlert = false)) }
       ButtonAlertModel(
-        title = "A new Bitkey device is required for the upgrade",
-        subline = "Visit https://bitkey.world to purchase a new Bitkey device.",
+        title = "You'll need a new Bitkey to upgrade",
+        subline = "Get one at bitkey.world. If your old Bitkey is lost or broken, use Replace device instead.",
         onDismiss = dismissAlert,
         primaryButtonText = "Got it",
         onPrimaryButtonClick = dismissAlert

@@ -4,6 +4,7 @@ import bitkey.notifications.NotificationChannel
 import bitkey.notifications.NotificationPreferences
 import bitkey.notifications.NotificationsPreferencesCachedProviderMock
 import build.wallet.account.AccountServiceFake
+import build.wallet.bdk.bindings.BdkAddressIndex
 import build.wallet.bdk.bindings.BdkError.Generic
 import build.wallet.bitcoin.transactions.BitcoinWalletServiceFake
 import build.wallet.bitcoin.wallet.SpendingWalletMock
@@ -120,6 +121,20 @@ class BitcoinAddressServiceImplTests : FunSpec({
 
     // Watch address should not be registered
     processorMock.processBatchCalls.expectNoEvents()
+  }
+
+  test("generate address at index reveals it so the wallet syncs it") {
+    accountService.setActiveAccount(FullAccountMock)
+    val service = createService()
+
+    createBackgroundScope().launch {
+      service.executeWork()
+    }
+
+    spendingWallet.peekAddressResult = Err(Generic(Exception("peek not expected"), null))
+    spendingWallet.revealAddressResult = Ok(someBitcoinAddress)
+
+    service.generateAddress(BdkAddressIndex.Peek(0u)).shouldBe(Ok(someBitcoinAddress))
   }
 
   test("generate new address - address generation failure") {

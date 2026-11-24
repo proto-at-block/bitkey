@@ -35,6 +35,8 @@ data class SettingsListUiProps(
 
     data class AppearancePreference(override val onClick: () -> Unit) : SettingsListRow
 
+    data class PartnerCountry(override val onClick: () -> Unit) : SettingsListRow
+
     data class HelpCenter(override val onClick: () -> Unit) : SettingsListRow
 
     data class MobilePay(override val onClick: () -> Unit) : SettingsListRow
@@ -50,6 +52,12 @@ data class SettingsListUiProps(
     data class DebugMenu(override val onClick: () -> Unit) : SettingsListRow
 
     data class UtxoConsolidation(override val onClick: () -> Unit) : SettingsListRow
+
+    /**
+     * Opens consolidation and coin control. Shown in place of [UtxoConsolidation] while coin
+     * control is available.
+     */
+    data class UtxoManagement(override val onClick: () -> Unit) : SettingsListRow
 
     data class InheritanceManagement(override val onClick: () -> Unit) : SettingsListRow
 

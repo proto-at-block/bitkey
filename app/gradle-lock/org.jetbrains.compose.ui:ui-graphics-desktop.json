@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-graphics-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-graphics-desktop-1.10.0-rc02.jar": "d1710a4a15b115fc4c37878b32b10a476a0ec3b8399fa1fb588181dba83dbdd2"
+                        "ui-graphics-desktop-1.11.1.jar": "c7d7620c78f0e64052f1f28df54a969b36cf4918e7965b566875855569346e59"
                     }
                 }
             ],

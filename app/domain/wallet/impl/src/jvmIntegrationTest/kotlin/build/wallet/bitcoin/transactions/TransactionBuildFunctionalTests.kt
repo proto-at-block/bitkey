@@ -74,6 +74,8 @@ class TransactionBuildFunctionalTests : FunSpec({
           it.transactionType.shouldBe(Outgoing)
           it.recipientAddress.shouldNotBeNull().shouldBe(treasuryAddress)
         }
+
+        cancelAndIgnoreRemainingEvents()
       }
     }
 
@@ -115,6 +117,8 @@ class TransactionBuildFunctionalTests : FunSpec({
         awaitUntil { balance ->
           balance.spendable == sats(0)
         }
+
+        cancelAndIgnoreRemainingEvents()
       }
     }
   }
@@ -173,6 +177,8 @@ class TransactionBuildFunctionalTests : FunSpec({
         awaitUntil { txs ->
           txs.any { it.id == hwSignedPsbt.id }
         }
+
+        cancelAndIgnoreRemainingEvents()
       }
     }
 

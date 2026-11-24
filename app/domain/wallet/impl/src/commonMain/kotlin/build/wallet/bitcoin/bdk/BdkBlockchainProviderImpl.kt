@@ -5,6 +5,7 @@ import build.wallet.bitcoin.sync.ElectrumServer
 import build.wallet.bitcoin.sync.ElectrumServerSettingProvider
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
+import build.wallet.f8e.debug.NetworkingDebugService
 import build.wallet.feature.flags.Bdk2FeatureFlag
 import build.wallet.feature.isEnabled
 import build.wallet.logging.LogLevel.Warn
@@ -27,6 +28,7 @@ class BdkBlockchainProviderImpl(
   private val legacyBdkBlockchainFactory: LegacyBdkBlockchainFactory,
   private val bdk2FeatureFlag: Bdk2FeatureFlag,
   private val electrumServerSettingProvider: ElectrumServerSettingProvider,
+  private val networkingDebugService: NetworkingDebugService,
 ) : BdkBlockchainProvider {
   private var blockchainCache: CachedBlockchain? = null
   private var legacyBlockchainCache: LegacyCachedBlockchain? = null
@@ -39,6 +41,7 @@ class BdkBlockchainProviderImpl(
   }
 
   override suspend fun blockchain(electrumServer: ElectrumServer?): BdkResult<BdkBlockchain> {
+    debugConnectionFailure<BdkBlockchain>()?.let { return it }
     val electrumServerToUse = electrumServer ?: electrumServerSettingProvider.get().first().server
     val useBdk2 = useBdk2()
     logDebug {
@@ -59,6 +62,7 @@ class BdkBlockchainProviderImpl(
   }
 
   override suspend fun legacyBlockchain(electrumServer: ElectrumServer?): BdkResult<BdkBlockchain> {
+    debugConnectionFailure<BdkBlockchain>()?.let { return it }
     val electrumServerToUse = electrumServer ?: electrumServerSettingProvider.get().first().server
     logDebug { "Getting Electrum server ${electrumServerToUse.electrumServerDetails.url()}" }
 
@@ -112,6 +116,7 @@ class BdkBlockchainProviderImpl(
     electrumServer: ElectrumServer,
     timeout: Duration,
   ): BdkResult<BdkBlockchainHolder> {
+    debugConnectionFailure<BdkBlockchainHolder>()?.let { return it }
     return getBlockchain(electrumServer, timeout, useBdk2())
   }
 
@@ -136,6 +141,11 @@ class BdkBlockchainProviderImpl(
       }
       .map { BdkBlockchainHolder(electrumServer, it) }
       .toBdkResult()
+  }
+
+  private fun <V : Any> debugConnectionFailure(): BdkResult<V>? {
+    if (!networkingDebugService.config.value.failElectrumConnections) return null
+    return BdkResult.Err(ElectrumConnectionsDisabledException().toBdkError())
   }
 
   fun reset() {

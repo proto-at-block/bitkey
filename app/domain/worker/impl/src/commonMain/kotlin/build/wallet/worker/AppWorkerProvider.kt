@@ -18,6 +18,7 @@ import build.wallet.availability.AppFunctionalitySyncWorker
 import build.wallet.bitcoin.address.BitcoinRegisterWatchAddressWorker
 import build.wallet.bitcoin.sync.ElectrumServerConfigSyncWorker
 import build.wallet.bitcoin.transactions.BitcoinWalletSyncWorker
+import build.wallet.bitcoin.transactions.WalletFundedBackfillWorker
 import build.wallet.cloud.backup.health.CloudBackupHealthSyncWorker
 import build.wallet.cloud.backup.migration.CloudBackupVersionMigrationWorker
 import build.wallet.cloud.backup.migration.CloudKitBackupMigrationWorker
@@ -41,6 +42,7 @@ import build.wallet.onboarding.OnboardingCompletionFailsafeWorker
 import build.wallet.partnerships.PartnershipTransactionsSyncWorker
 import build.wallet.platform.permissions.PushPermissionCheckerWorker
 import build.wallet.recovery.keyset.KeysetRepairWorker
+import build.wallet.recovery.sweep.history.RecoveryTransactionBackfillWorker
 import build.wallet.recovery.sweep.SweepSyncWorker
 import build.wallet.relationships.EndorseTrustedContactsWorker
 import build.wallet.relationships.SyncRelationshipsWorker
@@ -99,6 +101,8 @@ class AppWorkerProviderImpl(
   private val descriptorBackupHealthSyncWorker: DescriptorBackupHealthSyncWorker,
   private val walletMetadataServerBackupSyncWorker: WalletMetadataServerBackupSyncWorker,
   private val keysetRepairWorker: KeysetRepairWorker,
+  private val walletFundedBackfillWorker: WalletFundedBackfillWorker,
+  private val recoveryTransactionBackfillWorker: RecoveryTransactionBackfillWorker,
 ) : AppWorkerProvider {
   override fun allWorkers(): Set<AppWorker> {
     return setOf(
@@ -142,7 +146,9 @@ class AppWorkerProviderImpl(
       deviceTokenAppWorker,
       descriptorBackupHealthSyncWorker,
       walletMetadataServerBackupSyncWorker,
-      keysetRepairWorker
+      keysetRepairWorker,
+      walletFundedBackfillWorker,
+      recoveryTransactionBackfillWorker
     )
   }
 }

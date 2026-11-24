@@ -9,6 +9,7 @@ import build.wallet.database.BitkeyDatabaseProvider
 import build.wallet.db.DbTransactionError
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
+import build.wallet.sqldelight.awaitTransaction
 import build.wallet.sqldelight.awaitTransactionWithResult
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
@@ -65,7 +66,7 @@ class RelationshipsKeysDaoImpl(
 
     @Suppress("UNCHECKED_CAST")
     db.socRecKeysQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         insertKey(purpose, appKey.publicKey as PublicKey<Nothing>)
       }
       .mapError { RelationshipsKeyError.UnableToPersistKey(it) }

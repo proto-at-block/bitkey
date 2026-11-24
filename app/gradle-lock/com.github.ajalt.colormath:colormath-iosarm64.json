@@ -1,0 +1,23 @@
+{
+    "module-identifier": "com.github.ajalt.colormath:colormath-iosarm64",
+    "components": [
+        {
+            "version": "3.6.0",
+            "variants": [
+                {
+                    "artifacts": {
+                        "colormath-iosarm64-metadata.jar": "0872c259734389b2201b58b1c4d61d5175a7a35452b359aee3718cc489b2aabe"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "colormath.klib": "a79a5c131969fd3ed73905ad72364fa63cb9e18350a88a9000e3712321344175"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.runtime:runtime-saveable-iossimulatorarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "runtime-saveable-iosSimulatorArm64Main-1.11.1.klib": "6986b769d3546516bd93b2a88b070b6703b94779b7b43755d17daa8a3778b928"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "runtime-saveable-iossimulatorarm64-1.11.1-metadata.jar": "8d317e469b229e65d91a4b0177dde57a674c4468b2641f30b899fffd9456da2d"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

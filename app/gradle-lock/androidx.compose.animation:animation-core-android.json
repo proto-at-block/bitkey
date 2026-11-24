@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.animation:animation-core-android",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "animation-core.aar": "55d7bd5ba5796bc07d0552256734789a5be039555cd93991d0d26ce1a7671fef"
+                        "animation-core.aar": "a64822c3316949b8050b3f61a88789194b049f65f444f8d8b9bb6183c28bf647"
                     }
                 }
             ],

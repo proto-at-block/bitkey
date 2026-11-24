@@ -24,6 +24,7 @@ import build.wallet.compose.coroutines.rememberStableCoroutineScope
 import build.wallet.coroutines.scopes.mapAsStateFlow
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
+import build.wallet.feature.flags.HideHomeActionsFeatureFlag
 import build.wallet.fwup.FirmwareData
 import build.wallet.fwup.FirmwareDataService
 import build.wallet.home.GettingStartedTask
@@ -55,6 +56,7 @@ import build.wallet.statemachine.moneyhome.card.CardListModel
 import build.wallet.statemachine.moneyhome.card.MoneyHomeCardsProps
 import build.wallet.statemachine.moneyhome.card.MoneyHomeCardsUiStateMachine
 import build.wallet.statemachine.moneyhome.card.bitcoinprice.BitcoinPriceCardUiProps
+import build.wallet.pricechart.HomeActionVisibilityPreference
 import build.wallet.statemachine.moneyhome.card.gettingstarted.GettingStartedCardUiProps
 import build.wallet.statemachine.moneyhome.card.gettingstarted.GettingStartedCardUiStateMachine
 import build.wallet.statemachine.moneyhome.card.gettingstarted.GettingStartedSectionModel
@@ -126,6 +128,8 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
   private val partnerTransferLinkUiStateMachine: PartnerTransferLinkUiStateMachine,
   private val migrationService: MigrationService,
   private val bitcoinDisplayPreferenceRepository: BitcoinDisplayPreferenceRepository,
+  private val homeActionVisibilityPreference: HomeActionVisibilityPreference,
+  private val hideHomeActionsFeatureFlag: HideHomeActionsFeatureFlag,
 ) : MoneyHomeViewingBalanceUiStateMachine {
   @Composable
   override fun model(props: MoneyHomeViewingBalanceUiProps): ScreenModel {
@@ -159,6 +163,13 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
       .value
 
     val appFunctionalityStatus = remember { appFunctionalityService.status }.collectAsState().value
+    // While the flag is off, Buy and Sell show as usual, whatever was saved for them.
+    val canHideHomeActions = remember { hideHomeActionsFeatureFlag.flagValue() }
+      .collectAsState().value.value
+    val isBuyVisible = homeActionVisibilityPreference.isBuyVisible.collectAsState().value ||
+      !canHideHomeActions
+    val isSellVisible = homeActionVisibilityPreference.isSellVisible.collectAsState().value ||
+      !canHideHomeActions
 
     val hideBalance by remember {
       moneyHomeHiddenStatusProvider.hiddenStatus.mapAsStateFlow(scope) { status ->
@@ -178,7 +189,7 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
     val bitcoinDisplayUnit by bitcoinDisplayPreferenceRepository.bitcoinDisplayUnit.collectAsState()
 
     var coachmarksToDisplay by remember { mutableStateOf(listOf<CoachmarkIdentifier>()) }
-    var coachmarkDisplayed by remember { mutableStateOf(0) }
+    var coachmarkDisplayed by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(
       "coachmarks",
@@ -234,12 +245,15 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
           ),
           gettingStartedSection = GettingStartedSectionLoaderModel(
             props = props,
+            isBuyVisible = isBuyVisible,
             onShowAlert = { alertModel = it },
             onDismissAlert = { alertModel = null }
           ),
           buttonsModel = MoneyHomeButtonsModel(
             props = props,
             appFunctionalityStatus = appFunctionalityStatus,
+            isBuyVisible = isBuyVisible,
+            isSellVisible = isSellVisible,
             onShowAlert = { alertModel = it },
             onDismissAlert = { alertModel = null }
           ),
@@ -304,7 +318,8 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
 
   private suspend fun refreshMoneyHomeData() {
     refreshExecutor.runRefreshOperations(TransactionActivityOperations)
-    transactionsActivityService.sync()
+    // Pull-to-refresh is what customers do when waiting on a payment, so check the wide window.
+    transactionsActivityService.syncWithWideLookahead()
   }
 
   private fun reloadingWalletHistoryModel(props: MoneyHomeViewingBalanceUiProps) =
@@ -544,6 +559,7 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
   @Composable
   private fun GettingStartedSectionLoaderModel(
     props: MoneyHomeViewingBalanceUiProps,
+    isBuyVisible: Boolean,
     onShowAlert: (ButtonAlertModel) -> Unit,
     onDismissAlert: () -> Unit,
   ): GettingStartedSectionModel? {
@@ -554,6 +570,7 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
 
     return gettingStartedCardUiStateMachine.model(
       props = GettingStartedCardUiProps(
+        isBuyVisible = isBuyVisible,
         onAddBitcoin = {
           props.setState(
             ViewingBalanceUiState(
@@ -611,6 +628,8 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
   private fun MoneyHomeButtonsModel(
     props: MoneyHomeViewingBalanceUiProps,
     appFunctionalityStatus: AppFunctionalityStatus,
+    isBuyVisible: Boolean,
+    isSellVisible: Boolean,
     onShowAlert: (ButtonAlertModel) -> Unit,
     onDismissAlert: () -> Unit,
   ): MoneyHomeButtonsModel {
@@ -628,7 +647,7 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
     }
 
     return MoneyHomeButtonsModel.MoneyMovementButtonsModel(
-      addButton = MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
+      addButton = if (isBuyVisible) MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
         enabled = appFunctionalityStatus.featureStates.deposit == Available,
         onClick = {
           if (appFunctionalityStatus.featureStates.deposit == Available) {
@@ -639,8 +658,8 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
             showAlertForLimitedStatus()
           }
         }
-      ),
-      sellButton = MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
+      ) else null,
+      sellButton = if (isSellVisible) MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
         enabled = appFunctionalityStatus.featureStates.sell == Available,
         onClick = {
           if (appFunctionalityStatus.featureStates.sell == Available) {
@@ -649,7 +668,7 @@ class MoneyHomeViewingBalanceUiStateMachineImpl(
             showAlertForLimitedStatus()
           }
         }
-      ),
+      ) else null,
       sendButton =
         MoneyHomeButtonsModel.MoneyMovementButtonsModel.Button(
           enabled = appFunctionalityStatus.featureStates.send == Available,

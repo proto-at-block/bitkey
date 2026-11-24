@@ -34,7 +34,9 @@ import kotlin.time.Duration.Companion.seconds
 
 class FeeBumpFunctionalTests : FunSpec({
 
-  context("FeeBump - transactions with change") {
+  // Tag the container as well: with -Dkotest.tags=IsolatedTest, Kotest skips untagged
+  // containers without looking at the tags of their nested tests.
+  context("FeeBump - transactions with change").config(tags = setOf(IsolatedTest)) {
     test("creates valid replacement PSBT with higher fee")
       .config(tags = setOf(IsolatedTest)) {
         val app = launchNewApp()
@@ -98,6 +100,8 @@ class FeeBumpFunctionalTests : FunSpec({
             awaitUntil { updatedTxs ->
               updatedTxs.any { it.id == hwSignedReplacement.id && it.confirmationStatus == Pending }
             }
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
@@ -167,6 +171,8 @@ class FeeBumpFunctionalTests : FunSpec({
 
             // Original should no longer be in the transaction list (replaced)
             finalTxs.none { it.id == hwSignedOriginal.id }.shouldBeTrue()
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
@@ -260,6 +266,8 @@ class FeeBumpFunctionalTests : FunSpec({
             // Original and intermediate bumps should be gone
             finalTxs.none { it.id == hwSignedOriginal.id }.shouldBeTrue()
             finalTxs.none { it.id == hwSignedBump1.id }.shouldBeTrue()
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
@@ -314,7 +322,9 @@ class FeeBumpFunctionalTests : FunSpec({
               )
             )
 
-            bumpResult.shouldBeErrOfType<BdkError.Generic>()
+            bumpResult.shouldBeErrOfType<BdkError.TransactionConfirmed>()
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
@@ -369,6 +379,15 @@ class FeeBumpFunctionalTests : FunSpec({
 
             val hwSignedReplacement = app.signPsbtWithHardware(bumpFeePsbt)
             app.bitcoinBlockchain.broadcast(hwSignedReplacement).shouldBeOk()
+
+            // Wait until the wallet sees the replacement, otherwise returnFundsToTreasury can
+            // spend outputs of the replaced transaction.
+            spendingWallet.sync().shouldBeOk()
+            awaitUntil { txs ->
+              txs.any { it.id == hwSignedReplacement.id && it.confirmationStatus == Pending }
+            }
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
@@ -376,7 +395,7 @@ class FeeBumpFunctionalTests : FunSpec({
       }
   }
 
-  context("FeeBumpWithDrain - sweeps and consolidations") {
+  context("FeeBumpWithDrain - sweeps and consolidations").config(tags = setOf(IsolatedTest)) {
 
     test("fee bump consolidation reduces output to cover higher fee")
       .config(tags = setOf(IsolatedTest)) {
@@ -443,6 +462,15 @@ class FeeBumpFunctionalTests : FunSpec({
 
             val hwSignedReplacement = app.signPsbtWithHardware(feeBumpWithDrainPsbt)
             app.bitcoinBlockchain.broadcast(hwSignedReplacement).shouldBeOk()
+
+            // Wait until the wallet sees the replacement, otherwise returnFundsToTreasury can
+            // spend outputs of the replaced transaction.
+            spendingWallet.sync().shouldBeOk()
+            awaitUntil { txs ->
+              txs.any { it.id == hwSignedReplacement.id && it.confirmationStatus == Pending }
+            }
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
@@ -535,6 +563,12 @@ class FeeBumpFunctionalTests : FunSpec({
 
             // Sync after RBF replacement so wallet sees the new transaction
             spendingWallet.sync().shouldBeOk()
+
+            awaitUntil { replacementTxs ->
+              replacementTxs.any { it.id == hwSignedReplacement.id && it.confirmationStatus == Pending }
+            }
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
@@ -590,8 +624,10 @@ class FeeBumpFunctionalTests : FunSpec({
             ).shouldBeOk()
 
             bumpFeePsbt.outputs.shouldHaveSize(1)
-            bumpFeePsbt.outputs.single().scriptPubkey.shouldBe(outputScript)
-            outputScript.shouldBe(originalOutputScript)
+            // BdkScript has no structural equality, so compare the raw bytes.
+            bumpFeePsbt.outputs.single().scriptPubkey.rawOutputScript
+              .shouldBe(outputScript.rawOutputScript)
+            outputScript.rawOutputScript.shouldBe(originalOutputScript.rawOutputScript)
 
             bumpFeePsbt.amountSats.toLong().shouldBeLessThan(originalAmountSats)
             bumpFeePsbt.fee.amount.fractionalUnitValue.longValue()
@@ -606,10 +642,12 @@ class FeeBumpFunctionalTests : FunSpec({
             awaitUntil { replacementTxs ->
               replacementTxs.any { it.id == hwSignedReplacement.id && it.confirmationStatus == Pending }
             }
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 
-        app.returnFundsToTreasury()
+        // No returnFundsToTreasury: the sweep already sent everything to the treasury.
       }
 
     test("fee bump with drain fails with insufficient funds when output would be below dust limit")
@@ -665,6 +703,8 @@ class FeeBumpFunctionalTests : FunSpec({
             )
 
             bumpResult.shouldBeErrOfType<BdkError.InsufficientFunds>()
+
+            cancelAndIgnoreRemainingEvents()
           }
         }
 

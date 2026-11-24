@@ -16,10 +16,14 @@ class ListKeysetsF8eClientMock : ListKeysetsF8eClient {
 
   var result: Result<ListKeysetsResponse, NetworkingError>? = null
 
+  /** How many times [listKeysets] has been called. */
+  var listKeysetsCalls = 0
+
   override suspend fun listKeysets(
     f8eEnvironment: F8eEnvironment,
     fullAccountId: FullAccountId,
   ): Result<ListKeysetsResponse, NetworkingError> {
+    listKeysetsCalls++
     if (result != null) {
       return result!!
     }
@@ -46,6 +50,7 @@ class ListKeysetsF8eClientMock : ListKeysetsF8eClient {
 
   fun reset() {
     result = null
+    listKeysetsCalls = 0
     activeKeysetId = "spending-public-keyset-fake-server-id-0"
   }
 }

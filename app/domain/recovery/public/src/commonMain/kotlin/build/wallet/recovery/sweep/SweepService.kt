@@ -57,8 +57,8 @@ interface SweepService {
   ): Result<Sweep, SweepError>
 
   /**
-   * Estimates sweep fees by creating a mock destination keyset to force the sweep generator
-   * to treat the currently active keyset as a source that needs to be swept.
+   * Estimates sweep fees as if the currently active keyset were also a source that needs to be
+   * swept. The active keyset stands in for the destination, since the new one doesn't exist yet.
    *
    * This method is specifically designed for wallet migration scenarios where we need to estimate
    * the cost of sweeping from the current active keyset to a new destination, but the new destination

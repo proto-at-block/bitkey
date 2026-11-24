@@ -21,4 +21,13 @@ enum class MobilePayEventTrackerScreenId : EventTrackerScreenId {
 
   /** Error screen shown when updating the Mobile Pay limit fails for some reason */
   MOBILE_PAY_LIMIT_UPDATE_FAILURE,
+
+  /** Explains the change-address authorization before the Bitkey prompt during Mobile Pay setup */
+  MOBILE_PAY_ENROLLMENT_EXPLAINER,
+
+  /** Loading screen shown while Mobile Pay change-address enrollment is in progress */
+  MOBILE_PAY_ENROLLMENT_LOADING,
+
+  /** Error screen shown when Mobile Pay change-address enrollment fails */
+  MOBILE_PAY_ENROLLMENT_FAILURE,
 }

@@ -25,13 +25,14 @@ class NetworkingDebugServiceImplTests : FunSpec({
   }
 
   listOf(AppVariant.Customer, AppVariant.Emergency).forEach { variant ->
-    test("$variant: launchSync and setFailF8eRequests never access persistence") {
+    test("$variant: launchSync and setters never access persistence") {
       val service = NetworkingDebugServiceImpl(keyValueStoreFactory, variant)
 
       // launchSync must return immediately.
       service.launchSync()
 
       service.setFailF8eRequests(value = true) shouldBe Ok(Unit)
+      service.setFailElectrumConnections(value = true) shouldBe Ok(Unit)
 
       // Config remains the compile-time default; nothing was persisted.
       service.config.value shouldBe NetworkingDebugConfig(failF8eRequests = false)
@@ -80,5 +81,16 @@ class NetworkingDebugServiceImplTests : FunSpec({
     restartedService.config.value shouldBe NetworkingDebugConfig(failF8eRequests = false)
     restartedService.launchSync()
     restartedService.config.value shouldBe NetworkingDebugConfig(failF8eRequests = true)
+  }
+
+  test("Team: setFailElectrumConnections persists across restarts") {
+    val service = NetworkingDebugServiceImpl(keyValueStoreFactory, AppVariant.Team)
+    service.setFailElectrumConnections(value = true) shouldBe Ok(Unit)
+    service.config.value.failElectrumConnections shouldBe true
+
+    val restartedService = NetworkingDebugServiceImpl(keyValueStoreFactory, AppVariant.Team)
+    restartedService.launchSync()
+    restartedService.config.value shouldBe
+      NetworkingDebugConfig(failF8eRequests = false, failElectrumConnections = true)
   }
 })

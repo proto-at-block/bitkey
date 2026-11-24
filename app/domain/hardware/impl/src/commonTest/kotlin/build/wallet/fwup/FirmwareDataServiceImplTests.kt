@@ -18,7 +18,7 @@ import build.wallet.platform.app.AppSessionManagerFake
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.get
-import io.kotest.core.coroutines.backgroundScope
+import io.kotest.engine.coroutines.backgroundScope
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.core.test.testCoroutineScheduler
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -53,8 +53,8 @@ class FirmwareDataServiceImplTests : FunSpec({
       hardwareProvisionedAppKeyStatusDao = hardwareProvisionedAppKeyStatusDao
     )
     firmwareDeviceInfoDao.reset()
-    fwupDataDao.reset(testName = it.name.testName)
-    fwupDataFetcher.reset(testName = it.name.testName)
+    fwupDataDao.reset(testName = it.name.name)
+    fwupDataFetcher.reset(testName = it.name.name)
     appSessionManager.reset()
     defaultAppConfigService.reset()
 

@@ -19,6 +19,16 @@ class Bdk2InitialSyncCompletionDaoFake(
     return Ok(Unit)
   }
 
+  override suspend fun invalidate(walletIdentifier: String): Result<Unit, Throwable> {
+    completions[walletIdentifier] = false
+    return Ok(Unit)
+  }
+
+  override suspend fun invalidateAll(): Result<Unit, Throwable> {
+    completions.replaceAll { _, _ -> false }
+    return Ok(Unit)
+  }
+
   fun markIncompleteByDefault() {
     setDefaultComplete(false)
   }

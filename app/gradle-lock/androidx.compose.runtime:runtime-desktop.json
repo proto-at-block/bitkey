@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.runtime:runtime-desktop",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-desktop-1.10.0.jar": "b195860542f612de0512b54a75353e0f6d58815f0c9530a03bc5b0e734474829"
+                        "runtime-desktop-1.11.2.jar": "69551aee8f92114921816f3d9aaa66062104db228ed5710a6666f7adbdfafe3c"
                     }
                 }
             ],

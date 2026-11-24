@@ -7,6 +7,7 @@ import org.gradle.api.Project
 import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.newInstance
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
 /**
  * Defines a DSL that enables declarative build configuration (specific to this project).
@@ -31,21 +32,19 @@ open class BuildLogicExtension(private val project: Project) {
   }
 
   /**
-   * Extensions for Android library. Allows to configure Android build features, for example:
-   *
-   * ```
-   * buildLogic {
-   *   android {
-   *     buildFeatures {
-   *       androidResources = true
-   *     }
-   *   }
-   * }
-   * ```
+   * Enables Android resources, which are disabled by default, for an Android library or a KMP
+   * module with an Android target. KMP modules also need this to package `androidMain/assets` and
+   * Compose resources.
    */
-  fun android(action: Action<LibraryExtension>) {
-    val extension = project.extensions.getByType<LibraryExtension>()
-    action.execute(extension)
+  fun androidResources() {
+    val kotlin = project.extensions.findByType<KotlinMultiplatformExtension>()
+    if (kotlin != null && !project.pluginManager.hasPlugin("com.android.library")) {
+      kotlin.androidLibrary {
+        androidResources.enable = true
+      }
+    } else {
+      project.extensions.getByType<LibraryExtension>().buildFeatures.androidResources = true
+    }
   }
 
   fun compose(action: Action<ComposeExtension>) {

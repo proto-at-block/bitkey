@@ -77,7 +77,9 @@ class InheritanceServiceImpl(
     inheritanceClaimsRepository.getClaimsSnapshot(clock)
 
   override val beneficiaryClaimState: Flow<ImmutableList<ContactClaimState.Beneficiary>> = combine(
-    inheritanceRelationships.map { it.endorsedTrustedContacts + it.invitations },
+    inheritanceRelationships.map {
+      it.endorsedTrustedContacts + it.unendorsedTrustedContacts + it.invitations
+    },
     inheritanceClaimsRepository.getClaimsSnapshot(clock)
   ) { relationships, snapshot ->
     relationships.map { relationship ->

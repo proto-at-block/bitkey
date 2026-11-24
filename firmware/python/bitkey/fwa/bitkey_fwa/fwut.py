@@ -4,6 +4,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import DefaultDict, Optional
 
+import semver
+from bitkey.metadata import Metadata
 from elftools.elf.elffile import ELFFile
 from elftools.elf.sections import Symbol, SymbolTableSection
 
@@ -166,6 +168,28 @@ class FirmwareUnderTest(object):
 
         cls._elf_symbols = elf_symbols
         return cls._elf_symbols
+
+    @classmethod
+    def get_version(cls) -> Optional[semver.Version]:
+        """Return the app version from embedded metadata, or None if it can't be read"""
+        if cls.asset != constants.ASSET_APP:
+            return None
+
+        elf = cls.get_elf()
+        section = elf and elf.get_section_by_name(f".app_{cls.slot}_metadata_section")
+        if section is None:
+            return None
+
+        try:
+            metadata = Metadata.read_from_bytes(section.data())
+            parts = [metadata[f"ver_{part}"] for part in ("major", "minor", "patch")]
+        except Exception:
+            return None
+
+        if not all(type(part) is int and part >= 0 for part in parts):
+            return None
+
+        return semver.Version(*parts)
 
     @classmethod
     def is_production(cls) -> bool:

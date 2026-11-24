@@ -36,6 +36,12 @@ class NetworkingDebugConfigPickerUiStateMachineImpl(
           networkingDebugService.setFailF8eRequests(failF8eRequests)
         }
       },
+      failElectrumConnections = networkingDebugConfig.value.failElectrumConnections,
+      onFailElectrumConnectionsChanged = { failElectrumConnections ->
+        scope.launch {
+          networkingDebugService.setFailElectrumConnections(failElectrumConnections)
+        }
+      },
       onBack = props.onExit
     )
   }
@@ -49,6 +55,8 @@ private object NetworkingDebugConfigPickerScreenId : EventTrackerScreenId {
 private data class NetworkingDebugConfigPickerBodyModel(
   val failF8eRequests: Boolean,
   val onFailF8eRequestsChanged: (Boolean) -> Unit,
+  val failElectrumConnections: Boolean,
+  val onFailElectrumConnectionsChanged: (Boolean) -> Unit,
   override val onBack: () -> Unit,
 ) : FormBodyModel(
     id = NetworkingDebugConfigPickerScreenId,
@@ -74,6 +82,21 @@ private data class NetworkingDebugConfigPickerBodyModel(
                           checked = failF8eRequests,
                           testTag = "networking-debug-fail-f8e-requests-toggle",
                           onCheckedChange = onFailF8eRequestsChanged
+                        )
+                    )
+                ),
+                ListItemModel(
+                  title = "Fail Electrum Connections",
+                  secondaryText =
+                    "If enabled, every Electrum connection will fail. This option is helpful " +
+                      "for testing app behavior when the Bitcoin network is unreachable.",
+                  trailingAccessory =
+                    SwitchAccessory(
+                      model =
+                        SwitchModel(
+                          checked = failElectrumConnections,
+                          testTag = "networking-debug-fail-electrum-connections-toggle",
+                          onCheckedChange = onFailElectrumConnectionsChanged
                         )
                     )
                 )

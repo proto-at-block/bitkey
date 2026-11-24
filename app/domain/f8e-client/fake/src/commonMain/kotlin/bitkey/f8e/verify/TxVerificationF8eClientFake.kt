@@ -16,6 +16,8 @@ import com.github.michaelbull.result.Result
 
 class TxVerificationF8eClientFake : TxVerificationF8eClient {
   var status: TxVerificationState = TxVerificationState.Pending
+  val verificationRequestPsbts = mutableListOf<Psbt>()
+  val grantRequestPsbts = mutableListOf<Psbt>()
 
   override suspend fun createVerificationRequest(
     f8eEnvironment: F8eEnvironment,
@@ -26,6 +28,7 @@ class TxVerificationF8eClientFake : TxVerificationF8eClient {
     bitcoinDisplayUnit: BitcoinDisplayUnit,
     useBip177: Boolean,
   ): Result<PendingTransactionVerification, Throwable> {
+    verificationRequestPsbts += psbt
     return Ok(FakePendingVerification)
   }
 
@@ -38,6 +41,7 @@ class TxVerificationF8eClientFake : TxVerificationF8eClient {
     bitcoinDisplayUnit: BitcoinDisplayUnit,
     useBip177: Boolean,
   ): Result<TxVerificationApproval, Throwable> {
+    grantRequestPsbts += psbt
     return Ok(FakeTxVerificationApproval)
   }
 
@@ -55,5 +59,11 @@ class TxVerificationF8eClientFake : TxVerificationF8eClient {
     verificationId: TxVerificationId,
   ): Result<Unit, Throwable> {
     return Ok(Unit)
+  }
+
+  fun reset() {
+    status = TxVerificationState.Pending
+    verificationRequestPsbts.clear()
+    grantRequestPsbts.clear()
   }
 }

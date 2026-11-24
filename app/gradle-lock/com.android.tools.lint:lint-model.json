@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.lint:lint-model",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "lint-model-31.10.1.jar": "13303db0817e155a9e51f27ab4c805a0ca96f11acf86093df42b0880847cd313"
+                        "lint-model-32.5.1.jar": "81ac1f03f390f0aa8308d389a8bbe4238f9bd843ff705556f68564f6ee257cf1"
                     }
                 }
             ],

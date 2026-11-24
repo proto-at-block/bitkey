@@ -11,7 +11,7 @@ import io.kotest.core.TestConfiguration
 import io.kotest.core.listeners.AfterTestListener
 import io.kotest.core.listeners.BeforeTestListener
 import io.kotest.core.test.TestCase
-import io.kotest.core.test.TestResult
+import io.kotest.engine.test.TestResult
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
 
@@ -119,7 +119,7 @@ private object NoopJunitStatement : Statement() {
  * - replaces whitespace ' ' with '_' char
  */
 private val TestCase.sanitizedName: String
-  get() = name.testName
+  get() = name.name
     .replace("-", "")
     .replace(",", "")
     .replace(" ", "_")

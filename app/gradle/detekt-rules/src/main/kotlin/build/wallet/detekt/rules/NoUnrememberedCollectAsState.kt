@@ -1,12 +1,9 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.CodeSmell
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.api.Debt
-import io.gitlab.arturbosch.detekt.api.Entity
-import io.gitlab.arturbosch.detekt.api.Issue
-import io.gitlab.arturbosch.detekt.api.Rule
-import io.gitlab.arturbosch.detekt.api.Severity
+import dev.detekt.api.Config
+import dev.detekt.api.Entity
+import dev.detekt.api.Finding
+import dev.detekt.api.Rule
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -44,15 +41,12 @@ import org.jetbrains.kotlin.psi.KtPostfixExpression
  * val state by viewModel.repository.cache.stateFlow.collectAsState()
  * </compliant>
  */
-class NoUnrememberedCollectAsState(config: Config = Config.empty) : Rule(config) {
-  override val issue = Issue(
-    id = javaClass.simpleName,
-    severity = Severity.Warning,
-    description = "Flow-returning function called in collectAsState() without remember { } " +
-      "creates a new Flow on each recomposition, causing subscription churn and UI flicker. " +
-      "Wrap the Flow source in remember { } or use a stable property reference.",
-    debt = Debt.TWENTY_MINS
-  )
+class NoUnrememberedCollectAsState(config: Config = Config.empty) : Rule(
+  config,
+  "Flow-returning function called in collectAsState() without remember { } creates a new Flow " +
+    "on each recomposition, causing subscription churn and UI flicker. Wrap the Flow source in " +
+    "remember { } or use a stable property reference."
+) {
 
   private var hasCollectAsStateImport = false
 
@@ -109,8 +103,7 @@ class NoUnrememberedCollectAsState(config: Config = Config.empty) : Rule(config)
     // Check if receiver contains unsafe function calls
     if (receiverContainsFunctionCall(receiver)) {
       report(
-        CodeSmell(
-          issue = issue,
+        Finding(
           entity = Entity.from(expression),
           message = "Flow-returning function called in $calleeName() without remember { }. " +
             "This creates a new Flow on each recomposition. " +

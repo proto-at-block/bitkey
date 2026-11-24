@@ -98,3 +98,15 @@ is equivalent to
     def fwtest_foobar(self):
         pass
 ```
+
+### Checks for Newer Firmware
+
+`warn_only_below_version` reports failures as warnings for firmware older than the given version.
+If the version can't be read, failures are reported as usual.
+
+```python
+    @bitkey_fwa.warn_only_below_version(MIN_VERSION_WSM_KEY_AND_ASSERT_HANDLER_BINDING)
+    @bitkey_fwa.asset("app")
+    def fwtest_foobar(self):
+        pass
+```

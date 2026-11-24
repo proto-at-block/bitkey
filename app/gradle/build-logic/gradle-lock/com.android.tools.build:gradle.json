@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.build:gradle",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "gradle-8.10.1.jar": "a0fe22ce029c548335a75913f7ad517c827c567b8abb84047102034255ae1173"
+                        "gradle-9.5.1.jar": "9f503b4fdb4e2234d183e56c25a96599af1d9df47f2171aa61cc59550df354ff"
                     }
                 }
             ],

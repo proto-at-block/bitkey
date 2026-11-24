@@ -39,7 +39,7 @@ internal class ReproducibleBuildVariablesPlugin : Plugin<Project> {
   private fun createFreshBuildVariables(): ReproducibleBuildVariables {
     return ReproducibleBuildVariables().apply {
       buildType = ""
-      bugsnagId = UUID.randomUUID().toString()
+      buildId = UUID.randomUUID().toString()
       emergencyApkHash = ""
       emergencyApkVersion = ""
       emergencyApkUrl = ""

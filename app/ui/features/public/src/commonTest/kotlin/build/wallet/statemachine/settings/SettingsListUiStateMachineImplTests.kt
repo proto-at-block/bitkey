@@ -3,7 +3,9 @@ package build.wallet.statemachine.settings
 import app.cash.turbine.Turbine
 import build.wallet.availability.AppFunctionalityServiceFake
 import build.wallet.availability.AppFunctionalityStatus
+import build.wallet.availability.EmergencyExitMode
 import build.wallet.availability.F8eUnreachable
+import build.wallet.availability.InactiveApp
 import build.wallet.availability.InternetUnreachable
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.statemachine.core.BodyModel
@@ -127,6 +129,48 @@ class SettingsListUiStateMachineImplTests : FunSpec({
           )
       }
       cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  test("UTXO management is in Advanced and opens when tapped") {
+    val utxoManagementCalls = turbines.create<Unit>("UtxoManagement onClick calls")
+    val coinControlProps = props.copy(
+      supportedRows = props.supportedRows.filterNot { it is UtxoConsolidation }.toSet() +
+        UtxoManagement { utxoManagementCalls.add(Unit) }
+    )
+
+    stateMachine.test(coinControlProps) {
+      awaitUntilBodyModel<SettingsBodyModel>(matching = { it.privacyMigrationRow != null }) {
+        val advanced = sectionModels.single { it.sectionHeaderTitle == "Advanced" }
+        advanced.rowModels.map { it.title }
+          .shouldBe(listOf("Custom Electrum Server", "UTXO Management", "Private Wallet Update"))
+        advanced.rowModels.single { it.title == "UTXO Management" }.onClick()
+      }
+      utxoManagementCalls.awaitItem()
+    }
+  }
+
+  test("UTXO management stays available wherever sending is, unlike consolidation") {
+    val coinControlProps = props.copy(
+      supportedRows = props.supportedRows + UtxoManagement {}
+    )
+    val causes = listOf(
+      EmergencyExitMode to false,
+      InactiveApp to false,
+      InternetUnreachable(Instant.DISTANT_PAST, Instant.DISTANT_PAST) to true
+    )
+
+    for ((cause, managementDisabled) in causes) {
+      appFunctionalityService.status.value =
+        AppFunctionalityStatus.LimitedFunctionality(cause = cause)
+      stateMachine.test(coinControlProps) {
+        awaitUntilBodyModel<SettingsBodyModel>(matching = { it.privacyMigrationRow != null }) {
+          val rows = sectionModels.flatMap { it.rowModels }
+          rows.single { it.title == "UTXO Consolidation" }.isDisabled.shouldBe(true)
+          rows.single { it.title == "UTXO Management" }.isDisabled.shouldBe(managementDisabled)
+        }
+        cancelAndIgnoreRemainingEvents()
+      }
     }
   }
 

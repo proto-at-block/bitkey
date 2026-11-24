@@ -47,6 +47,10 @@ gradlePlugin {
       id = "build.wallet.android.bugsnag"
       implementationClass = "build.wallet.gradle.logic.reproducible.ReproducibleBugsnagAndroidPlugin"
     }
+    create("reproducibleDatadogAndroidPlugin") {
+      id = "build.wallet.android.datadog"
+      implementationClass = "build.wallet.gradle.logic.reproducible.ReproducibleDatadogAndroidPlugin"
+    }
     create("reproducibleBuildVariablesPlugin") {
       id = "build.wallet.build.reproducible"
       implementationClass = "build.wallet.gradle.logic.reproducible.ReproducibleBuildVariablesPlugin"
@@ -88,7 +92,7 @@ dependencies {
   compileOnly(libs.pluginClasspath.wire)
 
   implementation(libs.pluginClasspath.redacted)
-  implementation(libs.pluginClasspath.bugsnag.android) {
+  implementation(libs.pluginClasspath.datadog.android) {
     exclude("org.jetbrains.kotlin")
   }
 
@@ -109,12 +113,4 @@ customDependencyLocking {
   }
 
   commonDependencyLockingGroups.buildClasspath.pin(libs.jvm.asm)
-
-  // Kotlin's internal Bouncy Castle configuration requests exact bcpg/bcpkix 1.80,
-  // but their POMs use [1.80,1.81) ranges for bcprov/bcutil. Pin the transitives
-  // so new Bouncy Castle patch releases do not move lockfiles without a catalog change.
-  commonDependencyLockingGroups.kotlinCompiler.pin(
-    libs.jvm.bouncycastle.bcprov.jdk18on,
-    libs.jvm.bouncycastle.bcutil.jdk18on
-  )
 }

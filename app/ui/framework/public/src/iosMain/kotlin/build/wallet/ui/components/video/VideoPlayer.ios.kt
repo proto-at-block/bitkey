@@ -14,11 +14,13 @@ import platform.AVFoundation.*
 import platform.CoreGraphics.CGRectZero
 import platform.CoreMedia.CMTimeMakeWithSeconds
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSURL
 import platform.QuartzCore.kCALayerMaxXMinYCorner
 import platform.QuartzCore.kCALayerMinXMinYCorner
 import platform.UIKit.*
+import platform.darwin.NSObjectProtocol
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
@@ -114,6 +116,11 @@ private data class AVPlayerHandler(
 ) : VideoPlayerHandler {
   private var looper: AVPlayerLooper? = null
 
+  // Whether the video should be playing when the app comes back to the foreground. False once the
+  // app pauses it, for example while a sheet covers it, so it stays paused.
+  private var shouldPlay = autoStart
+  private var foregroundObserver: NSObjectProtocol? = null
+
   init {
     val url = requireNotNull(NSURL.URLWithString(resourcePath)) {
       "Failed to parse URL from '$resourcePath'"
@@ -130,6 +137,7 @@ private data class AVPlayerHandler(
   }
 
   override fun play() {
+    shouldPlay = true
     player.play()
   }
 
@@ -138,17 +146,19 @@ private data class AVPlayerHandler(
   }
 
   override fun pause() {
+    shouldPlay = false
     player.pause()
   }
 
   fun addBackgroundObservers() {
     NSNotificationCenter.defaultCenter.apply {
-      addObserver(
-        observer = player,
-        selector = NSSelectorFromString(player::play.name),
+      foregroundObserver = addObserverForName(
         name = UIApplicationWillEnterForegroundNotification,
-        `object` = null
-      )
+        `object` = null,
+        queue = NSOperationQueue.mainQueue
+      ) { _ ->
+        if (shouldPlay) player.play()
+      }
       addObserver(
         observer = player,
         selector = NSSelectorFromString(player::pause.name),
@@ -160,11 +170,8 @@ private data class AVPlayerHandler(
 
   fun removeBackgroundObservers() {
     NSNotificationCenter.defaultCenter.apply {
-      removeObserver(
-        observer = player,
-        name = UIApplicationWillEnterForegroundNotification,
-        `object` = null
-      )
+      foregroundObserver?.let { removeObserver(it) }
+      foregroundObserver = null
       removeObserver(
         observer = player,
         name = UIApplicationDidEnterBackgroundNotification,

@@ -57,9 +57,11 @@ import build.wallet.statemachine.send.hardwareconfirmation.HardwareConfirmationH
 import build.wallet.statemachine.send.hardwareconfirmation.HardwareConfirmationHelpContent.Companion.TapBitkey
 import build.wallet.statemachine.settings.helpcenter.HelpCenterUiProps
 import build.wallet.statemachine.settings.helpcenter.HelpCenterUiStateMachine
+import build.wallet.statemachine.walletmigration.W3_UPGRADE_NEW_BITKEY
 import build.wallet.ui.theme.Theme
 import build.wallet.ui.theme.ThemePreference
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 @BitkeyInject(ActivityScope::class)
 class PairNewHardwareUiStateMachineImpl(
@@ -235,6 +237,10 @@ class PairNewHardwareUiStateMachineImpl(
           SheetModel(
             dragHandleTreatment = OVERLAY,
             onClosed = dismissTapBitkeyIntroSheet,
+            // On expanded windows, the fingerprint video beside the sheet plays first, so the Bitkey
+            // in it shows behind the sheet. It's done zooming in by about 2s and holds still until
+            // about 3.5s, so the sheet comes up in that pause, with some slack for the video to start.
+            delayOnExpandedWindows = 2500.milliseconds,
             body = TapBitkeyIntroSheetBodyModel(
               onDismiss = dismissTapBitkeyIntroSheet,
               onLearnMore = {
@@ -365,7 +371,8 @@ class PairNewHardwareUiStateMachineImpl(
           segment = props.segment,
           updateState = updateState
         ),
-        skipFirmwareTelemetry = isW3UpgradeFlow
+        skipFirmwareTelemetry = isW3UpgradeFlow,
+        tapPromptDeviceName = W3_UPGRADE_NEW_BITKEY.takeIf { isW3UpgradeFlow }
       )
     )
   }
@@ -550,7 +557,8 @@ class PairNewHardwareUiStateMachineImpl(
           segment = props.segment,
           updateState = updateState
         ),
-        skipFirmwareTelemetry = isW3UpgradeFlow
+        skipFirmwareTelemetry = isW3UpgradeFlow,
+        tapPromptDeviceName = W3_UPGRADE_NEW_BITKEY.takeIf { isW3UpgradeFlow }
       )
     )
   }

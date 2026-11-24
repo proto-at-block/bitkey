@@ -14,9 +14,12 @@ interface BdkWalletProvider {
   suspend fun getBdkWallet(walletDescriptor: WalletDescriptor): Result<BdkWallet, BdkError>
 
   /**
-   * Creates and caches instances of a BDK v2 [BdkV2Wallet] for given descriptors
+   * Creates and caches instances of a BDK v2 [BdkV2Wallet] for given descriptors.
+   *
+   * A wallet whose database can no longer be loaded, for example because its stored descriptors
+   * differ or the file is corrupt, has its BDK2 state reset and must full scan again.
    */
-  fun getBdkWalletV2(walletDescriptor: WalletDescriptor): Result<BdkV2Wallet, Throwable>
+  suspend fun getBdkWalletV2(walletDescriptor: WalletDescriptor): Result<BdkV2Wallet, Throwable>
 
   /**
    * Gets or creates a [Persister] for the given wallet identifier (BdkV2 only)

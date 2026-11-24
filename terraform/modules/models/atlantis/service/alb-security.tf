@@ -7,8 +7,8 @@
 # to unauthenticated callers (CVE-2025-58445) and has no upstream fix.
 
 locals {
-  # ALB listener rules allow at most 5 CIDRs per source_ip condition.
-  github_hook_cidr_chunks = chunklist(sort(data.github_ip_ranges.ips.hooks_ipv4), 5)
+  # ALB allows three matches per condition and five per rule, including the /events path.
+  github_hook_cidr_chunks = chunklist(sort(data.github_ip_ranges.ips.hooks_ipv4), 3)
 }
 
 # The upstream module does not output the target group ARN. No depends_on so the lookup stays at

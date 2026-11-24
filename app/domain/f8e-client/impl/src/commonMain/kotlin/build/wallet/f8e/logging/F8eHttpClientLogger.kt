@@ -8,6 +8,8 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.util.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 internal val F8eCallLogger = AttributeKey<HttpClientCallLogger>("F8eCallLogger")
 internal val F8eCallLogExtras = AttributeKey<Array<out Any>>("F8eCallLogExtras")
@@ -106,6 +108,8 @@ class F8eHttpClientLogger private constructor(
         // Cancellations are expected, rethrow to ensure structured cancellation.
         throw e
       } catch (_: Throwable) {
+        // closeResponseLog() waits for the request log, so close it even if logging failed.
+        logger.closeRequestLog()
         null
       }
 
@@ -188,7 +192,8 @@ class F8eHttpClientLogger private constructor(
         )
         throw cause
       } finally {
-        logger.closeResponseLog()
+        // Log the response even if the call was cancelled.
+        withContext(NonCancellable) { logger.closeResponseLog() }
       }
     }
 
@@ -213,7 +218,7 @@ class F8eHttpClientLogger private constructor(
         throw cause
       } finally {
         logger.logResponseHeader(header.toString())
-        if (failed) logger.closeResponseLog()
+        if (failed) withContext(NonCancellable) { logger.closeResponseLog() }
       }
     }
 
@@ -231,8 +236,10 @@ class F8eHttpClientLogger private constructor(
       } catch (_: Throwable) {
         // Even if we fail to parse the content, we still want to log and close
       } finally {
-        logger.logResponseBody(log.toString().trim())
-        logger.closeResponseLog()
+        withContext(NonCancellable) {
+          logger.logResponseBody(log.toString().trim())
+          logger.closeResponseLog()
+        }
       }
     }
     ResponseObserver.install(ResponseObserver(observer), client)

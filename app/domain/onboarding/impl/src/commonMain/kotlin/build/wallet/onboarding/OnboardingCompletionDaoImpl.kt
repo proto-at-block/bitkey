@@ -6,7 +6,7 @@ import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.logging.logFailure
 import build.wallet.sqldelight.awaitAsOneOrNullResult
-import build.wallet.sqldelight.awaitTransactionWithResult
+import build.wallet.sqldelight.awaitTransaction
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 import kotlinx.datetime.Instant
@@ -21,7 +21,7 @@ class OnboardingCompletionDaoImpl(
   ): Result<Unit, DbError> =
     databaseProvider.database()
       .onboardingCompletionQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         insert(id, timestamp.toEpochMilliseconds())
       }.logFailure {
         "Failed to record onboarding completion"
@@ -33,7 +33,7 @@ class OnboardingCompletionDaoImpl(
   ): Result<Unit, DbError> =
     databaseProvider.database()
       .onboardingCompletionQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         val existingRecord = get(id).executeAsOneOrNull()
         if (existingRecord == null) {
           // Insert the new record if it doesn't exist
@@ -58,7 +58,7 @@ class OnboardingCompletionDaoImpl(
   override suspend fun clearCompletionTimestamp(id: String): Result<Unit, DbError> =
     databaseProvider.database()
       .onboardingCompletionQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         reset()
       }.logFailure {
         "Failed to clear onboarding completion timestamp"

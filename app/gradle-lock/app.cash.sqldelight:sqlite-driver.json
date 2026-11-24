@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:sqlite-driver",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "sqlite-driver-2.0.2.jar": "ba876dc63abdee4a698a5395c6a62fc062582cb181ba9bb203e97e548b8aa45c"
+                        "sqlite-driver-2.3.2.jar": "4809b633a0d7ae896d250bc7e977b9ce91aab0e5fce8861b40bfd13fda172199"
                     }
                 }
             ],

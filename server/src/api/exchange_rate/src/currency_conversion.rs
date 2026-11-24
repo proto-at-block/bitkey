@@ -14,9 +14,7 @@ use types::exchange_rate::local_rate_provider::{LocalRateProvider, LocalRateType
 use types::exchange_rate::PriceAt;
 
 use crate::chart::ExchangeRateChartProvider;
-use crate::error::ExchangeRateError::{
-    ProviderUnreachable, UnsupportedDestinationCurrency, UnsupportedSourceCurrency,
-};
+use crate::error::ExchangeRateError::{UnsupportedDestinationCurrency, UnsupportedSourceCurrency};
 use crate::error::{ExchangeRateError, ProviderResponseError};
 use crate::service::Service;
 use crate::{ExchangeRateProvider, ExchangeRateProviderType};
@@ -146,8 +144,7 @@ impl SpotExchangeRateProvider for BitstampRateProvider {
     ) -> Result<Self::ResponseType, ExchangeRateError> {
         self.rate_request(currency)
             .send()
-            .await
-            .map_err(ProviderUnreachable)?
+            .await?
             .json::<BitstampRate>()
             .await
             .map_err(|_| ProviderResponseError::Deserialization(Self::rate_provider_type()).into())
@@ -182,8 +179,7 @@ impl SpotExchangeRateProvider for CashAppRateProvider {
     ) -> Result<Self::ResponseType, ExchangeRateError> {
         self.rate_request(currency)
             .send()
-            .await
-            .map_err(ProviderUnreachable)?
+            .await?
             .json::<CashAppQuote>()
             .await
             .map_err(|_| ProviderResponseError::Deserialization(Self::rate_provider_type()).into())
@@ -213,8 +209,7 @@ impl SpotExchangeRateProvider for CoingeckoRateProvider {
     ) -> Result<Self::ResponseType, ExchangeRateError> {
         self.rate_request(currency)
             .send()
-            .await
-            .map_err(ProviderUnreachable)?
+            .await?
             .json::<CoingeckoQuote>()
             .await
             .map_err(|_| ProviderResponseError::Deserialization(Self::rate_provider_type()).into())

@@ -836,6 +836,102 @@ public final class BitkeyW3Commands: W3NfcCommands {
         }
     }
 
+    // MARK: - Batch sweep signing (one method per firmware command)
+
+    public func batchSweepGetStatus(session: NfcSession) async throws -> Shared.BatchSweepStatus {
+        let result = try await BatchSweepGetStatus().transceive(session: session)
+        switch result {
+        case .unsupported:
+            return Shared.BatchSweepStatusUnsupported.shared
+        case let .supported(status):
+            return Shared.BatchSweepStatusSupported(
+                status: Shared.BatchSweepRoundStatus(
+                    protocolVersion: status.protocolVersion,
+                    maxTransactions: status.maxTransactions,
+                    batchStored: status.batchStored,
+                    numTransactions: status.numTransactions,
+                    nextSequenceId: status.nextSequenceId,
+                    approved: status.approved,
+                    approvalMsRemaining: status.approvalMsRemaining,
+                    numSigned: status.numSigned,
+                    roundHash: OkioKt.ByteString(data: Data(status.roundHash))
+                )
+            )
+        }
+    }
+
+    public func batchSweepStart(
+        session: NfcSession,
+        sweepContext: Shared.SweepSigningContext,
+        numTransactions: UInt32,
+        payloadSize: UInt32,
+        displayPreference: Shared.HwDisplayPreference?
+    ) async throws {
+        let result = try await BatchSweepStart(
+            oldAccountIndex: sweepContext.oldAccountIndex,
+            appXpub: sweepContext.oldAppXpub.toFfi(),
+            serverXpub: sweepContext.oldServerXpub.toFfi(),
+            numTransactions: numTransactions,
+            payloadSize: payloadSize,
+            btcDisplayUnit: displayPreference?.ffiBtcDisplayUnit ?? .satoshi
+        ).transceive(session: session)
+        // Exhaustive, so a new result added on the Rust side fails this build.
+        switch result {
+        case .success: return
+        }
+    }
+
+    public func batchSweepTransfer(
+        session: NfcSession,
+        sequenceId: UInt32,
+        chunkData: OkioByteString
+    ) async throws -> Shared.BatchSweepTransferResult {
+        let result = try await BatchSweepTransfer(
+            sequenceId: sequenceId,
+            chunkData: chunkData.toByteArray().asUInt8Array()
+        ).transceive(session: session)
+        switch result {
+        case .success:
+            return Shared.BatchSweepTransferResultSuccess.shared
+        case let .transactionRejected(txIndex):
+            return Shared.BatchSweepTransferResultTransactionRejected(txIndex: txIndex)
+        }
+    }
+
+    public func batchSweepFinalize(
+        session: NfcSession,
+        commitmentHash: OkioByteString
+    ) async throws -> Shared.ConfirmationHandles {
+        let result = try await BatchSweepFinalize(
+            commitmentHash: commitmentHash.toByteArray().asUInt8Array()
+        ).transceive(session: session)
+        switch result {
+        case let .confirmationPending(responseHandle, confirmationHandle):
+            return Shared.ConfirmationHandles(
+                responseHandle: responseHandle.map { KotlinUByte(value: $0) },
+                confirmationHandle: confirmationHandle.map { KotlinUByte(value: $0) }
+            )
+        }
+    }
+
+    public func batchSweepGetSignatures(
+        session: NfcSession,
+        startIndex: UInt32,
+        count: UInt32
+    ) async throws -> [Shared.BatchSweepSignature] {
+        let signatures = try await BatchSweepGetSignatures(
+            startIndex: startIndex,
+            count: count
+        ).transceive(session: session)
+        return signatures.map { entry in
+            Shared.BatchSweepSignature(
+                txIndex: entry.txIndex,
+                pubkey: OkioKt.ByteString(data: Data(entry.pubkey)),
+                signature: OkioKt.ByteString(data: Data(entry.signature))
+            )
+        }
+    }
+
     public func startFingerprintEnrollment(
         session: NfcSession,
         fingerprintHandle: Shared.FingerprintHandle
@@ -905,6 +1001,53 @@ public final class BitkeyW3Commands: W3NfcCommands {
         handles: Shared.ConfirmationHandles
     ) async throws -> Shared.ConfirmationResult {
         return try await delegate.getConfirmationResult(session: session, handles: handles)
+    }
+
+    public func deriveChangeCommitment(
+        session: NfcSession,
+        version: UInt32,
+        rangeStart: UInt32,
+        rangeCount: UInt32,
+        leafVersion: UInt32,
+        entityId: String,
+        nonce: String,
+        tokenBinding: String
+    ) async throws -> Shared.HardwareInteraction {
+        let result = try await DeriveChangeCommitment(
+            version: version,
+            rangeStart: rangeStart,
+            rangeCount: rangeCount,
+            leafVersion: leafVersion,
+            entityId: entityId,
+            nonce: nonce,
+            tokenBinding: tokenBinding
+        ).transceive(session: session)
+        switch result {
+        case let .confirmationPending(responseHandle, confirmationHandle):
+            let handles = Shared.ConfirmationHandles(
+                responseHandle: responseHandle.map { KotlinUByte(value: $0) },
+                confirmationHandle: confirmationHandle.map { KotlinUByte(value: $0) }
+            )
+            let mapper = NfcConfirmationResultMapper { confirmed in
+                switch confirmed {
+                case let commitment as Shared.ConfirmationResultDeriveChangeCommitment:
+                    return Shared.HardwareInteractionCompleted<Shared.ConfirmationResultDeriveChangeCommitment>(
+                        result: commitment
+                    ) as Shared.HardwareInteraction
+                case is Shared.ConfirmationResultPending:
+                    throw NfcException.ConfirmationPending().asError()
+                case is Shared.ConfirmationResultDenied:
+                    throw NfcException.UserDenied().asError()
+                default:
+                    throw NfcException.CommandError(
+                        message: "Expected a confirmed change commitment", cause: nil
+                    ).asError()
+                }
+            }
+            return Shared.HardwareInteractionRequiresConfirmation<Shared.ConfirmationResultDeriveChangeCommitment>(
+                handles: handles, mapResult: mapper
+            ) as Shared.HardwareInteraction
+        }
     }
 
     public func signActionProof(
@@ -1837,6 +1980,7 @@ private extension Shared.ActionProofAction {
         case .verifyRecoveryVerificationCode: return "VerifyRecoveryVerificationCode"
         case .rotateAppAuthKeys: return "RotateAppAuthKeys"
         case .setDelayNotifyPeriod: return "SetDelayNotifyPeriod"
+        case .registerChangeCommitment: return "RegisterChangeCommitment"
         default: fatalError("Unknown ActionProofAction: \(self.name)")
         }
     }

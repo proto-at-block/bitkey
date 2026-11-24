@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.map
 class AppKeyWalletServiceOperationTests : FunSpec({
   val destination = build.wallet.bitcoin.address.someBitcoinAddress
   val sourceWallet = OperationAppKeyWallet()
-  val activeWallet = OwnedDestinationWallet(destination)
+  val activeWallet = OwnedDestinationWallet()
   val provider = AppKeyWalletProviderFake(Ok(sourceWallet))
   val addressService = BitcoinAddressServiceFake().apply { result = Ok(destination) }
   val bitcoinWalletService = BitcoinWalletServiceFake().apply { spendingWallet.value = activeWallet }
@@ -126,9 +126,7 @@ private class OperationAppKeyWallet : AppKeyWallet,
   )
 }
 
-private class OwnedDestinationWallet(
-  private val destination: BitcoinAddress,
-) : SpendingWallet by SpendingWalletFake(networkType = BitcoinNetworkType.SIGNET) {
+private class OwnedDestinationWallet : SpendingWallet by SpendingWalletFake(networkType = BitcoinNetworkType.SIGNET) {
   override suspend fun isMine(address: BitcoinAddress): Result<Boolean, Error> =
     Ok(true)
 

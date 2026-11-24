@@ -2,6 +2,8 @@ package build.wallet.database.adapters.bitkey
 
 import bitkey.serialization.json.decodeFromStringResult
 import build.wallet.bitkey.f8e.F8eSpendingKeyset
+import build.wallet.bitkey.f8e.ChangeCommitment
+import kotlinx.datetime.Instant
 import build.wallet.bitkey.f8e.F8eSpendingKeysetMock
 import build.wallet.bitkey.f8e.F8eSpendingKeysetPrivateWalletMock
 import com.github.michaelbull.result.getOrThrow
@@ -12,6 +14,19 @@ import kotlinx.serialization.json.Json
 class F8eSpendingKeysetColumnAdapterTests : FunSpec({
 
   val json = Json { explicitNulls = false }
+
+  test("commitment metadata round trips") {
+    val keyset = F8eSpendingKeysetPrivateWalletMock.copy(
+      changeCommitment = ChangeCommitment("ab".repeat(32), 11000, 12000, 1, Instant.parse("2026-10-05T00:00:00Z"))
+    )
+    F8eSpendingKeysetColumnAdapter.decode(F8eSpendingKeysetColumnAdapter.encode(keyset)) shouldBe keyset
+  }
+
+  test("old stored JSON has no commitment") {
+    val old = """{"keysetId":"old","spendingPublicKey":"${F8eSpendingKeysetMock.spendingPublicKey.key.dpub}"}"""
+    val decoded = F8eSpendingKeysetColumnAdapter.decode(old)
+    decoded.changeCommitment shouldBe null
+  }
 
   test("encode produces JSON and decodes private wallet keyset") {
     val encoded = F8eSpendingKeysetColumnAdapter.encode(F8eSpendingKeysetPrivateWalletMock)

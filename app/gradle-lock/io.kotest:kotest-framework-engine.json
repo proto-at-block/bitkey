@@ -2,11 +2,11 @@
     "module-identifier": "io.kotest:kotest-framework-engine",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-framework-engine-metadata-6.0.0.M1.jar": "b280f1c6c0253021329764bae0ee2190f0c49fb18aee9d4b8645ccf295454893"
+                        "kotest-framework-engine-metadata-6.2.6.jar": "9235d5531b090f1330b54051ab0210a21cd97e68b374977ca9b7bf729028444f"
                     }
                 }
             ],

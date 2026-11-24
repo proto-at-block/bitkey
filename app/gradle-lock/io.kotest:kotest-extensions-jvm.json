@@ -2,11 +2,11 @@
     "module-identifier": "io.kotest:kotest-extensions-jvm",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-extensions-jvm-6.0.0.M1.jar": "337e7268a222fef9df4abe5875fb5c5cbf9b1d5d1fccef3d19d33cfd22e61a2a"
+                        "kotest-extensions-jvm-6.2.6.jar": "acd1e9134a7dfe972ef9f428400ad45e53dcaf270ad9f2fcd864e17f5cd482dd"
                     }
                 }
             ],

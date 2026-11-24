@@ -2,17 +2,16 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-scripting-compiler-embeddable",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-scripting-compiler-embeddable-2.2.20.jar": "d862610c003342e5088ca21c440422c7d8a3700e199d603f7a10278c44884761"
+                        "kotlin-scripting-compiler-embeddable-2.3.21.jar": "a04ff06efb4a5ae07a928da94f9b5d061230c96d7febdaeb8bc7438e1aa31811"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "kotlin-compiler"
+                "build-classpath"
             ]
         }
     ]

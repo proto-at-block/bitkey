@@ -21,7 +21,7 @@ kotlin {
         implementation(projects.rust.coreFfi)
       }
     }
-    val androidInstrumentedTest by getting {
+    val androidDeviceTest by getting {
       dependencies {
         implementation(libs.jvm.test.junit)
         implementation(libs.android.test.junit)

@@ -51,6 +51,7 @@ import io.kotest.matchers.types.shouldBeTypeOf
 import io.ktor.http.*
 import okio.ByteString.Companion.encodeUtf8
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 // Large end-to-end coverage for trusted contact enrollment; splitting would hurt cohesion.
 @Suppress("LargeClass")
@@ -144,7 +145,9 @@ class TrustedContactEnrollmentUiStateMachineImplTests : FunSpec({
   }
 
   test("happy path - recovery contact") {
-    stateMachine.test(props) {
+    // The first enrollment generates the delegated decryption key with RelationshipsCryptoFake's
+    // pure-Kotlin secp256k1 math, which takes about 3 seconds in iOS debug test binaries.
+    stateMachine.test(props, turbineTimeout = 10.seconds) {
       awaitBody<FormBodyModel>(TC_ENROLLMENT_ENTER_INVITE_CODE) {
         mainContentList.first().shouldBeTypeOf<FormMainContentModel.TextInput>().fieldModel
           .onValueChange("FXQ1-1AY1-4W", 0..0)

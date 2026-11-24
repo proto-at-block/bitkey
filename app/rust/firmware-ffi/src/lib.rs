@@ -8,8 +8,13 @@ use wca::attestation::{Attestation, AttestationError};
 use wca::command_interface::{Command, State};
 use wca::commands::{assemble_psbt_signatures, decompose_psbt};
 use wca::commands::{
-    compute_commitment_hash, serialize_stream_payload, BioMatchStats, BtcDisplayUnit, BtcNetwork,
+    compute_commitment_hash, serialize_stream_payload, BatchSweepFinalize,
+    BatchSweepFinalizeResult, BatchSweepGetSignatures, BatchSweepGetStatus, BatchSweepRoundStatus,
+    BatchSweepSignature, BatchSweepStart, BatchSweepStartResult, BatchSweepStatus,
+    BatchSweepTransfer, BatchSweepTransferResult,
+    BioMatchStats, BtcDisplayUnit, BtcNetwork,
     CancelFingerprintEnrollment, ConfirmedCommandResult, CoredumpFragment,
+    DeriveChangeCommitment, DeriveChangeCommitmentResult,
     DecomposedPsbt, DeleteFingerprint, DescriptorPublicKey, DeviceIdentifiers, DeviceInfo,
     DeviceInfoMcu, EekRestorationUnseal, EekRestorationUnsealResult, KeysetRepairRotateHwKey,
     KeysetRepairRotateHwKeyResult, KeysetRepairUnseal, KeysetRepairUnsealResult, EnrolledFingerprints,
@@ -70,6 +75,7 @@ type PublicKeyState = State<PublicKey>;
 type EnrolledFingerprintsState = State<EnrolledFingerprints>;
 type UnlockInfoState = State<UnlockInfo>;
 type ConfirmedCommandResultState = State<ConfirmedCommandResult>;
+type DeriveChangeCommitmentResultState = State<DeriveChangeCommitmentResult>;
 type FwupStartResultState = State<FwupStartResult>;
 type WipeStateResultState = State<WipeStateResult>;
 type SignActionProofResultState = State<SignActionProofResult>;
@@ -83,6 +89,11 @@ type SignStreamTransferResultState = State<SignStreamTransferResult>;
 type SignStreamFinalizeResultState = State<SignStreamFinalizeResult>;
 type TxSignatureState = State<TxSignature>;
 type TxSignaturesBatchState = State<Vec<TxSignature>>;
+type BatchSweepStatusState = State<BatchSweepStatus>;
+type BatchSweepStartResultState = State<BatchSweepStartResult>;
+type BatchSweepTransferResultState = State<BatchSweepTransferResult>;
+type BatchSweepFinalizeResultState = State<BatchSweepFinalizeResult>;
+type BatchSweepSignaturesState = State<Vec<BatchSweepSignature>>;
 type LostAppRecoveryResultState = State<LostAppRecoveryResult>;
 type LostAppRecoveryContinueResultState = State<LostAppRecoveryContinueResult>;
 type LostAppRecoverySignChallengeResultState = State<LostAppRecoverySignChallengeResult>;

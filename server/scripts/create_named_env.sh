@@ -54,7 +54,7 @@ if [[ -z $IS_CI_RUN ]] ; then
     aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
 
     echo "🏗 building server container"
-    docker buildx bake --pull --allow=fs.read=../core --set *.platform=linux/arm64 --set api.tags=$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/wallet-api:$IMAGE_TAG --set api.tags=api:latest api
+    docker buildx bake --pull --allow=fs.read=../core --allow=fs.read=../app/rust --set *.platform=linux/arm64 --set api.tags=$AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/wallet-api:$IMAGE_TAG --set api.tags=api:latest api
     echo "➡️ pushing container into ECR"
     docker push $AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/wallet-api:$IMAGE_TAG
 
@@ -149,7 +149,7 @@ copy_s3_data "fromagerie/sq_sdn/s3_uri" "$NAMED_STACK_S3_BUCKET_URI" "sanctions 
 if [[ -z "$IS_CI_RUN" ]] ; then
   if [[ -n "$BUILD_WSM" ]]; then
     echo "🏗 building WSM"
-    docker buildx bake wsm-api wsm-enclave nitro-cli
+    docker buildx bake --allow=fs.read=../app/rust wsm-api wsm-enclave nitro-cli
 
     echo "🏗 building wsm-enclave EIF"
     just wsm-enclave-eif

@@ -16,8 +16,13 @@ data class SmartBarModel(
 
 interface SmartBarUiStateMachine : StateMachine<SmartBarUiProps, SmartBarModel?>
 
+/**
+ * @property hasLockedCoins whether some of the wallet's coins are locked, so Send Max sends only
+ * the unlocked balance.
+ */
 @Immutable
 data class SmartBarUiProps(
   val transferAmountState: TransferAmountUiState,
+  val hasLockedCoins: Boolean = false,
   val onSendMaxClick: () -> Unit,
 )

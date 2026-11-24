@@ -8,6 +8,7 @@ version = "0.1.0"
 async-trait = { workspace = true }
 axum = { workspace = true }
 axum-macros = { workspace = true }
+futures = { workspace = true }
 once_cell = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -21,6 +22,8 @@ utoipa = { workspace = true }
 account = { workspace = true }
 authn_authz = { workspace = true }
 bdk_utils = { workspace = true }
+crypto = { workspace = true, features = ["chaincode_delegation"] }
+hex = { workspace = true }
 database = { workspace = true }
 errors = { workspace = true }
 exchange_rate = { workspace = true }
@@ -42,7 +45,6 @@ types = { workspace = true, features = [
   "serde",
 ] }
 userpool = { workspace = true }
-wsm-compat = { workspace = true }
 wsm-grant = { workspace = true }
 wsm-rust-client = { workspace = true }
 

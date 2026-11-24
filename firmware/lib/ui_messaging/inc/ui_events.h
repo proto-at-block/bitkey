@@ -217,5 +217,7 @@ typedef enum {
   // NFC events
   UI_EVENT_NFC_ERROR,  // NFC communication error (show "try again" on scan screen)
 
+  UI_EVENT_APPROVE_CHANGE_COMMITMENT,  // 16-byte trusted UXC instance token
+
   UI_EVENT_MAX
 } ui_event_type_t;

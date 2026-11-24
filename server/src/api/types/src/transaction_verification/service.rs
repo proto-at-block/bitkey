@@ -8,14 +8,19 @@ use super::{
     },
     TransactionVerificationId,
 };
-use crate::account::spending::PrivateMultiSigSpendingKeyset;
+use crate::account::{
+    entities::FullAccount,
+    spending::{PrivateMultiSigSpendingKeyset, SpendingKeyset},
+};
 use bdk_utils::bdk::bitcoin::psbt::Psbt;
 use bdk_utils::bdk::bitcoin::Network;
+use bdk_utils::bdk::miniscript::DescriptorPublicKey;
 use bdk_utils::bdk::Wallet;
 use bdk_utils::error::BdkUtilError;
+use bdk_utils::signature::{verify_psbt_app_signatures, AppSpendingKey};
 use bdk_utils::{
-    get_outflow_addresses_for_psbt, get_total_outflow_for_psbt,
-    ChaincodeDelegationCollaboratorWallet, DescriptorKeyset, ElectrumRpcUris,
+    get_outflow_addresses_for_psbt, get_wallet_debit_for_psbt,
+    ChaincodeDelegationCollaboratorWallet, DescriptorKeyset, ElectrumRpcUris, WalletDebit,
 };
 
 #[derive(Debug, PartialEq, EnumDiscriminants)]
@@ -59,34 +64,67 @@ impl InitiateVerificationResult {
 pub enum TransactionVerificationWallet {
     Legacy {
         wallet: Box<Wallet>,
+        app_dpub: DescriptorPublicKey,
     },
     Private {
         wallet: ChaincodeDelegationCollaboratorWallet,
+        app_pub: bdk_utils::bdk::bitcoin::secp256k1::PublicKey,
         network: Network,
     },
 }
 
 impl TransactionVerificationWallet {
-    pub fn total_outflow_sats(&self, psbt: &Psbt) -> Result<u64, BdkUtilError> {
+    pub fn wallet_debit(&self, psbt: &Psbt) -> Result<WalletDebit, BdkUtilError> {
         match self {
-            TransactionVerificationWallet::Legacy { wallet } => {
-                Ok(get_total_outflow_for_psbt(wallet.as_ref(), psbt))
+            TransactionVerificationWallet::Legacy { wallet, app_dpub } => {
+                let debit = get_wallet_debit_for_psbt(wallet.as_ref(), psbt)?;
+                verify_psbt_app_signatures(psbt, AppSpendingKey::Legacy(app_dpub))?;
+                Ok(debit)
             }
-            TransactionVerificationWallet::Private { wallet, .. } => {
-                let chaincode_delegation_psbt = wallet
-                    .chaincode_delegation_psbt(psbt)
-                    .map_err(|err| BdkUtilError::InvalidChaincodeDelegationPsbt(err.to_string()))?;
-
-                wallet
-                    .get_outflow_for_psbt(&chaincode_delegation_psbt)
-                    .map_err(|err| BdkUtilError::InvalidChaincodeDelegationPsbt(err.to_string()))
+            TransactionVerificationWallet::Private {
+                wallet, app_pub, ..
+            } => {
+                let debit = get_wallet_debit_for_psbt(wallet, psbt)?;
+                verify_psbt_app_signatures(psbt, AppSpendingKey::Private(*app_pub))?;
+                Ok(debit)
             }
         }
     }
 
+    fn from_keyset(keyset: &SpendingKeyset) -> Result<Self, BdkUtilError> {
+        match keyset {
+            SpendingKeyset::LegacyMultiSig(legacy) => {
+                let descriptor: DescriptorKeyset = legacy.clone().into();
+                Ok(Self::Legacy {
+                    wallet: Box::new(descriptor.generate_unsynced_wallet()?),
+                    app_dpub: legacy.app_dpub.clone(),
+                })
+            }
+            SpendingKeyset::PrivateMultiSig(private) => Ok(Self::Private {
+                wallet: private.clone().into(),
+                app_pub: private.app_pub,
+                network: private.network.into(),
+            }),
+        }
+    }
+
+    /// Authenticate against the active keyset. Rotation invalidates pending requests built
+    /// with retired keys, so the customer must start verification again.
+    pub fn verified_for_account(
+        account: &FullAccount,
+        psbt: &Psbt,
+    ) -> Result<(Self, WalletDebit), BdkUtilError> {
+        let keyset = account
+            .active_spending_keyset()
+            .ok_or(BdkUtilError::InvalidPsbtAppSignature)?;
+        let wallet = Self::from_keyset(keyset)?;
+        let debit = wallet.wallet_debit(psbt)?;
+        Ok((wallet, debit))
+    }
+
     pub fn outflow_addresses(&self, psbt: &Psbt) -> Result<Vec<String>, BdkUtilError> {
         match self {
-            TransactionVerificationWallet::Legacy { wallet } => {
+            TransactionVerificationWallet::Legacy { wallet, .. } => {
                 get_outflow_addresses_for_psbt(wallet.as_ref(), psbt, wallet.network())
             }
             TransactionVerificationWallet::Private {
@@ -124,6 +162,7 @@ impl PrivateKeysetWalletProvider {
 
 pub struct StaticWalletProvider {
     pub wallet: Box<Wallet>,
+    pub app_dpub: DescriptorPublicKey,
 }
 
 pub enum VerificationWalletProvider {
@@ -141,18 +180,23 @@ impl VerificationWalletProvider {
                     .generate_wallet(false, &provider.rpc_uris)
                     .map(Box::new)?;
 
-                Ok(TransactionVerificationWallet::Legacy { wallet })
+                Ok(TransactionVerificationWallet::Legacy {
+                    wallet,
+                    app_dpub: provider.descriptor_keyset.app_dpub().clone(),
+                })
             }
             VerificationWalletProvider::Private(provider) => {
                 let network: Network = provider.keyset.network.into();
                 Ok(TransactionVerificationWallet::Private {
                     wallet: provider.keyset.clone().into(),
+                    app_pub: provider.keyset.app_pub,
                     network,
                 })
             }
             VerificationWalletProvider::Static(provider) => {
                 Ok(TransactionVerificationWallet::Legacy {
                     wallet: provider.wallet,
+                    app_dpub: provider.app_dpub,
                 })
             }
         }
@@ -210,13 +254,15 @@ mod tests {
             .into_wallet()
             .expect("Should build private wallet");
 
-        let psbt = Psbt::from_str("cHNidP8BAHUCAAAAASaBcTce3/KF6Tet7qSze3gADAVmy7OtZGQXE8pCFxv2AAAAAAD+////AtPf9QUAAAAAGXapFNDFmQPFusKGh2DpD9UhpGZap2UgiKwA4fUFAAAAABepFDVF5uM7gyxHBQ8k0+65PJwDlIvHh7MuEwAAAQD9pQEBAAAAAAECiaPHHqtNIOA3G7ukzGmPopXJRjr6Ljl/hTPMti+VZ+UBAAAAFxYAFL4Y0VKpsBIDna89p95PUzSe7LmF/////4b4qkOnHf8USIk6UwpyN+9rRgi7st0tAXHmOuxqSJC0AQAAABcWABT+Pp7xp0XpdNkCxDVZQ6vLNL1TU/////8CAMLrCwAAAAAZdqkUhc/xCX/Z4Ai7NK9wnGIZeziXikiIrHL++E4sAAAAF6kUM5cluiHv1irHU6m80GfWx6ajnQWHAkcwRAIgJxK+IuAnDzlPVoMR3HyppolwuAJf3TskAinwf4pfOiQCIAGLONfc0xTnNMkna9b7QPZzMlvEuqFEyADS8vAtsnZcASED0uFWdJQbrUqZY3LLh+GFbTZSYG2YVi/jnF6efkE/IQUCSDBFAiEA0SuFLYXc2WHS9fSrZgZU327tzHlMDDPOXMMJ/7X85Y0CIGczio4OFyXBl/saiK9Z9R5E5CVbIBZ8hoQDHAXR8lkqASECI7cr7vCWXRC+B3jv7NYfysb3mk6haTkzgHNEZPhPKrMAAAAAAAAA").unwrap();
+        let mut psbt = Psbt::from_str("cHNidP8BAHUCAAAAASaBcTce3/KF6Tet7qSze3gADAVmy7OtZGQXE8pCFxv2AAAAAAD+////AtPf9QUAAAAAGXapFNDFmQPFusKGh2DpD9UhpGZap2UgiKwA4fUFAAAAABepFDVF5uM7gyxHBQ8k0+65PJwDlIvHh7MuEwAAAQD9pQEBAAAAAAECiaPHHqtNIOA3G7ukzGmPopXJRjr6Ljl/hTPMti+VZ+UBAAAAFxYAFL4Y0VKpsBIDna89p95PUzSe7LmF/////4b4qkOnHf8USIk6UwpyN+9rRgi7st0tAXHmOuxqSJC0AQAAABcWABT+Pp7xp0XpdNkCxDVZQ6vLNL1TU/////8CAMLrCwAAAAAZdqkUhc/xCX/Z4Ai7NK9wnGIZeziXikiIrHL++E4sAAAAF6kUM5cluiHv1irHU6m80GfWx6ajnQWHAkcwRAIgJxK+IuAnDzlPVoMR3HyppolwuAJf3TskAinwf4pfOiQCIAGLONfc0xTnNMkna9b7QPZzMlvEuqFEyADS8vAtsnZcASED0uFWdJQbrUqZY3LLh+GFbTZSYG2YVi/jnF6efkE/IQUCSDBFAiEA0SuFLYXc2WHS9fSrZgZU327tzHlMDDPOXMMJ/7X85Y0CIGczio4OFyXBl/saiK9Z9R5E5CVbIBZ8hoQDHAXR8lkqASECI7cr7vCWXRC+B3jv7NYfysb3mk6haTkzgHNEZPhPKrMAAAAAAAAA").unwrap();
 
-        let err = wallet.total_outflow_sats(&psbt).unwrap_err();
+        psbt.inputs[0].witness_utxo = Some(
+            psbt.inputs[0].non_witness_utxo.as_ref().unwrap().output
+                [psbt.unsigned_tx.input[0].previous_output.vout as usize]
+                .clone(),
+        );
+        let err = wallet.wallet_debit(&psbt).unwrap_err();
 
-        assert!(matches!(
-            err,
-            BdkUtilError::InvalidChaincodeDelegationPsbt(_)
-        ));
+        assert!(matches!(err, BdkUtilError::PsbtInputDoesNotBelongToWallet));
     }
 }

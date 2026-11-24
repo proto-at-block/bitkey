@@ -4,11 +4,7 @@ plugins {
 }
 
 buildLogic {
-  android {
-    buildFeatures {
-      androidResources = true
-    }
-  }
+  androidResources()
 
   compose {
     composeUi()

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-tooling-core",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-tooling-core-2.2.20.jar": "74014ec4f3ef78ce7da7e3e6964f2c526a3121d5c58fef8ca2979e5f344582f4"
+                        "kotlin-tooling-core-2.4.21.jar": "5fc5db083803232857408ed5c25bcc307c703b04bdef6cb2c34ebf4db611a622"
                     }
                 }
             ],
@@ -14,7 +14,8 @@
                 "gradle-plugins[action-proof-ffi]",
                 "gradle-plugins[bdk-ffi]",
                 "gradle-plugins[bitkey]",
-                "gradle-plugins[wallet-impl]"
+                "gradle-plugins[wallet-impl]",
+                "kotlin-compiler"
             ]
         }
     ]

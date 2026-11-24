@@ -1,7 +1,6 @@
 package build.wallet.statemachine.send.fee
 
 import app.cash.turbine.plusAssign
-import build.wallet.bitcoin.balance.BitcoinBalanceFake
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority.FASTEST
 import build.wallet.compose.collections.immutableListOf
 import build.wallet.coroutines.turbine.turbines
@@ -35,7 +34,7 @@ class FeeOptionStateMachineImplTests : FunSpec({
       onClick = {
         onClickTurbine += Unit
       },
-      bitcoinBalance = BitcoinBalanceFake(confirmed = BitcoinMoney.btc(2.0)),
+      spendableAmount = BitcoinMoney.btc(2.0),
       transactionAmount = BitcoinMoney.btc(0.5),
       exchangeRates = immutableListOf()
     )

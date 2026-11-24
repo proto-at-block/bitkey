@@ -1,5 +1,6 @@
 import bitkey_fwa
 from bitkey_fwa import dwarf_tools
+from bitkey_fwa.constants import MIN_VERSION_WSM_KEY_AND_ASSERT_HANDLER_BINDING
 
 
 class SymbolChecks(bitkey_fwa.TestCase):
@@ -70,6 +71,7 @@ class SymbolChecks(bitkey_fwa.TestCase):
             # will fail if not found
             self.get_elf_symbol(sym)
 
+    @bitkey_fwa.warn_only_below_version(MIN_VERSION_WSM_KEY_AND_ASSERT_HANDLER_BINDING)
     @bitkey_fwa.asset("app")
     @bitkey_fwa.suffix("elf")
     def fwtest_elf_verify_memfault_assert_handler_link_time_binding(self):

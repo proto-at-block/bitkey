@@ -1,0 +1,135 @@
+import build.wallet.bitcoin.transactions.BitcoinTransactionId;
+import build.wallet.recovery.sweep.round.SweepId;
+import kotlin.Boolean;
+import kotlinx.datetime.Instant;
+import okio.ByteString;
+
+-- The rounds of sweeps that move one coin per transaction, and where each round stands. Each
+-- round is planned again from the chain, so no plan is saved. A sweep's rounds are all kept until
+-- the sweep completes (nothing left to plan, and every coin a round may have sent is spent by a
+-- confirmed transaction) or its destination keyset changes, then all deleted. Nothing here
+-- refers to a recovery, so other flows that move coins one at a time can use the same tables.
+
+-- One row per round. The w3 columns are null or 0 for rounds no W3 signs.
+CREATE TABLE sweepRoundEntity(
+  sweepId               TEXT AS SweepId NOT NULL,
+  roundNumber           INTEGER NOT NULL,
+  destinationKeysetId   TEXT NOT NULL,
+  feeRateSatsPerVByte   REAL NOT NULL,
+  w3Payload             BLOB AS ByteString,
+  w3UploadStarted       INTEGER AS Boolean NOT NULL,
+  w3ChunksAcknowledged  INTEGER NOT NULL,
+  w3ApprovalRequested   INTEGER AS Boolean NOT NULL,
+  createdAt             TEXT AS Instant NOT NULL,
+  PRIMARY KEY(sweepId, roundNumber)
+);
+
+CREATE TABLE sweepRoundTransactionEntity(
+  sweepId                 TEXT AS SweepId NOT NULL,
+  roundNumber             INTEGER NOT NULL,
+  txIndex                 INTEGER NOT NULL,
+  inputTxid               TEXT AS BitcoinTransactionId NOT NULL,
+  inputVout               INTEGER NOT NULL,
+  sourceKeysetId          TEXT NOT NULL,
+  txid                    TEXT AS BitcoinTransactionId NOT NULL,
+  unsignedPsbt            TEXT NOT NULL,
+  amountSats              INTEGER NOT NULL,
+  feeSats                 INTEGER NOT NULL,
+  destinationAddress      TEXT NOT NULL,
+  destinationAddressIndex INTEGER NOT NULL,
+  hardwarePubkey          BLOB AS ByteString,
+  hardwareSignature       BLOB AS ByteString,
+  serverSignedPsbt        TEXT,
+  broadcastAt             TEXT AS Instant,
+  supersededAt            TEXT AS Instant,
+  PRIMARY KEY(sweepId, roundNumber, txIndex),
+  FOREIGN KEY(sweepId, roundNumber) REFERENCES sweepRoundEntity(sweepId, roundNumber) ON DELETE CASCADE
+);
+
+
+-- Rounds
+
+insertRound:
+INSERT INTO sweepRoundEntity(
+  sweepId,
+  roundNumber,
+  destinationKeysetId,
+  feeRateSatsPerVByte,
+  w3Payload,
+  w3UploadStarted,
+  w3ChunksAcknowledged,
+  w3ApprovalRequested,
+  createdAt
+)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertRoundTransaction:
+INSERT INTO sweepRoundTransactionEntity(
+  sweepId,
+  roundNumber,
+  txIndex,
+  inputTxid,
+  inputVout,
+  sourceKeysetId,
+  txid,
+  unsignedPsbt,
+  amountSats,
+  feeSats,
+  destinationAddress,
+  destinationAddressIndex,
+  hardwarePubkey,
+  hardwareSignature,
+  serverSignedPsbt,
+  broadcastAt,
+  supersededAt
+)
+VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getRounds:
+SELECT * FROM sweepRoundEntity
+WHERE sweepId = ?
+ORDER BY roundNumber;
+
+getLatestRound:
+SELECT * FROM sweepRoundEntity
+WHERE sweepId = ?
+ORDER BY roundNumber DESC
+LIMIT 1;
+
+getRoundTransactions:
+SELECT * FROM sweepRoundTransactionEntity
+WHERE sweepId = ? AND roundNumber = ?
+ORDER BY txIndex;
+
+deleteRound:
+DELETE FROM sweepRoundEntity
+WHERE sweepId = ? AND roundNumber = ?;
+
+deleteSweep:
+DELETE FROM sweepRoundEntity
+WHERE sweepId = ?;
+
+setW3Progress:
+UPDATE sweepRoundEntity
+SET w3UploadStarted = ?, w3ChunksAcknowledged = ?, w3ApprovalRequested = ?
+WHERE sweepId = ? AND roundNumber = ?;
+
+setHardwareSignature:
+UPDATE sweepRoundTransactionEntity
+SET hardwarePubkey = ?, hardwareSignature = ?
+WHERE sweepId = ? AND roundNumber = ? AND txIndex = ?;
+
+setServerSignedPsbt:
+UPDATE sweepRoundTransactionEntity
+SET serverSignedPsbt = ?
+WHERE sweepId = ? AND roundNumber = ? AND txIndex = ?;
+
+setBroadcast:
+UPDATE sweepRoundTransactionEntity
+SET broadcastAt = ?
+WHERE sweepId = ? AND roundNumber = ? AND txIndex = ?;
+
+setSuperseded:
+UPDATE sweepRoundTransactionEntity
+SET supersededAt = ?
+WHERE sweepId = ? AND roundNumber = ? AND txIndex = ?;

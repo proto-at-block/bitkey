@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.foundation:foundation-layout",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "foundation-layout-1.10.0-rc02.jar": "2392e6e030bf59d0316169f017dbdc37c4ec4f8a7ef7bd4ce551c27a07c20912"
+                        "foundation-layout-1.11.1.jar": "b1460023fc82d298a81a170d18f3e72fedfd428448d2be605023db15b836c56a"
                     }
                 }
             ],

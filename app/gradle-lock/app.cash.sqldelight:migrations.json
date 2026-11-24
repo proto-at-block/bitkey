@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:migrations",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "migrations-2.0.2.jar": "b0b10184d24c95d4792ad25710af7d4e6ce61c47404a16929de6d1039f2ae476"
+                        "migrations-2.3.2.jar": "f0ca4fa18ff1d4cf7e86e228a6c1c7e31108654d43f325be02f614e86ef14c2d"
                     }
                 }
             ],

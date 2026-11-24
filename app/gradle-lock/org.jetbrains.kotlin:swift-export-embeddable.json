@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:swift-export-embeddable",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "swift-export-embeddable-2.2.20.jar": "c4080acb4502a26a1a29d8f171b2e304824aa220c2aed4af4043877f2f2d4448"
+                        "swift-export-embeddable-2.4.21.jar": "615e8a032f47baa15bc6126cbffe707c87069445b215ecce7c4830d13b079180"
                     }
                 }
             ],

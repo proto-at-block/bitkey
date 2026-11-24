@@ -1,5 +1,6 @@
 package build.wallet.activity
 
+import build.wallet.bitcoin.transactions.BitcoinTransaction
 import com.github.michaelbull.result.Result
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +39,12 @@ interface TransactionsActivityService {
   suspend fun sync(): Result<Unit, Error>
 
   /**
+   * Like [sync], but the on-chain sync also checks a wider window of addresses this install has not
+   * revealed. Use it for user-initiated refreshes. See [build.wallet.bitcoin.transactions.BitcoinWalletService.syncWithWideLookahead].
+   */
+  suspend fun syncWithWideLookahead(): Result<Unit, Error> = sync()
+
+  /**
    * Emits transaction activity state including initial loading state.
    * This is the preferred property to observe for UI consumption.
    */
@@ -47,6 +54,12 @@ interface TransactionsActivityService {
    * Emits latest list of transactions activity including inactive wallet transactions.
    */
   val activeAndInactiveWalletTransactions: StateFlow<List<Transaction>?>
+
+  /**
+   * Each inactive keyset's confirmed transactions, keyed by its f8e keyset id. Null until every
+   * inactive keyset has loaded and scanned, then follows later scans.
+   */
+  val inactiveKeysetTransactions: Flow<Map<String, List<BitcoinTransaction>>?>
 
   /**
    * A flow of the latest transaction fetched by its [transactionId], null when none is found.

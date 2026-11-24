@@ -1,5 +1,6 @@
 package build.wallet.bitcoin.transactions
 
+import build.wallet.bdk.bindings.BdkOutPoint
 import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.WalletInitialSyncStatus
@@ -17,6 +18,13 @@ interface BitcoinWalletService {
    * [transactionsData].
    */
   suspend fun sync(): Result<Unit, Error>
+
+  /**
+   * Like [sync], but also checks a wider window of addresses this install has not revealed. Use it
+   * for user-initiated refreshes, where a customer is likely waiting on a payment. See
+   * [build.wallet.bitcoin.wallet.WatchingWallet.syncWithWideLookahead].
+   */
+  suspend fun syncWithWideLookahead(): Result<Unit, Error> = sync()
 
   /**
    * The [SpendingWallet] for the current account. Only a Full Account has a spending wallet today.
@@ -49,12 +57,22 @@ interface BitcoinWalletService {
    *
    * @param sendAmount - the amount to send
    * @param recipientAddress - the address to send to
+   * @param selectedOutPoints - UTXOs the customer picked. When non-empty, every PSBT spends exactly
+   * these UTXOs.
+   * @return the PSBTs, or [InsufficientFundsForSendError] when the wallet, or the selected UTXOs,
+   * can't fund even the slowest priority.
    */
   suspend fun createPsbtsForSendAmount(
     sendAmount: BitcoinTransactionSendAmount,
     recipientAddress: BitcoinAddress,
+    selectedOutPoints: Set<BdkOutPoint> = emptySet(),
   ): Result<PsbtsForSendAmount, Error>
 }
 
 suspend fun BitcoinWalletService.getTransactionData(): TransactionsData =
   transactionsData().filterNotNull().first()
+
+/**
+ * The wallet, or the UTXOs the customer selected, can't fund a send at the slowest priority.
+ */
+class InsufficientFundsForSendError(message: String) : Error(message)

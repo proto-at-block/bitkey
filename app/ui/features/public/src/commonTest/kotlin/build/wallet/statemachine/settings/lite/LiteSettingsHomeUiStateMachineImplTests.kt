@@ -108,6 +108,18 @@ class LiteSettingsHomeUiStateMachineImplTests : FunSpec({
     }
   }
 
+  test("appearance preference hides home action toggles for lite account") {
+    stateMachine().test(props) {
+      awaitBodyMock<SettingsListUiProps> {
+        supportedRows.first { it is SettingsListUiProps.SettingsListRow.AppearancePreference }
+          .onClick()
+      }
+      awaitBodyMock<AppearancePreferenceProps> {
+        hasMoneyMovementActions.shouldBe(false)
+      }
+    }
+  }
+
   test("open and close trusted contact management") {
     stateMachine().test(props) {
       awaitBodyMock<SettingsListUiProps> {

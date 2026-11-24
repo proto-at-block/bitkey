@@ -148,7 +148,8 @@ public enum class Action {
     SEND_RECOVERY_VERIFICATION_CODE,
     VERIFY_RECOVERY_VERIFICATION_CODE,
     ROTATE_APP_AUTH_KEYS,
-    SET_DELAY_NOTIFY_PERIOD;
+    SET_DELAY_NOTIFY_PERIOD,
+    REGISTER_CHANGE_COMMITMENT;
     public companion object
 }
 
@@ -269,3 +270,4 @@ public expect fun `contextBindingKey`(`binding`: ContextBinding): kotlin.String
  */
 @Throws(ActionProofException::class)
 public expect fun `validateValue`(`value`: kotlin.String)
+

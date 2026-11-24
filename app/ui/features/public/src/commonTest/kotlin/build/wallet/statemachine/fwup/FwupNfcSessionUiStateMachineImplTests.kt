@@ -8,6 +8,7 @@ import build.wallet.analytics.events.screen.context.FwupMcuEventTrackerContext
 import build.wallet.analytics.events.screen.context.NfcEventTrackerScreenIdContext.FWUP
 import build.wallet.analytics.events.screen.id.NfcEventTrackerScreenId.NFC_DETECTED
 import build.wallet.analytics.v1.Action.ACTION_APP_FWUP_COMPLETE
+import build.wallet.analytics.v1.Action.ACTION_APP_FWUP_MCU_UPDATE_COMPLETE
 import build.wallet.analytics.v1.Action.ACTION_APP_FWUP_MCU_UPDATE_FAILED
 import build.wallet.analytics.v1.Action.ACTION_APP_FWUP_MCU_UPDATE_STARTED
 import build.wallet.analytics.v1.Action.ACTION_APP_SCREEN_IMPRESSION
@@ -30,8 +31,10 @@ import build.wallet.fwup.*
 import build.wallet.fwup.FirmwareData.FirmwareUpdateState.PendingUpdate
 import build.wallet.keybox.KeyboxDaoMock
 import build.wallet.nfc.*
+import build.wallet.nfc.platform.ConfirmationHandlesFake
 import build.wallet.nfc.platform.HardwareInteraction
 import build.wallet.nfc.platform.NfcCommands
+import build.wallet.nfc.platform.confirmationResultMapper
 import build.wallet.platform.device.DevicePlatform
 import build.wallet.platform.device.DeviceInfoProviderMock
 import build.wallet.statemachine.ScreenStateMachineMock
@@ -640,6 +643,370 @@ class FwupNfcSessionUiStateMachineImplTests : FunSpec({
         status.shouldBeTypeOf<Searching>()
       }
     }
+  }
+
+  // Resume Fallback Tests
+
+  test("delta resume that fails twice before any chunk is accepted restarts from fwupStart") {
+    // Single-chunk firmware: each attempt sends chunk 0, then the signature.
+    firmwareDataService.firmwareData.value = FirmwareDataPendingUpdateMock.copy(
+      firmwareUpdateState = PendingUpdate(immutableListOf(McuFwupDataMock_W1_CORE_DELTA))
+    )
+    val commands = ScriptedFwupCommands(
+      delegate = NfcCommandsMock { name -> turbines.create("$name resume-fallback") },
+      transferErrors = ArrayDeque(
+        listOf(
+          transceiveFailure(), // Fresh attempt: started, then lost the tag on chunk 0
+          transceiveFailure(), // Resume 1: device no longer has an update in progress
+          transceiveFailure(), // Resume 2: same, gives up on resuming
+          null, // Restart: chunk 0
+          null // Restart: signature
+        )
+      )
+    )
+    val updateWasInProgressCalls = turbines.create<Boolean>("resume-fallback updateWasInProgress")
+    val errorTransactionTypeCalls =
+      turbines.create<FwupTransactionType>("resume-fallback transactionType")
+    val retryProps = props.copy(
+      onError = { error, updateWasInProgress, transactionType ->
+        onErrorCalls.add(error)
+        updateWasInProgressCalls.add(updateWasInProgress)
+        errorTransactionTypeCalls.add(transactionType)
+      }
+    )
+    val retryingStateMachine =
+      createStateMachineWithTransactor(ExecutingNfcTransactor(commandsPerCall = listOf(commands)))
+    val core = build.wallet.firmware.McuRole.CORE
+
+    retryingStateMachine.test(retryProps) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 0u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_STARTED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      onErrorCalls.awaitItem().shouldBeTypeOf<NfcException.CanBeRetried.TransceiveFailure>()
+      updateWasInProgressCalls.awaitItem().shouldBe(true)
+      errorTransactionTypeCalls.awaitItem()
+        .shouldBeTypeOf<FwupTransactionType.ResumeFromSequenceId>()
+    }
+    commands.fwupStartCalls.shouldBe(1)
+
+    // The first failed resume keeps resuming; the second falls back to starting over.
+    listOf(true, false).forEach { expectedUpdateWasInProgress ->
+      retryingStateMachine.test(retryProps) {
+        awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+        commands.delegate.getDeviceInfoCalls.awaitItem()
+        eventTracker.eventCalls.awaitItem().shouldBe(
+          TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+        )
+        onErrorCalls.awaitItem().shouldBeTypeOf<NfcException.CanBeRetried.TransceiveFailure>()
+        updateWasInProgressCalls.awaitItem().shouldBe(expectedUpdateWasInProgress)
+        val transactionType = errorTransactionTypeCalls.awaitItem()
+        if (expectedUpdateWasInProgress) {
+          transactionType.shouldBeTypeOf<FwupTransactionType.ResumeFromSequenceId>()
+        } else {
+          transactionType.shouldBeTypeOf<FwupTransactionType.StartFromBeginning>()
+        }
+      }
+    }
+    commands.fwupStartCalls.shouldBe(1)
+
+    retryingStateMachine.test(retryProps) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 0u)
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 1u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_STARTED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_COMPLETE, context = FwupMcuEventTrackerContext.CORE)
+      )
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Success>() }
+      eventTracker.eventCalls.awaitItem().shouldBe(TrackedAction(ACTION_APP_FWUP_COMPLETE))
+      onDoneCalls.awaitItem()
+    }
+    commands.fwupStartCalls.shouldBe(2)
+  }
+
+  test("delta resume that transfers a chunk resets the failed resume count") {
+    // 16-byte firmware in 8-byte chunks: chunks 0, 1, and an empty chunk 2, then the signature.
+    firmwareDataService.firmwareData.value = FirmwareDataPendingUpdateMock.copy(
+      firmwareUpdateState =
+        PendingUpdate(immutableListOf(McuFwupDataMock_W1_CORE_DELTA.copy(chunkSize = 8u)))
+    )
+    val commands = ScriptedFwupCommands(
+      delegate = NfcCommandsMock { name -> turbines.create("$name resume-reset") },
+      transferErrors = ArrayDeque(
+        listOf(
+          transceiveFailure(), // Fresh attempt: chunk 0
+          transceiveFailure(), // Resume 1: chunk 0, first failed resume
+          null, // Resume 2: chunk 0 accepted, so the count resets
+          transceiveFailure(), // Resume 2: chunk 1
+          transceiveFailure(), // Resume 3: chunk 1, first failed resume since the reset
+          null, // Resume 4: chunk 1
+          null, // Resume 4: chunk 2
+          null // Resume 4: signature
+        )
+      )
+    )
+    val retryingStateMachine =
+      createStateMachineWithTransactor(ExecutingNfcTransactor(commandsPerCall = listOf(commands)))
+    val core = build.wallet.firmware.McuRole.CORE
+
+    retryingStateMachine.test(props) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 0u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_STARTED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      onErrorCalls.awaitItem()
+    }
+
+    // Resumes 1-3 all fail; resume 2 gets chunk 0 through first.
+    listOf(emptyList(), listOf(core to 1u), emptyList()).forEach { expectedSequenceIdUpdates ->
+      retryingStateMachine.test(props) {
+        awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+        commands.delegate.getDeviceInfoCalls.awaitItem()
+        expectedSequenceIdUpdates.forEach {
+          fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(it)
+        }
+        eventTracker.eventCalls.awaitItem().shouldBe(
+          TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+        )
+        onErrorCalls.awaitItem()
+      }
+    }
+
+    // Still resuming: picks up at chunk 1 without another fwupStart.
+    retryingStateMachine.test(props) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 2u)
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 3u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_COMPLETE, context = FwupMcuEventTrackerContext.CORE)
+      )
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Success>() }
+      eventTracker.eventCalls.awaitItem().shouldBe(TrackedAction(ACTION_APP_FWUP_COMPLETE))
+      onDoneCalls.awaitItem()
+    }
+    commands.fwupStartCalls.shouldBe(1)
+  }
+
+  test("normal-mode resume keeps its progress after repeated failures") {
+    // Normal-mode chunks go straight to the target slot, so failed resumes there mean a bad
+    // connection, not lost device state. Restarting would only throw away progress.
+    val commands = ScriptedFwupCommands(
+      delegate = NfcCommandsMock { name -> turbines.create("$name normal-resume") },
+      transferErrors = ArrayDeque(
+        listOf(
+          transceiveFailure(), // Fresh attempt: chunk 0
+          transceiveFailure(), // Resume 1
+          transceiveFailure(), // Resume 2
+          transceiveFailure(), // Resume 3
+          null, // Resume 4: chunk 0
+          null // Resume 4: signature
+        )
+      )
+    )
+    val updateWasInProgressCalls = turbines.create<Boolean>("normal-resume updateWasInProgress")
+    val retryProps = props.copy(
+      onError = { error, updateWasInProgress, _ ->
+        onErrorCalls.add(error)
+        updateWasInProgressCalls.add(updateWasInProgress)
+      }
+    )
+    val retryingStateMachine =
+      createStateMachineWithTransactor(ExecutingNfcTransactor(commandsPerCall = listOf(commands)))
+    val core = build.wallet.firmware.McuRole.CORE
+
+    retryingStateMachine.test(retryProps) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 0u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_STARTED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      onErrorCalls.awaitItem()
+      updateWasInProgressCalls.awaitItem().shouldBe(true)
+    }
+
+    repeat(3) {
+      retryingStateMachine.test(retryProps) {
+        awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+        commands.delegate.getDeviceInfoCalls.awaitItem()
+        eventTracker.eventCalls.awaitItem().shouldBe(
+          TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+        )
+        onErrorCalls.awaitItem()
+        updateWasInProgressCalls.awaitItem().shouldBe(true)
+      }
+    }
+
+    retryingStateMachine.test(retryProps) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 1u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_COMPLETE, context = FwupMcuEventTrackerContext.CORE)
+      )
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Success>() }
+      eventTracker.eventCalls.awaitItem().shouldBe(TrackedAction(ACTION_APP_FWUP_COMPLETE))
+      onDoneCalls.awaitItem()
+    }
+    commands.fwupStartCalls.shouldBe(1)
+  }
+
+  test("iOS session errors during a delta resume don't count toward restarting") {
+    firmwareDataService.firmwareData.value = FirmwareDataPendingUpdateMock.copy(
+      firmwareUpdateState = PendingUpdate(immutableListOf(McuFwupDataMock_W1_CORE_DELTA))
+    )
+    val commands = ScriptedFwupCommands(
+      delegate = NfcCommandsMock { name -> turbines.create("$name resume-ios-errors") },
+      transferErrors = ArrayDeque(
+        listOf(
+          transceiveFailure(), // Fresh attempt: chunk 0
+          transceiveFailure(), // Resume 1: first counted failure
+          NfcException.IOSOnly.NoSession(), // Resume 2: phone-side, not counted
+          NfcException.CanBeRetried.SessionInvalidated(), // Resume 3: phone-side, not counted
+          null, // Resume 4: chunk 0
+          null // Resume 4: signature
+        )
+      )
+    )
+    val retryingStateMachine =
+      createStateMachineWithTransactor(ExecutingNfcTransactor(commandsPerCall = listOf(commands)))
+    val core = build.wallet.firmware.McuRole.CORE
+
+    retryingStateMachine.test(props) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 0u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_STARTED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      onErrorCalls.awaitItem().shouldBeTypeOf<NfcException.CanBeRetried.TransceiveFailure>()
+    }
+
+    retryingStateMachine.test(props) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      onErrorCalls.awaitItem().shouldBeTypeOf<NfcException.CanBeRetried.TransceiveFailure>()
+    }
+
+    // If either error counted, the update would no longer be in progress here and these taps
+    // would report an error instead of going to the cooldown screen.
+    repeat(2) {
+      retryingStateMachine.test(props) {
+        awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+        awaitUntilBody<FwupNfcCooldownModel>()
+        commands.delegate.getDeviceInfoCalls.awaitItem()
+        onErrorCalls.expectNoEvents()
+      }
+    }
+
+    // Still resuming from sequence 0: no reset and no second fwupStart.
+    retryingStateMachine.test(props) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getDeviceInfoCalls.awaitItem()
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 1u)
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_COMPLETE, context = FwupMcuEventTrackerContext.CORE)
+      )
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Success>() }
+      eventTracker.eventCalls.awaitItem().shouldBe(TrackedAction(ACTION_APP_FWUP_COMPLETE))
+      onDoneCalls.awaitItem()
+    }
+    commands.fwupStartCalls.shouldBe(1)
+  }
+
+  test("W3 two-tap delta update restarts from fwupStart after two failed resumes") {
+    accountConfigService.setHardwareType(HardwareType.W3)
+    firmwareDataService.firmwareData.value = FirmwareDataPendingUpdateMock.copy(
+      firmwareUpdateState = PendingUpdate(immutableListOf(McuFwupDataMock_W1_CORE_DELTA))
+    )
+    val requiresConfirmation = HardwareInteraction.RequiresConfirmation<Boolean>(
+      handles = ConfirmationHandlesFake,
+      mapResult = confirmationResultMapper<Boolean> { HardwareInteraction.Completed(true) }
+    )
+    val commands = ScriptedFwupCommands(
+      delegate = NfcCommandsMock { name -> turbines.create("$name w3-resume-fallback") },
+      transferErrors = ArrayDeque(
+        listOf(
+          transceiveFailure(), // Confirmed tap: chunk 0
+          transceiveFailure(), // Resume 1
+          transceiveFailure() // Resume 2: gives up on resuming
+        )
+      ),
+      startResults = ArrayDeque(listOf(requiresConfirmation, requiresConfirmation))
+    )
+    val updateWasInProgressCalls = turbines.create<Boolean>("w3-resume updateWasInProgress")
+    val retryProps = props.copy(
+      onError = { error, updateWasInProgress, _ ->
+        onErrorCalls.add(error)
+        updateWasInProgressCalls.add(updateWasInProgress)
+      }
+    )
+    val retryingStateMachine =
+      createStateMachineWithTransactor(ExecutingNfcTransactor(commandsPerCall = listOf(commands)))
+    val core = build.wallet.firmware.McuRole.CORE
+
+    // First tap asks for on-device confirmation; the confirmed tap starts the update and
+    // loses the tag on chunk 0.
+    retryingStateMachine.test(retryProps) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      // Once for the version check, once to resolve the device for the confirmation.
+      repeat(2) { commands.delegate.getDeviceInfoCalls.awaitItem() }
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 0u)
+      awaitBodyMock<HardwareConfirmationUiProps>(id = "hardware-confirmation") { onConfirm() }
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      commands.delegate.getConfirmationResultCalls.awaitItem()
+      eventTracker.eventCalls.awaitItem().shouldBe(
+        TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+      )
+      onErrorCalls.awaitItem()
+      updateWasInProgressCalls.awaitItem().shouldBe(true)
+    }
+    commands.fwupStartCalls.shouldBe(1)
+
+    listOf(true, false).forEach { expectedUpdateWasInProgress ->
+      retryingStateMachine.test(retryProps) {
+        awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+        commands.delegate.getDeviceInfoCalls.awaitItem()
+        eventTracker.eventCalls.awaitItem().shouldBe(
+          TrackedAction(ACTION_APP_FWUP_MCU_UPDATE_FAILED, context = FwupMcuEventTrackerContext.CORE)
+        )
+        onErrorCalls.awaitItem()
+        updateWasInProgressCalls.awaitItem().shouldBe(expectedUpdateWasInProgress)
+      }
+    }
+
+    // The next tap starts over, which brings back the on-device confirmation.
+    retryingStateMachine.test(retryProps) {
+      awaitBody<FwupNfcBodyModel> { status.shouldBeTypeOf<Searching>() }
+      repeat(2) { commands.delegate.getDeviceInfoCalls.awaitItem() }
+      fwupDataDao.setMcuSequenceIdCalls.awaitItem().shouldBe(core to 0u)
+      awaitBodyMock<HardwareConfirmationUiProps>(id = "hardware-confirmation")
+    }
+    commands.fwupStartCalls.shouldBe(2)
   }
 
   // W3 Two-Tap Confirmation Flow Tests
@@ -1360,6 +1727,49 @@ class FwupNfcSessionUiStateMachineImplTests : FunSpec({
     }
   }
 })
+
+/**
+ * Commands whose `fwupTransfer` calls either throw [NfcException.CanBeRetried.TransceiveFailure]
+ * or succeed, in the order given by [transferThrows]. Also counts `fwupStart` calls.
+ */
+private val McuFwupDataMock_W1_CORE_DELTA = McuFwupDataMock_W1_CORE.copy(fwupMode = FwupMode.Delta)
+
+private fun transceiveFailure() = NfcException.CanBeRetried.TransceiveFailure()
+
+private class ScriptedFwupCommands(
+  val delegate: NfcCommandsMock,
+  /** One entry per `fwupTransfer` call: the error to throw, or null to accept the chunk. */
+  private val transferErrors: ArrayDeque<NfcException?>,
+  /** `fwupStart` results in order; once empty, [delegate] answers. */
+  private val startResults: ArrayDeque<HardwareInteraction<Boolean>> = ArrayDeque(),
+) : NfcCommands by delegate {
+  var fwupStartCalls = 0
+
+  override suspend fun fwupStart(
+    session: NfcSession,
+    patchSize: UInt?,
+    fwupMode: FwupMode,
+    mcuRole: build.wallet.firmware.McuRole,
+    version: String,
+    deferCommit: Boolean,
+  ): HardwareInteraction<Boolean> {
+    fwupStartCalls += 1
+    return startResults.removeFirstOrNull()
+      ?: delegate.fwupStart(session, patchSize, fwupMode, mcuRole, version, deferCommit)
+  }
+
+  override suspend fun fwupTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    fwupData: List<UByte>,
+    offset: UInt,
+    fwupMode: FwupMode,
+    mcuRole: build.wallet.firmware.McuRole,
+  ): Boolean {
+    transferErrors.removeFirst()?.let { throw it }
+    return delegate.fwupTransfer(session, sequenceId, fwupData, offset, fwupMode, mcuRole)
+  }
+}
 
 /**
  * Test transactor that executes the real transaction lambda against injected [NfcCommands].

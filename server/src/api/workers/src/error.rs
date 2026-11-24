@@ -65,6 +65,8 @@ pub enum WorkerError {
     MempoolIndexingError(#[from] MempoolIndexerError),
     #[error("Failed to encrypt output: {0}")]
     OutputEncryptionError(String),
+    #[error("Failed to send analytics events: {0}")]
+    AnalyticsError(String),
 }
 
 impl From<WorkerError> for ApiError {
@@ -96,9 +98,8 @@ impl From<WorkerError> for ApiError {
             | WorkerError::IncorrectTouchpointType
             | WorkerError::CoinGrinderError(_)
             | WorkerError::MempoolIndexingError(_)
-            | WorkerError::OutputEncryptionError(_) => {
-                ApiError::GenericInternalApplicationError(err_msg)
-            }
+            | WorkerError::OutputEncryptionError(_)
+            | WorkerError::AnalyticsError(_) => ApiError::GenericInternalApplicationError(err_msg),
             WorkerError::AccountNotFound => ApiError::GenericNotFound(err_msg),
         }
     }

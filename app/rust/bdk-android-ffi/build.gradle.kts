@@ -34,7 +34,3 @@ rust {
     apiLevel = libs.versions.android.sdk.min.get().toInt()
   }
 }
-
-android {
-  ndkVersion = libs.versions.android.ndk.get()
-}

@@ -18,6 +18,7 @@ class TxVerificationServiceFake : TxVerificationService {
   val currentThreshold = MutableStateFlow<VerificationThreshold?>(null)
 
   var requireVerification: Boolean = false
+  var verificationAmountThreshold: BitcoinMoney? = null
   var verificationResult: Result<ConfirmationFlow<TxVerificationApproval>, Throwable> = Ok(
     flowOf(
       ConfirmationState.Pending,
@@ -31,7 +32,7 @@ class TxVerificationServiceFake : TxVerificationService {
   override suspend fun isVerificationRequired(
     amount: BitcoinMoney,
     exchangeRates: List<ExchangeRate>?,
-  ): Boolean = requireVerification
+  ): Boolean = verificationAmountThreshold?.let { amount >= it } ?: requireVerification
 
   override suspend fun requestGrant(psbt: Psbt): Result<TxVerificationApproval, Throwable> {
     return Ok(FakeTxVerificationApproval)
@@ -83,6 +84,7 @@ class TxVerificationServiceFake : TxVerificationService {
 
   fun reset() {
     requireVerification = false
+    verificationAmountThreshold = null
     verificationResult = Ok(
       flowOf(
         ConfirmationState.Pending,

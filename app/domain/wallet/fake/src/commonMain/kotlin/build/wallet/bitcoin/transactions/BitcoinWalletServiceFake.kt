@@ -1,5 +1,6 @@
 package build.wallet.bitcoin.transactions
 
+import build.wallet.bdk.bindings.BdkOutPoint
 import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.wallet.SpendingWallet
 import build.wallet.bitcoin.wallet.WalletInitialSyncStatus
@@ -31,6 +32,13 @@ class BitcoinWalletServiceFake : BitcoinWalletService {
     }
   }
 
+  override suspend fun syncWithWideLookahead(): Result<Unit, Error> {
+    syncCalls += 1
+    return syncResult.onSuccess {
+      spendingWallet.value?.syncWithWideLookahead()
+    }
+  }
+
   override fun transactionsData() = transactionsData
 
   override fun initialSyncStatus() = initialSyncStatus
@@ -45,6 +53,9 @@ class BitcoinWalletServiceFake : BitcoinWalletService {
 
   val broadcastedPsbts = MutableStateFlow<List<Psbt>>(emptyList())
   var broadcastError: Error? = null
+
+  /** Answers each broadcast: an error fails it, and null falls back to [broadcastError]. */
+  var onBroadcast: ((Psbt) -> Error?)? = null
   var broadcastTransactionId: (Psbt) -> String = defaultBroadcastTransactionId
 
   override suspend fun broadcast(
@@ -52,7 +63,8 @@ class BitcoinWalletServiceFake : BitcoinWalletService {
     estimatedTransactionPriority: EstimatedTransactionPriority,
   ): Result<BroadcastDetail, Error> {
     broadcastedPsbts.update { it + psbt }
-    return broadcastError?.let { Err(it) } ?: Ok(
+    val error = onBroadcast?.let { it(psbt) } ?: broadcastError
+    return error?.let { Err(it) } ?: Ok(
       BroadcastDetail(
         broadcastTime = someInstant,
         transactionId = broadcastTransactionId(psbt)
@@ -62,10 +74,15 @@ class BitcoinWalletServiceFake : BitcoinWalletService {
 
   var createPsbtsForSendAmountResult: Result<PsbtsForSendAmount, Error>? = null
 
+  /** The selection passed to the latest [createPsbtsForSendAmount] call, or `null` before one. */
+  var latestCreatePsbtsSelectedOutPoints: Set<BdkOutPoint>? = null
+
   override suspend fun createPsbtsForSendAmount(
     sendAmount: BitcoinTransactionSendAmount,
     recipientAddress: BitcoinAddress,
+    selectedOutPoints: Set<BdkOutPoint>,
   ): Result<PsbtsForSendAmount, Error> {
+    latestCreatePsbtsSelectedOutPoints = selectedOutPoints
     return createPsbtsForSendAmountResult ?: Ok(
       PsbtsForSendAmount(
         fastest = PsbtMock,
@@ -80,10 +97,12 @@ class BitcoinWalletServiceFake : BitcoinWalletService {
     initialSyncStatus.value = NotRequired
     syncCalls = 0
     broadcastError = null
+    onBroadcast = null
     broadcastTransactionId = defaultBroadcastTransactionId
     broadcastedPsbts.value = emptyList()
     spendingWallet.value = null
     syncResult = Ok(Unit)
     createPsbtsForSendAmountResult = null
+    latestCreatePsbtsSelectedOutPoints = null
   }
 }

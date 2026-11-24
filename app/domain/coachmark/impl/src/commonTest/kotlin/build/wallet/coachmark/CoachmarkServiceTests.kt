@@ -159,7 +159,7 @@ class CoachmarkServiceTests :
     test("don't return expired coachmarks") {
       val coachmarkDao = CoachmarkDaoFake()
       coachmarkDao.insertCoachmark(CoachmarkIdentifier.W3UpgradeBlockerCoachmark, Instant.DISTANT_PAST)
-      service = CoachmarkServiceImpl(
+      val serviceWithFakeDao = CoachmarkServiceImpl(
         coachmarkDao,
         accountService,
         createVisibilityDecider(),
@@ -168,7 +168,7 @@ class CoachmarkServiceTests :
         ClockFake(),
         AppVariant.Development
       )
-      service
+      serviceWithFakeDao
         .coachmarksToDisplay(setOf(CoachmarkIdentifier.W3UpgradeBlockerCoachmark))
         .shouldBe(Ok(emptyList()))
     }
@@ -178,7 +178,7 @@ class CoachmarkServiceTests :
       coachmarkDao
         .insertCoachmark(CoachmarkIdentifier.W3UpgradeBlockerCoachmark, Instant.DISTANT_FUTURE)
       coachmarkDao.setViewed(CoachmarkIdentifier.W3UpgradeBlockerCoachmark)
-      service = CoachmarkServiceImpl(
+      val serviceWithFakeDao = CoachmarkServiceImpl(
         coachmarkDao,
         accountService,
         createVisibilityDecider(),
@@ -187,7 +187,7 @@ class CoachmarkServiceTests :
         ClockFake(),
         AppVariant.Development
       )
-      service
+      serviceWithFakeDao
         .coachmarksToDisplay(setOf(CoachmarkIdentifier.W3UpgradeBlockerCoachmark))
         .shouldBe(Ok(emptyList()))
     }

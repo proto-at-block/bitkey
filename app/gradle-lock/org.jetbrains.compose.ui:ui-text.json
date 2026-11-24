@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-text",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-text-1.10.0-rc02.jar": "a60dc46e1c336f3755c17907fd7467223793bff3b6add091ac5496e397827aea"
+                        "ui-text-1.11.1.jar": "5dd907689c8b43a610005c7fa869180c20b6a335a13a72cced2c3bc37762d6e8"
                     }
                 }
             ],

@@ -21,6 +21,7 @@ import build.wallet.nfc.NfcException
 import build.wallet.nfc.NfcSession
 import build.wallet.nfc.NfcSessionFake
 import build.wallet.nfc.platform.HardwareInteraction
+import build.wallet.statemachine.core.LoadingSuccessBodyModel
 import build.wallet.statemachine.core.ScreenModel
 import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.form.FormMainContentModel
@@ -33,6 +34,7 @@ import build.wallet.statemachine.settings.full.device.wipedevice.confirmation.Wi
 import build.wallet.statemachine.ui.awaitBody
 import build.wallet.statemachine.ui.awaitBodyMock
 import build.wallet.statemachine.ui.awaitSheet
+import build.wallet.statemachine.ui.awaitUntilBodyMock
 import build.wallet.statemachine.ui.matchers.shouldHaveId
 import build.wallet.ui.model.button.ButtonModel
 import build.wallet.ui.model.list.ListItemAccessory
@@ -46,6 +48,13 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.flow.first
+import build.wallet.nfc.platform.ConfirmationHandlesFake
+import build.wallet.nfc.platform.NfcCommands
+import build.wallet.statemachine.ScreenStateMachineMock
+import build.wallet.statemachine.nfc.NfcConfirmableSessionUiStateMachineImpl
+import build.wallet.statemachine.nfc.NfcSessionUIStateMachine
+import build.wallet.statemachine.send.hardwareconfirmation.HardwareConfirmationUiProps
+import build.wallet.statemachine.send.hardwareconfirmation.HardwareConfirmationUiStateMachine
 
 private val confirmationMessages = listOf(
   "Wiping disconnects this device from your Bitkey wallet.",
@@ -327,6 +336,7 @@ class WipingDeviceConfirmationUiStateMachineImplTests : FunSpec({
       awaitSheet<FormBodyModel> {
         primaryButton.shouldNotBeNull().onClick()
       }
+      awaitBody<LoadingSuccessBodyModel>()
       awaitBodyMock<NfcConfirmableSessionUIStateMachineProps<Boolean>> {
         needsAuthentication.shouldBe(true)
         hardwareVerification.shouldBe(NfcSessionUIStateMachineProps.HardwareVerification.NotRequired)
@@ -364,7 +374,7 @@ class WipingDeviceConfirmationUiStateMachineImplTests : FunSpec({
     }
   }
 
-  test("old-W1 final wipe validation delegates to device wipe service before wipeDevice") {
+  test("old-W1 readiness is prepared before final NFC validation and wipe") {
     stateMachine.test(
       props.copy(
         fullAccount = FullAccountW3Mock,
@@ -375,24 +385,84 @@ class WipingDeviceConfirmationUiStateMachineImplTests : FunSpec({
       confirmWipeDevice()
 
       awaitBodyMock<NfcConfirmableSessionUIStateMachineProps<Boolean>> {
+        // NFC only opens once preparation has completed.
+        deviceWipeEligibilityService.prepareInactiveDeviceForWipeCalls.single().apply {
+          account.shouldBe(FullAccountW3Mock)
+          expectedDevice.shouldBe(inactiveW1Device("e5ff120e"))
+          bitcoinNetworkType.shouldBe(FullAccountW3Mock.config.bitcoinNetworkType)
+        }
+
         val commands = nfcCommandsMock("serial-mismatch").apply {
           deviceInfoResult = FirmwareDeviceInfoMock.copy(serial = "expected-serial")
         }
 
         session(NfcSessionFake(), commands)
 
-        deviceWipeEligibilityService.validateInactiveDeviceForWipeCalls.single()
-          .expectedDevice.shouldBe(
+        deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipeCalls.single()
+          .preparation.expectedDevice.shouldBe(
             inactiveW1Device("e5ff120e")
           )
-        deviceWipeEligibilityService.validateInactiveDeviceForWipeCalls.single()
-          .bitcoinNetworkType.shouldBe(FullAccountW3Mock.config.bitcoinNetworkType)
+        deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipeCalls.single()
+          .preparation.bitcoinNetworkType.shouldBe(FullAccountW3Mock.config.bitcoinNetworkType)
       }
     }
   }
 
+  test("old-W1 preparation failure does not open NFC") {
+    deviceWipeEligibilityService.prepareInactiveDeviceForWipeResult =
+      Err(InactiveDeviceWipeValidationError.OldDeviceSweepPendingConfirmation)
+
+    stateMachine.test(
+      props.copy(
+        fullAccount = FullAccountW3Mock,
+        isDevicePaired = false,
+        wipeContext = WipeContext.InactiveDevice(inactiveW1Device("e5ff120e"))
+      )
+    ) {
+      checkAllConfirmationMessages()
+      awaitBody<FormBodyModel> {
+        primaryButton.shouldNotBeNull().onClick()
+      }
+      awaitSheet<FormBodyModel> {
+        primaryButton.shouldNotBeNull().onClick()
+      }
+      awaitBody<LoadingSuccessBodyModel>()
+      awaitBody<FormBodyModel> {
+        header.shouldNotBeNull().headline.shouldBe("We couldn’t verify your device is ready to wipe")
+      }
+
+      deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipeCalls.shouldBe(emptyList())
+    }
+  }
+
+  test("expired old-W1 preparation reruns readiness before opening a new NFC session") {
+    stateMachine.test(
+      props.copy(
+        fullAccount = FullAccountW3Mock,
+        isDevicePaired = false,
+        wipeContext = WipeContext.InactiveDevice(inactiveW1Device("e5ff120e"))
+      )
+    ) {
+      deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipeResult =
+        Err(InactiveDeviceWipeValidationError.PreparationExpired)
+      confirmWipeDevice()
+
+      awaitBodyMock<NfcConfirmableSessionUIStateMachineProps<Boolean>> {
+        val error = shouldThrow<NfcException.CommandError> {
+          session(NfcSessionFake(), nfcCommandsMock("expired-preparation"))
+        }
+        onError(error).shouldBe(true)
+      }
+
+      awaitBody<LoadingSuccessBodyModel>()
+      awaitBodyMock<NfcConfirmableSessionUIStateMachineProps<Boolean>>()
+      deviceWipeEligibilityService.prepareInactiveDeviceForWipeCalls.size.shouldBe(2)
+      deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipeCalls.size.shouldBe(1)
+    }
+  }
+
   test("old-W1 final wipe validation failure prevents wipeDevice") {
-    deviceWipeEligibilityService.validateInactiveDeviceForWipeResult =
+    deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipeResult =
       Err(InactiveDeviceWipeValidationError.WrongDevice)
 
     stateMachine.test(
@@ -425,7 +495,7 @@ class WipingDeviceConfirmationUiStateMachineImplTests : FunSpec({
   }
 
   test("old-W1 device locked validation maps to unauthenticated NFC error") {
-    deviceWipeEligibilityService.validateInactiveDeviceForWipeResult =
+    deviceWipeEligibilityService.validatePreparedInactiveDeviceForWipeResult =
       Err(InactiveDeviceWipeValidationError.DeviceLocked)
 
     stateMachine.test(
@@ -523,6 +593,66 @@ class WipingDeviceConfirmationUiStateMachineImplTests : FunSpec({
       hardwareUnlockInfoService.countUnlockInfo(UnlockMethod.BIOMETRICS).first().shouldBe(1)
     }
   }
+
+  test("inactive W3 second tap fetches pending confirmation without preparing again") {
+    val nfcSessionUIStateMachine =
+      object : NfcSessionUIStateMachine,
+        ScreenStateMachineMock<NfcSessionUIStateMachineProps<*>>("nfc-session") {}
+    val hardwareConfirmationUiStateMachine =
+      object : HardwareConfirmationUiStateMachine,
+        ScreenStateMachineMock<HardwareConfirmationUiProps>("hardware-confirmation") {}
+    val twoTapStateMachine = WipingDeviceConfirmationUiStateMachineImpl(
+      nfcConfirmableSessionUiStateMachine = NfcConfirmableSessionUiStateMachineImpl(
+        nfcSessionUIStateMachine = nfcSessionUIStateMachine,
+        hardwareConfirmationUiStateMachine = hardwareConfirmationUiStateMachine,
+        accountConfigService = accountConfigService
+      ),
+      firmwareDeviceInfoDao = firmwareDeviceInfoDao,
+      hardwareUnlockInfoService = hardwareUnlockInfoService,
+      accountConfigService = accountConfigService,
+      deviceWipeEligibilityService = deviceWipeEligibilityService
+    )
+
+    twoTapStateMachine.test(
+      props.copy(
+        fullAccount = FullAccountW3Mock,
+        isDevicePaired = false,
+        wipeContext = WipeContext.InactiveDevice(
+          InactiveHardwareDevice(
+            hardwareType = HardwareType.W3,
+            hardwareFingerprint = "old-w3-fingerprint"
+          )
+        )
+      )
+    ) {
+      confirmWipeDevice()
+
+      awaitUntilBodyMock<NfcSessionUIStateMachineProps<*>>(id = "nfc-session") {
+        @Suppress("UNCHECKED_CAST")
+        val onSuccess = onSuccess as suspend (Any?) -> Unit
+        onSuccess(
+          HardwareInteraction.RequiresConfirmation<Boolean>(
+            handles = ConfirmationHandlesFake,
+            mapResult = { HardwareInteraction.Completed(true) }
+          )
+        )
+      }
+      awaitUntilBodyMock<HardwareConfirmationUiProps>(id = "hardware-confirmation") {
+        onConfirm()
+      }
+
+      awaitUntilBodyMock<NfcSessionUIStateMachineProps<*>>(id = "nfc-session") {
+        @Suppress("UNCHECKED_CAST")
+        val secondTapSession =
+          session as suspend (NfcSession, NfcCommands) -> HardwareInteraction<Boolean>
+        val commands = nfcCommandsMock("second tap")
+        secondTapSession(NfcSessionFake(), commands)
+        commands.getConfirmationResultCalls.awaitItem().shouldBe(ConfirmationHandlesFake)
+      }
+
+      deviceWipeEligibilityService.prepareInactiveDeviceForWipeCalls.size.shouldBe(1)
+    }
+  }
 })
 
 private suspend fun ReceiveTurbine<ScreenModel>.confirmWipeDevice() {
@@ -533,6 +663,7 @@ private suspend fun ReceiveTurbine<ScreenModel>.confirmWipeDevice() {
   awaitSheet<FormBodyModel> {
     primaryButton.shouldNotBeNull().onClick()
   }
+  awaitBody<LoadingSuccessBodyModel>()
 }
 
 private suspend fun ReceiveTurbine<ScreenModel>.checkAllConfirmationMessages() {

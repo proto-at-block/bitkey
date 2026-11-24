@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.foundation:foundation-iosarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "foundation-iosArm64Main-1.11.1.klib": "4a4b1ca284773e34ed9dcb31a8af608cf31a6a9bb4a78baa2cab88ff9152c0fe"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "foundation-iosarm64-1.11.1-metadata.jar": "1dddfbd5ec61d81b9e5fd9e9c3720d43fe2e906ee288758fa284a4a356fea606"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

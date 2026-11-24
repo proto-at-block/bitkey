@@ -46,4 +46,8 @@ interface UiDelaysFakeComponent {
   @Provides
   fun provideRemainingRecoveryDelayWordsUpdateFrequency() =
     RemainingRecoveryDelayWordsUpdateFrequency(1.seconds)
+
+  // Not zero, so tests that open the coin picker don't read the tip in a tight loop.
+  @Provides
+  fun provideChainTipRefreshInterval() = ChainTipRefreshInterval(1.seconds)
 }

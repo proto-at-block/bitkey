@@ -10,6 +10,7 @@ import bitkey.f8e.error.code.HardwareAuthKeyAvailabilityErrorCode.HW_AUTH_PUBKEY
 import bitkey.recovery.DescriptorBackupService
 import bitkey.recovery.DescriptorBackupVerificationDao
 import bitkey.recovery.VerifiedBackup
+import bitkey.recovery.WalletMetadataServerBackupService
 import build.wallet.account.AccountService
 import build.wallet.auth.AccountAuthenticator
 import build.wallet.auth.AuthTokensService
@@ -86,6 +87,7 @@ class MigrationServiceImpl(
   private val ssekDao: SsekDao,
   private val onboardingKeyboxSealedSsekDao: OnboardingKeyboxSealedSsekDao,
   private val descriptorBackupService: DescriptorBackupService,
+  private val walletMetadataServerBackupService: WalletMetadataServerBackupService,
   private val descriptorBackupVerificationDao: DescriptorBackupVerificationDao,
   private val listKeysetsF8eClient: ListKeysetsF8eClient,
   private val setActiveSpendingKeysetF8eClient: SetActiveSpendingKeysetF8eClient,
@@ -747,6 +749,14 @@ class MigrationServiceImpl(
           .mapError { MigrationError.DescriptorBackupFailed(it) }
           .bind()
       }
+
+      // The descriptor backups are now sealed under the new SSEK. Move the wallet metadata
+      // backup to it too, so a recovery that unseals the descriptor SSEK can also read the
+      // metadata. For a W3 upgrade, the old SSEK is sealed by the hardware being replaced.
+      // A failure here doesn't stop the migration: the next launch's sync repairs it.
+      walletMetadataServerBackupService
+        .recordSsekRotation(accountId = account.accountId, sealedSsek = sealedSsekForEncryption)
+        .logFailure { "Failed to record the wallet metadata SSEK rotation" }
 
       val nextKeybox = persistAuthoritativeKeybox(
         state = state,

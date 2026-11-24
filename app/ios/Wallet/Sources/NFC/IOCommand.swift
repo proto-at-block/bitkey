@@ -220,6 +220,11 @@ extension VerifyKeysAndBuildDescriptor: IOCommand {
     typealias ResultType = Signature
 }
 
+extension DeriveChangeCommitment: IOCommand {
+    typealias FFIStateType = DeriveChangeCommitmentResultState
+    typealias ResultType = DeriveChangeCommitmentResult
+}
+
 extension SignActionProof: IOCommand {
     typealias FFIStateType = SignActionProofResultState
     typealias ResultType = SignActionProofResult
@@ -336,6 +341,31 @@ extension SweepSignRequest: IOCommand {
 extension SweepSignStreamStart: IOCommand {
     typealias FFIStateType = SweepSignStreamStartResultState
     typealias ResultType = SweepSignStreamStartResult
+}
+
+extension BatchSweepGetStatus: IOCommand {
+    typealias FFIStateType = BatchSweepStatusState
+    typealias ResultType = firmware.BatchSweepStatus
+}
+
+extension BatchSweepStart: IOCommand {
+    typealias FFIStateType = BatchSweepStartResultState
+    typealias ResultType = BatchSweepStartResult
+}
+
+extension BatchSweepTransfer: IOCommand {
+    typealias FFIStateType = BatchSweepTransferResultState
+    typealias ResultType = firmware.BatchSweepTransferResult
+}
+
+extension BatchSweepFinalize: IOCommand {
+    typealias FFIStateType = BatchSweepFinalizeResultState
+    typealias ResultType = BatchSweepFinalizeResult
+}
+
+extension BatchSweepGetSignatures: IOCommand {
+    typealias FFIStateType = BatchSweepSignaturesState
+    typealias ResultType = [firmware.BatchSweepSignature]
 }
 
 extension IOCommand {
@@ -560,6 +590,15 @@ extension IOCommand {
         }
     }
 
+    func next(_ response: [UInt8]) throws -> IOResult<DeriveChangeCommitmentResult>
+        where FFIStateType == DeriveChangeCommitmentResultState
+    {
+        switch try self.next(response: response) {
+        case let .data(response: response): return .data(response: response)
+        case let .result(value: value): return .result(value: value)
+        }
+    }
+
     func next(_ response: [UInt8]) throws -> IOResult<SignActionProofResult>
         where FFIStateType == SignActionProofResultState
     {
@@ -723,6 +762,51 @@ extension IOCommand {
         }
     }
 
+    func next(_ response: [UInt8]) throws -> IOResult<firmware.BatchSweepStatus>
+        where FFIStateType == BatchSweepStatusState
+    {
+        switch try self.next(response: response) {
+        case let .data(response: response): return .data(response: response)
+        case let .result(value: value): return .result(value: value)
+        }
+    }
+
+    func next(_ response: [UInt8]) throws -> IOResult<BatchSweepStartResult>
+        where FFIStateType == BatchSweepStartResultState
+    {
+        switch try self.next(response: response) {
+        case let .data(response: response): return .data(response: response)
+        case let .result(value: value): return .result(value: value)
+        }
+    }
+
+    func next(_ response: [UInt8]) throws -> IOResult<firmware.BatchSweepTransferResult>
+        where FFIStateType == BatchSweepTransferResultState
+    {
+        switch try self.next(response: response) {
+        case let .data(response: response): return .data(response: response)
+        case let .result(value: value): return .result(value: value)
+        }
+    }
+
+    func next(_ response: [UInt8]) throws -> IOResult<BatchSweepFinalizeResult>
+        where FFIStateType == BatchSweepFinalizeResultState
+    {
+        switch try self.next(response: response) {
+        case let .data(response: response): return .data(response: response)
+        case let .result(value: value): return .result(value: value)
+        }
+    }
+
+    func next(_ response: [UInt8]) throws -> IOResult<[firmware.BatchSweepSignature]>
+        where FFIStateType == BatchSweepSignaturesState
+    {
+        switch try self.next(response: response) {
+        case let .data(response: response): return .data(response: response)
+        case let .result(value: value): return .result(value: value)
+        }
+    }
+
     func next(_ response: [UInt8]) throws -> IOResult<SignStreamTransferResult>
         where FFIStateType == SignStreamTransferResultState
     {
@@ -769,6 +853,8 @@ private let quietNFCCommands: Set<ObjectIdentifier> = [
     ObjectIdentifier(SignStreamTransfer.self),
     ObjectIdentifier(SignStreamFinalize.self),
     ObjectIdentifier(SignTransaction.self),
+    ObjectIdentifier(BatchSweepTransfer.self),
+    ObjectIdentifier(BatchSweepGetSignatures.self),
 ]
 
 extension IOCommand {
@@ -799,47 +885,72 @@ extension IOCommand {
                 if !isQuiet {
                     log(.warn, tag: "NFC", error: error) { "NFC Command \(self) failed" }
                 }
-                switch error {
-                case CommandError.InProgress:
-                    throw NfcException.ConfirmationPending().asError()
-
-                case CommandError.UserDenied:
-                    throw NfcException.UserDenied().asError()
-
-                case CommandError.Unauthenticated:
-                    throw NfcException.CommandErrorUnauthenticated().asError()
-
-                case CommandError.FeatureNotSupported:
-                    throw NfcException.FeatureNotSupported().asError()
-
-                case CommandError.SealCsekResponseUnsealError:
-                    throw NfcException.CommandErrorSealCsekResponseUnsealException().asError()
-
-                case CommandError.FileNotFound:
-                    throw NfcException.CommandErrorFileNotFound().asError()
-
-                case CommandError.DescriptorNotLoaded:
-                    throw NfcException.DescriptorNotLoaded().asError()
-
-                case CommandError.ConfirmationNotCompleted:
-                    throw NfcException.ConfirmationNotCompleted().asError()
-
-                // If there was an issue with the specific command, it will be thrown as a
-                // `CommandError`
-                case is CommandError:
-                    throw NfcException.CommandError(message: error.localizedDescription, cause: nil)
-                        .asError()
-
-                // Otherwise, if there was an issue with the session in general (like a timeout or
-                // cancellation),
-                // that will be thrown by the session and already mapped to an NfcException in
-                // NfcSession.transceive,
-                // so just return the error
-                default:
-                    throw error
-                }
+                throw mapFirmwareCommandError(error)
             }
         }
+    }
+}
+
+/// Maps an error thrown while running a firmware command to the `NfcException` shared code handles.
+/// Errors that are not firmware `CommandError`s, like session failures that `NfcSession.transceive`
+/// already mapped to an `NfcException`, are returned as they are.
+///
+/// Keep in step with `toNfcException` in the Android `BitkeyW1Commands.android.kt`: shared code
+/// branches on these types, so both platforms must report the same device error as the same type.
+func mapFirmwareCommandError(_ error: Error) -> Error {
+    switch error {
+    case CommandError.InProgress:
+        return NfcException.ConfirmationPending().asError()
+
+    case CommandError.UserDenied:
+        return NfcException.UserDenied().asError()
+
+    case CommandError.Unauthenticated:
+        return NfcException.CommandErrorUnauthenticated().asError()
+
+    case CommandError.FeatureNotSupported:
+        return NfcException.FeatureNotSupported().asError()
+
+    case CommandError.SealCsekResponseUnsealError:
+        return NfcException.CommandErrorSealCsekResponseUnsealException().asError()
+
+    case CommandError.FileNotFound:
+        return NfcException.CommandErrorFileNotFound().asError()
+
+    case CommandError.DescriptorNotLoaded:
+        return NfcException.DescriptorNotLoaded().asError()
+
+    case CommandError.ConfirmationNotCompleted:
+        return NfcException.ConfirmationNotCompleted().asError()
+
+    case CommandError.InvalidState:
+        return NfcException.CommandErrorInvalidState(
+            cause: KotlinThrowable(message: String(describing: error))
+        ).asError()
+
+    case CommandError.ConfirmationMismatch:
+        return NfcException.CommandErrorConfirmationMismatch(
+            cause: KotlinThrowable(message: String(describing: error))
+        ).asError()
+
+    case CommandError.InvalidArguments:
+        return NfcException.CommandErrorInvalidArguments(
+            cause: KotlinThrowable(message: String(describing: error))
+        ).asError()
+
+    // If there was an issue with the specific command, it will be thrown as a
+    // `CommandError`
+    case is CommandError:
+        return NfcException.CommandError(
+            message: error.localizedDescription,
+            cause: KotlinThrowable(message: String(describing: error))
+        ).asError()
+
+    // Otherwise, if there was an issue with the session in general (like a timeout or
+    // cancellation), that will be thrown by the session and already mapped to an NfcException in
+    // NfcSession.transceive, so just return the error
+    default:
+        return error
     }
 }
 

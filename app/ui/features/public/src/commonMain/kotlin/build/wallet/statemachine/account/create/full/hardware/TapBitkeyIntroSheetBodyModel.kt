@@ -2,6 +2,7 @@ package build.wallet.statemachine.account.create.full.hardware
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -13,8 +14,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import build.wallet.platform.device.DevicePlatform
 import build.wallet.statemachine.core.LabelModel
@@ -27,8 +34,11 @@ import build.wallet.statemachine.send.hardwareconfirmation.HardwareConfirmationH
 import build.wallet.statemachine.send.hardwareconfirmation.TapBitkeyPlacementVideo
 import build.wallet.ui.app.core.form.FooterContent
 import build.wallet.ui.components.header.Header
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.layoutWidthClassFor
 import build.wallet.ui.components.sheet.SheetCornerRadius
 import build.wallet.ui.components.video.VideoScalingMode
+import build.wallet.ui.compose.getScreenSize
 import build.wallet.ui.model.ComposeModel
 import build.wallet.ui.model.SheetClosingClick
 import build.wallet.ui.model.StandardClick
@@ -64,30 +74,49 @@ class TapBitkeyIntroSheetBodyModel(
   ) {
   @Composable
   override fun render(modifier: Modifier) {
-    Column(
-      modifier = modifier
-        .fillMaxWidth()
-        .background(WalletTheme.colors.background)
-        .verticalScroll(rememberScrollState())
-    ) {
-      TapBitkeyIntroVideoContentModel(devicePlatform = devicePlatform).render(Modifier.fillMaxWidth())
-
+    val isExpanded = layoutWidthClassFor(getScreenSize().width) == LayoutWidthClass.Expanded
+    val video = TapBitkeyIntroVideoContentModel(devicePlatform = devicePlatform)
+    val density = LocalDensity.current
+    // Height of the text and buttons below the video.
+    var textHeight by remember { mutableStateOf(0.dp) }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+      val availableHeight = maxHeight
+      val availableWidth = maxWidth
       Column(
-        modifier = Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 28.dp)
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(WalletTheme.colors.background)
+          .verticalScroll(rememberScrollState())
       ) {
-        header?.let {
-          Header(
-            model = it,
-            headlineLabelType = it.headlineLabelType
-          )
+        if (isExpanded) {
+          // Expanded windows are too short for the square video and the text below it, so the
+          // video gives up height to keep the buttons on screen. Text too large to fit even
+          // without the video scrolls.
+          val videoHeight = (availableHeight - textHeight).coerceIn(0.dp, availableWidth)
+          video.render(Modifier.fillMaxWidth().height(videoHeight))
+        } else {
+          video.render(Modifier.fillMaxWidth().aspectRatio(1f))
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Column(
+          modifier = Modifier
+            .onSizeChanged { textHeight = with(density) { it.height.toDp() } }
+            .padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 28.dp)
+        ) {
+          header?.let {
+            Header(
+              model = it,
+              headlineLabelType = it.headlineLabelType
+            )
+          }
 
-        FooterContent(
-          primaryButton = primaryButton,
-          secondaryButton = secondaryButton
-        )
+          Spacer(modifier = Modifier.height(24.dp))
+
+          FooterContent(
+            primaryButton = primaryButton,
+            secondaryButton = secondaryButton
+          )
+        }
       }
     }
   }
@@ -134,8 +163,6 @@ private data class TapBitkeyIntroVideoContentModel(
 
     Box(
       modifier = modifier
-        .fillMaxWidth()
-        .aspectRatio(1f)
         .clip(
           RoundedCornerShape(
             topStart = SheetCornerRadius,

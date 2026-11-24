@@ -25,6 +25,7 @@ use mobile_pay::routes::{
     GetMobilePayResponse, MobilePaySetupRequest, MobilePaySetupResponse, SignTransactionData,
     SignTransactionResponse,
 };
+use mobile_pay::sign_transactions::{SignTransactionsRequest, SignTransactionsResponse};
 use notification::routes::{
     RegisterWatchAddressRequest, RegisterWatchAddressResponse, SendTestPushData,
     SendTestPushResponse, SetNotificationsTriggersRequest, SetNotificationsTriggersResponse,
@@ -979,6 +980,22 @@ impl TestClient {
                 "/api/accounts/{account_id}/keysets/{keyset_id}/sign-transaction"
             ))
             .authenticated(keyproof_account_id, None, None)
+            .post(&request)
+            .call(&self.router)
+            .await
+    }
+
+    pub(crate) async fn sign_transactions_with_keyset(
+        &self,
+        account_id: &AccountId,
+        keyset_id: &KeysetId,
+        request: &SignTransactionsRequest,
+    ) -> Response<PrivilegedActionResponse<SignTransactionsResponse>> {
+        Request::builder()
+            .uri(format!(
+                "/api/accounts/{account_id}/keysets/{keyset_id}/sign-transactions"
+            ))
+            .authenticated(account_id, None, None)
             .post(&request)
             .call(&self.router)
             .await

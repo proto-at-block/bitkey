@@ -13,10 +13,12 @@ import bitkey.privilegedactions.PrivilegedActionType
 import build.wallet.account.AccountService
 import build.wallet.account.getAccount
 import build.wallet.bitcoin.transactions.Psbt
+import build.wallet.bitkey.account.FullAccount
+import build.wallet.chaincode.delegation.ChaincodeDelegationError
+import build.wallet.chaincode.delegation.ChaincodeDelegationTweakService
 import build.wallet.coroutines.flow.ConfirmationFlow
 import build.wallet.coroutines.flow.ConfirmationState
 import build.wallet.coroutines.flow.pollForConfirmation
-import build.wallet.bitkey.account.FullAccount
 import build.wallet.database.BitkeyDatabaseProvider
 import build.wallet.database.sqldelight.PendingPrivilegedActionsEntity
 import build.wallet.di.AppScope
@@ -35,6 +37,7 @@ import build.wallet.money.exchange.CurrencyConverter
 import build.wallet.money.exchange.ExchangeRate
 import build.wallet.sqldelight.asFlowOfOneOrNull
 import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.michaelbull.result.flatMap
@@ -58,6 +61,7 @@ class TxVerificationServiceImpl(
   private val bitcoinDisplayPreferenceRepository: BitcoinDisplayPreferenceRepository,
   private val fiatCurrencyPreferenceRepository: FiatCurrencyPreferenceRepository,
   private val bitkeyDatabaseProvider: BitkeyDatabaseProvider,
+  private val chaincodeDelegationTweakService: ChaincodeDelegationTweakService,
 ) : TxVerificationService {
   override fun getCurrentThreshold(): Flow<Result<VerificationThreshold?, Error>> {
     return flow {
@@ -187,7 +191,7 @@ class TxVerificationServiceImpl(
       val createResponse = verificationClient.createVerificationRequest(
         f8eEnvironment = account.config.f8eEnvironment,
         fullAccountId = account.accountId,
-        psbt = psbt,
+        psbt = preparePsbt(psbt, account).bind(),
         fiatCurrency = fiatPreference,
         bitcoinDisplayUnit = btcPreference,
         useBip177 = true,
@@ -237,7 +241,7 @@ class TxVerificationServiceImpl(
       verificationClient.requestGrant(
         f8eEnvironment = account.config.f8eEnvironment,
         fullAccountId = account.accountId,
-        psbt = psbt,
+        psbt = preparePsbt(psbt, account).bind(),
         fiatCurrency = fiatPreference,
         bitcoinDisplayUnit = btcPreference,
         useBip177 = true,
@@ -245,6 +249,17 @@ class TxVerificationServiceImpl(
       ).bind()
     }
   }
+
+  // Verification authenticates private inputs before evaluating policy or issuing a grant.
+  private suspend fun preparePsbt(
+    psbt: Psbt,
+    account: FullAccount,
+  ): Result<Psbt, ChaincodeDelegationError> =
+    if (account.keybox.activeSpendingKeyset.isPrivateWallet) {
+      chaincodeDelegationTweakService.psbtWithTweaks(psbt)
+    } else {
+      Ok(psbt)
+    }
 }
 
 private fun PendingPrivilegedActionsEntity.toPrivilegedActionInstance(): PrivilegedActionInstance {

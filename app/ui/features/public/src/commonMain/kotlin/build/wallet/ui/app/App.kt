@@ -4,8 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState.Visible
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -98,42 +96,51 @@ fun App(
       } else {
         backdropTheme.backgroundColor()
       }
-      StatusBarGutter {
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(rootBackgroundColor)
-        ) {
-          Navigator(
-            screen = UiModelContentScreen(model = model),
-            onBackPressed = { screen ->
-              val bodyModel = (screen as UiModelContentScreen).model.body
-              // Special case: Security Hub uses onHomeTabClick instead of onBack
-              if (bodyModel is SecurityHubBodyModel) {
-                bodyModel.onHomeTabClick()
-              } else {
-                // Let the BodyModel handle the back action explicitly
-                bodyModel.onBack?.invoke()
-              }
-              // Never let the Navigator handle the back press
-              false
+      StatusBarGutter(
+        screenBackgroundColor = screenBackgroundColor(
+          bodyModel = model.body,
+          theme = if (followsSystemThemeOnIos(model.body)) currentSystemTheme else backdropTheme
+        ),
+        backgroundColor = rootBackgroundColor,
+        extendUnderSideStatusBar = drawsUnderSideStatusBar(bodyModel = model.body)
+      ) {
+        Navigator(
+          screen = UiModelContentScreen(model = model),
+          onBackPressed = { screen ->
+            val bodyModel = (screen as UiModelContentScreen).model.body
+            // Special case: Security Hub uses onHomeTabClick instead of onBack
+            if (bodyModel is SecurityHubBodyModel) {
+              bodyModel.onHomeTabClick()
+            } else {
+              // Let the BodyModel handle the back action explicitly
+              bodyModel.onBack?.invoke()
             }
-          ) { navigator ->
-            // this effect is responsible for translating the stream of ScreenModels into a backstack
-            NavigatorModelEffect(
-              navigator = navigator,
-              model = model,
-              updatePresentationStyle = { screenPresentationStyle ->
-                previousPresentationStyle = currentPresentationStyle
-                currentPresentationStyle = screenPresentationStyle
-              }
-            )
-            // This composable wraps the current screen and applies the appropriate animation
-            BitkeyTransition(
-              navigator = navigator,
-              previousPresentationStyle = previousPresentationStyle,
-              currentPresentationStyle = currentPresentationStyle
-            ) { screen ->
+            // Never let the Navigator handle the back press
+            false
+          }
+        ) { navigator ->
+          // this effect is responsible for translating the stream of ScreenModels into a backstack
+          NavigatorModelEffect(
+            navigator = navigator,
+            model = model,
+            updatePresentationStyle = { screenPresentationStyle ->
+              previousPresentationStyle = currentPresentationStyle
+              currentPresentationStyle = screenPresentationStyle
+            }
+          )
+          // This composable wraps the current screen and applies the appropriate animation
+          BitkeyTransition(
+            navigator = navigator,
+            previousPresentationStyle = previousPresentationStyle,
+            currentPresentationStyle = currentPresentationStyle
+          ) { screen ->
+            // Each screen keeps clear of a side status bar itself, so it keeps its shape while
+            // it transitions to or from a screen that runs under it.
+            SideStatusBarInsets(
+              extendUnderSideStatusBar = drawsUnderSideStatusBar(
+                bodyModel = (screen as UiModelContentScreen).model.body
+              )
+            ) {
               screen.Content()
             }
           }

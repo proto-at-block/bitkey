@@ -2,6 +2,7 @@ package build.wallet.bitcoin.transactions
 
 import app.cash.turbine.test
 import app.cash.turbine.turbineScope
+import build.wallet.bitcoin.metadata.FrozenOutPointsReaderFake
 import build.wallet.bitcoin.transactions.BitcoinTransaction.ConfirmationStatus.Pending
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.Incoming
 import build.wallet.coroutines.turbine.awaitUntil
@@ -27,7 +28,9 @@ class SpeedUpDepositFunctionalTests : FunSpec({
     SpeedUpDepositServiceImpl(
       feeRateEstimator = app.bitcoinFeeRateEstimator,
       bitcoinWalletService = app.bitcoinWalletService,
-      accountService = app.accountService
+      accountService = app.accountService,
+      // These tests don't freeze coins.
+      frozenOutPointsReader = FrozenOutPointsReaderFake()
     )
 
   test("prepares, signs, and broadcasts a CPFP child for a pending incoming deposit")
@@ -80,6 +83,8 @@ class SpeedUpDepositFunctionalTests : FunSpec({
                 it.confirmationStatus is BitcoinTransaction.ConfirmationStatus.Confirmed
             }
           }
+
+          cancelAndIgnoreRemainingEvents()
         }
       }
 
@@ -149,6 +154,8 @@ class SpeedUpDepositFunctionalTests : FunSpec({
                 it.confirmationStatus is BitcoinTransaction.ConfirmationStatus.Confirmed
             }
           }
+
+          cancelAndIgnoreRemainingEvents()
         }
       }
 

@@ -1,69 +1,59 @@
 use super::Rule;
 use crate::daily_spend_record::entities::SpendingEntry;
-use crate::entities::Features;
+use crate::entities::{Features, MobilePayTransaction};
 use crate::metrics;
 use crate::spend_rules::errors::SpendRuleCheckError;
 use crate::util::{spending_history_excluding, total_change_sats_today};
 use bdk_utils::bdk::bitcoin::psbt::Psbt;
-use bdk_utils::ChaincodeDelegationCollaboratorWallet;
 use time::OffsetDateTime;
-use types::account::spending::PrivateMultiSigSpendingKeyset;
 
 /// Caps the total value a day's Mobile Pay transactions may classify as
 /// change back to the wallet. Private (V2) keysets only; disabled when
 /// `change_cap_sats` is `None`.
-pub(crate) struct DailyChangeLimitRuleV2<'a> {
+pub(crate) struct DailyChangeLimitRule<'a> {
     features: &'a Features,
-    private_keyset: &'a PrivateMultiSigSpendingKeyset,
+    transaction: MobilePayTransaction<'a>,
     spending_history: &'a Vec<&'a SpendingEntry>,
     now_utc: OffsetDateTime,
 }
 
-impl<'a> DailyChangeLimitRuleV2<'a> {
+impl<'a> DailyChangeLimitRule<'a> {
     pub fn new(
+        transaction: MobilePayTransaction<'a>,
         features: &'a Features,
-        private_keyset: &'a PrivateMultiSigSpendingKeyset,
         spending_history: &'a Vec<&'a SpendingEntry>,
         now_utc: OffsetDateTime,
     ) -> Self {
-        DailyChangeLimitRuleV2 {
+        DailyChangeLimitRule {
             features,
-            private_keyset,
+            transaction,
             spending_history,
             now_utc,
         }
     }
 }
 
-impl Rule for DailyChangeLimitRuleV2<'_> {
-    fn check_transaction(&self, psbt: &Psbt) -> Result<(), SpendRuleCheckError> {
+impl Rule for DailyChangeLimitRule<'_> {
+    fn check_transaction(&self, _psbt: &Psbt) -> Result<(), SpendRuleCheckError> {
         let Some(change_cap_sats) = self.features.change_cap_sats else {
             return Ok(());
         };
         metrics::MOBILE_PAY_CHANGE_CAP_CHECKED.add(1, &[]);
 
-        let spending_history =
-            spending_history_excluding(self.spending_history, psbt.unsigned_tx.compute_txid());
+        let debit = self.transaction.debit()?;
+        let spending_history = spending_history_excluding(
+            self.spending_history,
+            self.transaction.psbt().unsigned_tx.compute_txid(),
+            debit,
+            self.features.require_fee_inclusive_history,
+        )?;
         let change_so_far = total_change_sats_today(
             &spending_history,
             &self.features.settings.limit,
             self.now_utc,
         )
         .map_err(|err| SpendRuleCheckError::CouldNotFetchSpendAmount(err.to_string()))?;
-
-        let delegator_wallet = ChaincodeDelegationCollaboratorWallet::new(
-            self.private_keyset.server_pub,
-            self.private_keyset.app_pub,
-            self.private_keyset.hardware_pub,
-        );
-
-        let chaincode_delegation_psbt = delegator_wallet
-            .chaincode_delegation_psbt(psbt)
-            .map_err(|err| SpendRuleCheckError::InvalidChaincodeDelegationPsbt(err.to_string()))?;
-
-        let change_for_unsigned_transaction_sats = delegator_wallet
-            .get_change_for_psbt(&chaincode_delegation_psbt)
-            .map_err(|err| SpendRuleCheckError::CouldNotFetchSpendAmount(err.to_string()))?;
+        let change_for_unsigned_transaction_sats = debit.change_amount;
 
         // Overflowing the sum means the change total exceeds any cap.
         match change_for_unsigned_transaction_sats.checked_add(change_so_far) {
@@ -80,13 +70,11 @@ impl Rule for DailyChangeLimitRuleV2<'_> {
 mod tests {
     use std::str::FromStr;
 
-    use bdk_utils::bdk::bitcoin::absolute::LockTime;
     use bdk_utils::bdk::bitcoin::consensus::deserialize;
     use bdk_utils::bdk::bitcoin::psbt::raw::ProprietaryKey;
     use bdk_utils::bdk::bitcoin::psbt::{Output, Psbt};
     use bdk_utils::bdk::bitcoin::secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey};
-    use bdk_utils::bdk::bitcoin::transaction::Version;
-    use bdk_utils::bdk::bitcoin::{Address, Amount, Transaction, TxOut};
+    use bdk_utils::bdk::bitcoin::{Address, Amount, TxOut};
     use bdk_utils::bdk::miniscript::Descriptor;
     use bdk_utils::{PROPRIETARY_KEY_PREFIX, PROPRIETARY_KEY_SUBTYPE};
     use time::OffsetDateTime;
@@ -101,7 +89,8 @@ mod tests {
     use crate::spend_rules::errors::SpendRuleCheckError;
     use crate::spend_rules::Rule;
 
-    use super::DailyChangeLimitRuleV2;
+    use super::DailyChangeLimitRule;
+    use crate::spend_rules::test::{private_transaction, private_wallet_psbt_without_change};
 
     fn test_keyset() -> PrivateMultiSigSpendingKeyset {
         let secp = Secp256k1::new();
@@ -172,15 +161,12 @@ mod tests {
 
     fn psbt_with_outputs(outputs: Vec<(TxOut, Output)>) -> Psbt {
         let (tx_outputs, psbt_outputs): (Vec<_>, Vec<_>) = outputs.into_iter().unzip();
-        let tx = Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            // No inputs: the per-input tweak requirement passes vacuously, which
-            // keeps the fixture focused on output classification.
-            input: Vec::new(),
-            output: tx_outputs,
-        };
-        let mut psbt = Psbt::from_unsigned_tx(tx).unwrap();
+        let total = tx_outputs
+            .iter()
+            .map(|output: &TxOut| output.value.to_sat())
+            .sum::<u64>();
+        let (_, mut psbt) = private_wallet_psbt_without_change(total, 0);
+        psbt.unsigned_tx.output = tx_outputs;
         psbt.outputs = psbt_outputs;
         psbt
     }
@@ -199,6 +185,7 @@ mod tests {
             },
             daily_limit_sats: u64::MAX,
             change_cap_sats,
+            ..Default::default()
         }
     }
 
@@ -208,6 +195,7 @@ mod tests {
             timestamp: now,
             outflow_amount: 0,
             change_amount,
+            debit_includes_fees: true,
         }
     }
 
@@ -218,9 +206,9 @@ mod tests {
         let features = features_with_cap(None);
         let spending_entries = Vec::new();
 
-        let rule = DailyChangeLimitRuleV2::new(
+        let rule = DailyChangeLimitRule::new(
+            private_transaction(&keyset, &psbt),
             &features,
-            &keyset,
             &spending_entries,
             OffsetDateTime::now_utc(),
         );
@@ -238,9 +226,9 @@ mod tests {
         let features = features_with_cap(Some(10_000));
         let spending_entries = Vec::new();
 
-        let rule = DailyChangeLimitRuleV2::new(
+        let rule = DailyChangeLimitRule::new(
+            private_transaction(&keyset, &psbt),
             &features,
-            &keyset,
             &spending_entries,
             OffsetDateTime::now_utc(),
         );
@@ -255,9 +243,9 @@ mod tests {
         let features = features_with_cap(Some(5_000));
         let spending_entries = Vec::new();
 
-        let rule = DailyChangeLimitRuleV2::new(
+        let rule = DailyChangeLimitRule::new(
+            private_transaction(&keyset, &psbt),
             &features,
-            &keyset,
             &spending_entries,
             OffsetDateTime::now_utc(),
         );
@@ -277,7 +265,12 @@ mod tests {
         let history = [recorded_change_entry(5_000, now)];
         let spending_entries = history.iter().collect();
 
-        let rule = DailyChangeLimitRuleV2::new(&features, &keyset, &spending_entries, now);
+        let rule = DailyChangeLimitRule::new(
+            private_transaction(&keyset, &psbt),
+            &features,
+            &spending_entries,
+            now,
+        );
 
         assert_eq!(
             rule.check_transaction(&psbt),
@@ -296,10 +289,16 @@ mod tests {
             timestamp: now,
             outflow_amount: 0,
             change_amount: 6_000,
+            debit_includes_fees: true,
         }];
         let spending_entries = history.iter().collect();
 
-        let rule = DailyChangeLimitRuleV2::new(&features, &keyset, &spending_entries, now);
+        let rule = DailyChangeLimitRule::new(
+            private_transaction(&keyset, &psbt),
+            &features,
+            &spending_entries,
+            now,
+        );
 
         assert!(rule.check_transaction(&psbt).is_ok());
     }
@@ -318,9 +317,9 @@ mod tests {
         let features = features_with_cap(Some(0));
         let spending_entries = Vec::new();
 
-        let rule = DailyChangeLimitRuleV2::new(
+        let rule = DailyChangeLimitRule::new(
+            private_transaction(&keyset, &psbt),
             &features,
-            &keyset,
             &spending_entries,
             OffsetDateTime::now_utc(),
         );

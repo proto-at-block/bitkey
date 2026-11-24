@@ -73,9 +73,15 @@ class BuildOptions:
         self._build_dir = build_dir
         self.options = """option('disable_printf', type : 'boolean', value : false)
 option('config_prod', type : 'boolean', value : false)
+option('config_mfgtest_prod', type : 'boolean', value : false)
 option('log_tokenized', type : 'boolean', value : true,
   description : 'Emit tokenized binary log frames on UART instead of formatted ASCII (Memfault Compact Logs)')
 option('enable_sysview', type : 'boolean', value : false)
+option('enable_change_commitment_benchmark', type : 'boolean', value : false)
+option('enable_change_commitment_command', type : 'boolean', value : false,
+  description : 'Enable the experimental W3 confirmed commitment command')
+option('change_commitment_batch_size_dev', type : 'integer', min : 0, max : 2147483647, value : 0,
+  description : 'Development-only leaf batch override; zero uses the engineering code default')
 option(
   'chip_id',
   type : 'string',
@@ -104,7 +110,11 @@ option(
         return env_enabled or alias_enabled
 
     def configure(
-        self, build_variant, log_tokenized: bool = True, allow_sysview: bool = True
+        self,
+        build_variant,
+        log_tokenized: bool = True,
+        allow_sysview: bool = True,
+        mfgtest_prod: bool = False,
     ) -> str:
         chip_id = self._normalized_chip_id()
 
@@ -131,6 +141,10 @@ option(
         else:
             opts = "-Ddisable_printf=true -Dconfig_prod=true"
 
+        # A development opt-in must not survive a production pass in this build directory.
+        if build_variant == BuildVariant.PROD or mfgtest_prod:
+            opts += " -Denable_change_commitment_command=false"
+
         # `log_tokenized` is a project-wide option because it changes the
         # macro expansion in every TU that includes log.h. Mfgtest variants
         # need plain ASCII over UART (factory tooling has no ELF), so callers
@@ -141,6 +155,9 @@ option(
         opts = " ".join(
             [
                 opts,
+                # Manufacturing production images use dev compiler flags. Reset
+                # this separate marker on every pass to protect shared libraries.
+                f"-Dconfig_mfgtest_prod={'true' if mfgtest_prod else 'false'}",
                 f"-Dlog_tokenized={'true' if log_tokenized else 'false'}",
                 f"-Denable_sysview={'true' if enable_sysview else 'false'}",
                 f"-Dchip_id={shlex.quote(chip_id)}",
@@ -255,7 +272,10 @@ class MesonBuild:
 
         if mfgtest_prod_targets:
             self._build_options.configure(
-                BuildVariant.DEV, log_tokenized=False, allow_sysview=False
+                BuildVariant.DEV,
+                log_tokenized=False,
+                allow_sysview=False,
+                mfgtest_prod=True,
             )
             self._build_firmware(
                 mfgtest_prod_targets, platform_config, verbose, all_targets

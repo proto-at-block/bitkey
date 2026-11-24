@@ -6,7 +6,7 @@ import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.logging.logFailure
 import build.wallet.sqldelight.awaitAsOneOrNullResult
-import build.wallet.sqldelight.awaitTransactionWithResult
+import build.wallet.sqldelight.awaitTransaction
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.map
 
@@ -17,7 +17,7 @@ class InheritanceUpsellViewDaoImpl(
   override suspend fun insert(id: String): Result<Unit, DbError> =
     databaseProvider.database()
       .inheritanceUpsellViewQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         insert(id)
       }.logFailure {
         "Failed to insert inheritance upsell view"
@@ -26,7 +26,7 @@ class InheritanceUpsellViewDaoImpl(
   override suspend fun setViewed(id: String): Result<Unit, DbError> =
     databaseProvider.database()
       .inheritanceUpsellViewQueries
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         setViewed(id)
       }.logFailure {
         "Failed to set inheritance upsell as viewed"

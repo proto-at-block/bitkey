@@ -2,37 +2,60 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-stdlib",
     "components": [
         {
-            "version": "1.9.23",
+            "version": "2.2.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-stdlib-1.9.23.jar": "8910cc238807d86ef550cb1f0b10dd5ed40b35a4ec1a52525f760aede84ead37"
+                        "kotlin-stdlib-2.2.21.jar": "6558a3d233da56a20934b32159f9db5f86ed5816ef098f78a2c223dc6abb79dd"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "SQLDelight-DialectClasspath",
+                "build-toolchain"
+            ]
+        },
+        {
+            "version": "2.3.10",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-stdlib-2.3.10.jar": "f61662c6d3a2f8ef5bd34362a02d877772c39f393cd394feb259dfaf7f4d8437"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
                 "SQLDelight-InternalClasspath"
             ]
         },
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-stdlib-2.2.20-all.jar": "555cdb4c884a584c1b5d59f696fb76cd660917fab36b8ae8032bcd62c750efe5"
+                        "kotlin-stdlib-2.3.21.jar": "6f64eac736db9434dd6925b4a518b9d1d17177652320c37916cf9ba3ce7d7d7a"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "gradle-plugins[bitkey]"
+            ]
+        },
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-stdlib-2.4.21-all.jar": "74d9d7cf112bbf3d14612bb9fb867456a0ae36398d330df8178f0de42a61f476"
                     }
                 },
                 {
                     "artifacts": {
-                        "kotlin-stdlib-2.2.20.jar": "8836ccffd3585fadda9901244b20d42901d2f3cd581058d8434e2ffabcf3a3e7"
+                        "kotlin-stdlib-2.4.21.jar": "bd8250210584cb659847dce9cda660f8e9906e5def7fbebcea93dc6dcb6a88a3"
                     }
                 }
             ],
             "dependency-locking-groups": [
                 "build-classpath",
-                "gradle-plugins[app]",
-                "gradle-plugins[bitkey]",
                 "kotlin-compiler"
             ]
         }

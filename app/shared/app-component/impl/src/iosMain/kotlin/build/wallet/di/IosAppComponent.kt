@@ -10,6 +10,7 @@ import build.wallet.bitcoin.lightning.LightningInvoiceParser
 import build.wallet.bitcoin.wallet.FeeBumpVerifier
 import build.wallet.chaincode.delegation.ChaincodeDelegationServerKeyGenerator
 import build.wallet.chaincode.delegation.ChaincodeExtractor
+import build.wallet.chaincode.delegation.ChangeCommitmentService
 import build.wallet.chaincode.delegation.PsbtUtils
 import build.wallet.chaincode.delegation.PublicKeyUtils
 import build.wallet.cloud.store.CloudFileStore
@@ -103,6 +104,7 @@ abstract class IosAppComponent internal constructor(
   @get:Provides val pdfAnnotatorFactory: PdfAnnotatorFactory,
   @get:Provides val phoneNumberLibBindings: PhoneNumberLibBindings,
   @get:Provides val psbtUtils: PsbtUtils,
+  @get:Provides val changeCommitmentService: ChangeCommitmentService,
   @get:Provides val secp256k1KeyGenerator: Secp256k1KeyGenerator,
   @get:Provides val shareGenerator: ShareGenerator,
   @get:Provides val sharingManager: SharingManager,
@@ -177,6 +179,7 @@ expect fun create(
   pdfAnnotatorFactory: PdfAnnotatorFactory,
   phoneNumberLibBindings: PhoneNumberLibBindings,
   psbtUtils: PsbtUtils,
+  changeCommitmentService: ChangeCommitmentService,
   secp256k1KeyGenerator: Secp256k1KeyGenerator,
   shareGenerator: ShareGenerator,
   sharingManager: SharingManager,

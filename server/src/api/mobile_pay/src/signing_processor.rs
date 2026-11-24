@@ -91,7 +91,8 @@ impl SigningProcessor<()> {
 
 impl SigningValidator for SigningProcessor<Initialized> {
     type SigningProcessor = SigningProcessor<Validated>;
-    // Needs to be sync because SpendRuleSet contains Wallet<AnyDatabase> which is not Send
+    // Synchronous because SpendRuleSet holds `Box<dyn Rule>` with no Send bound, so it cannot be
+    // held across an await. (bdk_wallet::Wallet itself is Send + Sync.)
     fn validate(
         &self,
         psbt: &Psbt,

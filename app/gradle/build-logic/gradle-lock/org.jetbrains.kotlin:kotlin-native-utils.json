@@ -2,17 +2,29 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-native-utils",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-native-utils-2.2.20.jar": "5017774a2aea41ff8712137116cd4d8003fe9aba1200c106e65730feb5bb7442"
+                        "kotlin-native-utils-2.3.21.jar": "080e8b3ceeeb2efce51d02384f5e22ff0d8df1a9bba94ae9015e30ac21a17490"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
                 "gradle-plugins[build-logic]"
+            ]
+        },
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-native-utils-2.4.21.jar": "e1858bf1fb5bbb1738c4fa0f9cfb502b911cabf313a5de4cae686d6c50d74814"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
             ]
         }
     ]

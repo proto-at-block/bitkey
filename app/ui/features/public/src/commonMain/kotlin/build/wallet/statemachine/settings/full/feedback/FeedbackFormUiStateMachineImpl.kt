@@ -101,7 +101,7 @@ class FeedbackFormUiStateMachineImpl(
         InAppBrowserModel(
           open = {
             inAppBrowserNavigator.open(
-              url = "https://bitkey.world/en-US/legal/privacy-notice",
+              url = "https://bitkey.world/legal/privacy-notice",
               onClose = {
                 uiState = FeedbackFormUiState.FillingForm
               }

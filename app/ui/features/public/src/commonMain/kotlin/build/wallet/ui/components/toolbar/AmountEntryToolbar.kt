@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import build.wallet.ui.theme.WalletTheme
 import build.wallet.ui.tokens.LabelType
 
 @Composable
+@ReadOnlyComposable
 internal fun amountEntryBackgroundColor(): Color =
   WalletTheme.colors.subtleBackground
 
@@ -87,6 +89,7 @@ private fun AmountEntryToolbarContent(
   modifier: Modifier = Modifier,
   model: ToolbarModel,
 ) {
+  val inVerticalBar = showToolbarInVerticalBar(model)
   Box(
     modifier = modifier
       .fillMaxWidth()
@@ -94,7 +97,7 @@ private fun AmountEntryToolbarContent(
   ) {
     Box(modifier = Modifier.align(Alignment.CenterStart)) {
       model.leadingAccessory?.let {
-        ToolbarAccessory(it)
+        ToolbarAccessory(it, toolbarInVerticalBar = inVerticalBar)
       }
     }
     Box(modifier = Modifier.align(Alignment.Center)) {
@@ -102,14 +105,14 @@ private fun AmountEntryToolbarContent(
     }
     Box(modifier = Modifier.align(Alignment.CenterEnd)) {
       model.trailingAccessory?.let {
-        ToolbarAccessory(it)
+        ToolbarAccessory(it, toolbarInVerticalBar = inVerticalBar)
       }
     }
   }
 }
 
 @Composable
-private fun AmountEntryToolbarMiddleContent(
+internal fun AmountEntryToolbarMiddleContent(
   model: ToolbarModel,
 ) {
   model.inlineTitle?.let { inline ->
@@ -129,6 +132,6 @@ private fun AmountEntryToolbarMiddleContent(
   }
 }
 
-private val AmountEntryToolbarHeight = 48.dp
+internal val AmountEntryToolbarHeight = 48.dp
 private val AmountEntryToolbarBottomPadding = 8.dp
 private val AmountEntryToolbarBottomGradientHeight = 20.dp

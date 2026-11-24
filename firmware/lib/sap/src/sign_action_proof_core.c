@@ -36,6 +36,7 @@ const char* const sap_action_strings[SAP_ACTION_COUNT] = {
   "KeysetRepairUnseal",
   "KeysetRepairRotate",
   "SetDelayNotifyPeriod",
+  "RegisterChangeCommitment",
 };
 
 sap_action_t sap_parse_action(const char* str) {
@@ -48,6 +49,10 @@ sap_action_t sap_parse_action(const char* str) {
     }
   }
   return SAP_ACTION_COUNT;
+}
+
+bool sap_action_supports_generic_signing(sap_action_t action) {
+  return (unsigned)action < SAP_ACTION_COUNT && action != SAP_ACTION_REGISTER_CHANGE_COMMITMENT;
 }
 
 static bool sap_contains_separator(const char* str) {

@@ -1,8 +1,9 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.test.lint
+import dev.detekt.api.Config
+import dev.detekt.test.lint
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
 class NoServiceImportInDaoTest {
@@ -22,7 +23,7 @@ class NoServiceImportInDaoTest {
 
     val findings = rule.lint(code)
     assertEquals(1, findings.size)
-    assertEquals("NoServiceImportInDao", findings.first().id)
+    assertContains(findings.first().message, "DAOs must not import service packages")
   }
 
   @Test

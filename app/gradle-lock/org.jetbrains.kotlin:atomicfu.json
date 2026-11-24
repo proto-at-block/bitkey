@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:atomicfu",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "atomicfu-2.2.20-gradle813.jar": "545a68e2f7e3a8b7da018d0f9b20599e0e65986677bca06334bd469c58081ced"
+                        "atomicfu-2.4.21-gradle96.jar": "0a249cd2c1f06b56362695e1a46755c9b19adc219cf5d068717466a7ff42eae4"
                     }
                 }
             ],

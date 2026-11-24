@@ -222,6 +222,30 @@ class SignTransactionNfcSessionUiStateMachineImplTests : FunSpec({
     }
   }
 
+  test("lost connection keeps the tap prompt device name") {
+    val transactGate = nfcTransactor.pauseNextTransact()
+    nfcTransactor.transactResult = Err(NfcException.Timeout())
+
+    stateMachine.test(props.copy(tapPromptDeviceName = "old Bitkey")) {
+      awaitBody<SignTransactionNfcBodyModel> {
+        status.shouldBeTypeOf<Searching>()
+        tapPromptDeviceName.shouldBe("old Bitkey")
+      }
+
+      nfcTransactor.transactCalls.awaitItem()
+        .shouldBeTypeOf<NfcSession.Parameters>()
+        .onTagDisconnected()
+
+      awaitBody<SignTransactionNfcBodyModel> {
+        status.shouldBeTypeOf<LostConnection>()
+        tapPromptDeviceName.shouldBe("old Bitkey")
+      }
+
+      transactGate.complete(Unit)
+      onErrorCalls.awaitItem().shouldBeTypeOf<NfcException.Timeout>()
+    }
+  }
+
   test("cancel button invokes onBack") {
     nfcTransactor.transactResult = Err(NfcException.Timeout())
 

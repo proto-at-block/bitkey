@@ -17,6 +17,7 @@ kotlin {
         implementation(projects.domain.f8eClientPublic)
         implementation(projects.domain.featureFlagPublic)
         implementation(projects.libs.platformPublic)
+        implementation(projects.domain.walletPublic)
         // TODO: break impl dependency.
         implementation(projects.domain.f8eClientImpl)
       }
@@ -32,6 +33,7 @@ kotlin {
         implementation(projects.libs.testingPublic)
         implementation(projects.libs.timeFake)
         implementation(projects.domain.workerFake)
+        implementation(projects.domain.walletFake)
       }
     }
   }

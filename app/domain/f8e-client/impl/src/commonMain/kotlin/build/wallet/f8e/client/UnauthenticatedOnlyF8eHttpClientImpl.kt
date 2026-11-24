@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.*
 @BitkeyInject(AppScope::class)
 class UnauthenticatedOnlyF8eHttpClientImpl(
   appCoroutineScope: CoroutineScope,
-  private val unauthenticatedF8eHttpClientFactory: UnauthenticatedF8eHttpClientFactory,
+  unauthenticatedF8eHttpClientFactory: UnauthenticatedF8eHttpClientFactory,
 ) : UnauthenticatedF8eHttpClient {
   private val httpClient = appCoroutineScope.async(Dispatchers.IO, start = LAZY) {
     unauthenticatedF8eHttpClientFactory.createClient()

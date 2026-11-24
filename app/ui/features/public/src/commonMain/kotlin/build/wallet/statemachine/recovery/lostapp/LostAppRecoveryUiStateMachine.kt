@@ -32,6 +32,7 @@ data class LostAppRecoveryUiProps(
   val cloudBackups: List<CloudBackup>,
   val activeRecovery: StillRecovering?,
   val onRollback: () -> Unit,
+  val onImportEmergencyExitKit: (() -> Unit)?,
   val goToLiteAccountCreation: () -> Unit,
 )
 
@@ -49,6 +50,7 @@ class LostAppRecoveryUiStateMachineImpl(
           InitiatingLostAppRecoveryUiProps(
             cloudBackups = props.cloudBackups,
             onRollback = props.onRollback,
+            onImportEmergencyExitKit = props.onImportEmergencyExitKit,
             goToLiteAccountCreation = props.goToLiteAccountCreation
           )
         )

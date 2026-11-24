@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:sqlite-3-30-dialect",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "sqlite-3-30-dialect-2.0.2.jar": "ba59bbcf749d41001464ec519131b5c8af50cef8f309580b007a0cde91caef6e"
+                        "sqlite-3-30-dialect-2.3.2.jar": "fe222a8e53061b6827d66efc4a71dc4c60bab4ad9c26538ae668a5e9c32436ac"
                     }
                 }
             ],

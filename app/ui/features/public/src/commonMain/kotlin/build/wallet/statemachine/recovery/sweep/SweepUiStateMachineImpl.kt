@@ -37,6 +37,7 @@ import build.wallet.statemachine.send.*
 import build.wallet.statemachine.send.signtransaction.SignTransactionNfcSessionUiProps
 import build.wallet.statemachine.send.signtransaction.SignTransactionNfcSessionUiStateMachine
 import build.wallet.statemachine.walletmigration.PrivateWalletMigrationAppSegment
+import build.wallet.statemachine.walletmigration.W3_UPGRADE_OLD_BITKEY
 import com.github.michaelbull.result.onFailure
 import com.github.michaelbull.result.onSuccess
 
@@ -100,7 +101,7 @@ class SweepUiStateMachineImpl(
         id = props.sweepContext.screenIds.help,
         presentationStyle = props.presentationStyle,
         onLearnMore = {
-          screenState = ScreenState.ShowingLearnMore("https://support.bitkey.world/hc/en-us/articles/28019865146516-How-do-I-access-funds-sent-to-a-previously-created-Bitkey-address")
+          screenState = ScreenState.ShowingLearnMore("https://support.bitkey.world/hc/articles/28019865146516-How-do-I-access-funds-sent-to-a-previously-created-Bitkey-address")
         },
         onBack = { screenState = ScreenState.ShowingSweepState }
       )
@@ -470,6 +471,11 @@ class SweepUiStateMachineImpl(
         },
         requiredHardwareType = if (props.sweepContext is SweepContext.W3Upgrade) {
           HardwareType.W1
+        } else {
+          null
+        },
+        tapPromptDeviceName = if (props.sweepContext is SweepContext.W3Upgrade) {
+          W3_UPGRADE_OLD_BITKEY
         } else {
           null
         },

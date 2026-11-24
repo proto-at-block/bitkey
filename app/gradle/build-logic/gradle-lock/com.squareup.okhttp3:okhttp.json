@@ -2,11 +2,11 @@
     "module-identifier": "com.squareup.okhttp3:okhttp",
     "components": [
         {
-            "version": "4.8.0",
+            "version": "4.12.0",
             "variants": [
                 {
                     "artifacts": {
-                        "okhttp-4.8.0.jar": "04d68254c5216d059504d97e2cf2f8ba7922453059701a5adc65652809dd1599"
+                        "okhttp-4.12.0.jar": "b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0"
                     }
                 }
             ],

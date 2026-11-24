@@ -67,13 +67,14 @@ suspend inline fun <reified PropsT : Any> ReceiveTurbine<ScreenModel>.awaitUntil
   id: String? = null,
   validate: PropsT.() -> Unit,
 ): PropsT {
-  val body = awaitUntilScreenWithBody<BodyModelMock<PropsT>>(matchingBody = { body ->
-    body is BodyModelMock<*> &&
-      body.latestProps is PropsT &&
-      (id == null || body.id == id)
-  }).body as BodyModelMock<PropsT>
-  validate(body.latestProps)
-  return body.latestProps
+  // Match on BodyModelMock<*>: the props type is only known after the `is PropsT` check, and
+  // Kotlin/Native casts `latestProps` to PropsT on read when the body is typed BodyModelMock<PropsT>.
+  val body = awaitUntilScreenWithBody<BodyModelMock<*>>(matchingBody = { body ->
+    body.latestProps is PropsT && (id == null || body.id == id)
+  }).body as BodyModelMock<*>
+  val props = body.latestProps as PropsT
+  validate(props)
+  return props
 }
 
 /**

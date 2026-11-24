@@ -854,7 +854,7 @@ class SweepUiStateMachineImplTests : FunSpec({
       }
 
       inAppBrowserNavigator.onOpenCalls.awaitItem()
-        .shouldBe("https://support.bitkey.world/hc/en-us/articles/28019865146516-How-do-I-access-funds-sent-to-a-previously-created-Bitkey-address")
+        .shouldBe("https://support.bitkey.world/hc/articles/28019865146516-How-do-I-access-funds-sent-to-a-previously-created-Bitkey-address")
       inAppBrowserNavigator.onCloseCallback.shouldNotBeNull().invoke()
 
       awaitBody<FormBodyModel>()

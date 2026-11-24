@@ -32,8 +32,8 @@ class BitcoinPriceCardUiStateMachineImpl(
   private val bitcoinPriceCardPreference: BitcoinPriceCardPreference,
   private val moneyDisplayFormatter: MoneyDisplayFormatter,
   private val chartDataFetcherService: ChartDataFetcherService,
-  private val fiatCurrencyPreferenceRepository: FiatCurrencyPreferenceRepository,
-  private val currencyConverter: CurrencyConverter,
+  fiatCurrencyPreferenceRepository: FiatCurrencyPreferenceRepository,
+  currencyConverter: CurrencyConverter,
   private val chartRangePreference: ChartRangePreference,
 ) : BitcoinPriceCardUiStateMachine {
   private val dataFlow = MutableStateFlow<ImmutableList<DataPoint>>(emptyImmutableList())

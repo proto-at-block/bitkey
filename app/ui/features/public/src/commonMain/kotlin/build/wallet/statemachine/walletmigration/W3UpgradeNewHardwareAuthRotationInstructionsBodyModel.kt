@@ -44,7 +44,7 @@ data class W3UpgradeNewHardwareAuthRotationInstructionsBodyModel(
       newHardwareAuthRotationInstructionListGroup()
     ),
     primaryButton = ButtonModel.BitkeyInteractionButtonModel(
-      text = "Continue",
+      text = "Continue with new Bitkey",
       size = ButtonModel.Size.Footer,
       onClick = StandardClick(onContinue)
     )

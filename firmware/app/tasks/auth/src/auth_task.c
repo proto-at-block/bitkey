@@ -28,6 +28,7 @@
 
 typedef struct {
   volatile bool enrollment_in_progress;
+  volatile auth_enrollment_policy_t policy;
   volatile secure_bool_t enroll_ok;
   volatile bio_template_id_t index;
   char label[BIO_LABEL_MAX_LEN];
@@ -38,6 +39,8 @@ static struct {
   rtos_thread_t* matching_thread_handle;
   rtos_queue_t* queue;
   enrollment_ctx_t current_enrollment_ctx;
+  // The policy of the enrollment that the sensor runs. A start can replace the context meanwhile.
+  auth_enrollment_policy_t running_policy;
   bio_enroll_stats_t enroll_stats;
   uint32_t timestamp;
 } auth_priv SHARED_TASK_DATA = {
@@ -46,10 +49,12 @@ static struct {
   .current_enrollment_ctx =
     {
       .enrollment_in_progress = false,
+      .policy = {.runs_while_locked = SECURE_FALSE},
       .enroll_ok = SECURE_FALSE,
       .index = BIO_TEMPLATE_ID_INVALID,
       .label = {0},
     },
+  .running_policy = {.runs_while_locked = SECURE_FALSE},
   .enroll_stats = {0},
   .timestamp = 0,
 };
@@ -118,16 +123,7 @@ static void finger_down_animation(void) {
   }
 }
 
-static void lock_animation(bool previously_authenticated) {
-  if (!previously_authenticated) {
-    // Don't play any animation if the device was already locked when
-    // this function was called.
-    return;
-  }
-
-  // TODO(W-4580)
-  UI_SET_IDLE_STATE(UI_EVENT_NO_IDLE);  // Clear idle state
-
+static void lock_animation(void) {
   // Use specific lock events based on context
   if (fwup_in_progress()) {
     UI_SHOW_EVENT(UI_EVENT_AUTH_LOCKED_FROM_FWUP);
@@ -136,20 +132,60 @@ static void lock_animation(bool previously_authenticated) {
   } else {
     UI_SHOW_EVENT(UI_EVENT_AUTH_LOCKED);
   }
+
+  // TODO(W-4580)
+  // After the event, so that the LEDs do not go off before the lock animation starts.
+  UI_SET_IDLE_STATE(UI_EVENT_NO_IDLE);
 }
 
 // Callback: called when device locks (from lib/auth)
-static void on_lock(bool show_animation) {
+static void on_lock(bool show_animation, bool was_authenticated) {
   if (show_animation) {
-    lock_animation(true);
+    lock_animation();
+  }
+  // End a session-bound enrollment on the auth main thread, in order with the start handlers.
+  // Don't block the lock source. If the queue is full, the next press is rejected instead.
+  if (was_authenticated &&
+      !ipc_send_opt(auth_port, NULL, 0, IPC_AUTH_LOCKED, (ipc_options_t){.timeout_ms = 0})) {
+    LOGW("Auth queue full on lock");
   }
   ipc_send_empty(key_manager_port, IPC_KEY_MANAGER_CLEAR_DERIVED_KEY_CACHE);
+}
+
+// Callback: each enrollment press is user activity, so restart the lock and power-off timers.
+// Reject the press if the session that the enrollment is bound to has ended.
+static secure_bool_t on_enrollment_finger_press(void) {
+  (void)refresh_auth();
+  sleep_refresh_power_timer();
+  return auth_enrollment_may_continue(auth_priv.running_policy);
+}
+
+// Ends the current enrollment, unless it runs while locked or the device is unlocked again.
+static NO_OPTIMIZE void handle_locked(void) {
+  if (!auth_priv.current_enrollment_ctx.enrollment_in_progress) {
+    return;
+  }
+
+  volatile secure_bool_t may_continue =
+    auth_enrollment_may_continue(auth_priv.current_enrollment_ctx.policy);
+  SECURE_IF_FAILIN(may_continue != SECURE_TRUE) {
+    auth_priv.current_enrollment_ctx.enrollment_in_progress = false;
+    bio_enroll_cancel();
+  }
 }
 
 // ========== Internal fingerprint command handlers ==========
 NO_OPTIMIZE void handle_start_fingerprint_enrollment_internal(ipc_ref_t* message) {
   auth_start_fingerprint_enrollment_internal_t* cmd =
     (auth_start_fingerprint_enrollment_internal_t*)message->object;
+
+  // Never arm a session-bound enrollment on a locked device.
+  volatile auth_enrollment_policy_t policy = auth_enrollment_policy(onboarding_complete);
+  volatile secure_bool_t may_start = auth_enrollment_may_continue(policy);
+  SECURE_IF_FAILIN(may_start != SECURE_TRUE) {
+    LOGW("Enroll start while locked");
+    return;
+  }
 
   // Cancel any in-progress enrollment before starting a new one
   if (auth_priv.current_enrollment_ctx.enrollment_in_progress) {
@@ -161,6 +197,7 @@ NO_OPTIMIZE void handle_start_fingerprint_enrollment_internal(ipc_ref_t* message
   // Set up enrollment context
   auth_priv.current_enrollment_ctx.index = cmd->index;
   SECURE_DO({ auth_priv.current_enrollment_ctx.enroll_ok = SECURE_FALSE; });
+  auth_priv.current_enrollment_ctx.policy = policy;
   auth_priv.current_enrollment_ctx.enrollment_in_progress = true;
   strncpy(auth_priv.current_enrollment_ctx.label, cmd->label, BIO_LABEL_MAX_LEN);
   auth_priv.current_enrollment_ctx.label[BIO_LABEL_MAX_LEN - 1] = '\0';
@@ -229,8 +266,14 @@ NO_OPTIMIZE void handle_delete_fingerprint_internal(ipc_ref_t* message) {
 
 void enroll_failed_animation(void) {
   if (onboarding_complete()) {
+    // A lock ended the enrollment, and lock_animation() already shows that.
+    const bool ended_by_lock =
+      auth_enrollment_may_continue(auth_priv.running_policy) != SECURE_TRUE;
+    if (!ended_by_lock) {
+      UI_SHOW_EVENT(UI_EVENT_ENROLLMENT_FAILED);
+    }
+    // After the event, as in lock_animation().
     UI_SET_IDLE_STATE(UI_EVENT_NO_IDLE);
-    UI_SHOW_EVENT(UI_EVENT_ENROLLMENT_FAILED);
   } else {
     UI_SET_IDLE_STATE(UI_EVENT_IDLE);
     UI_SHOW_EVENT(UI_EVENT_LED_CLEAR);
@@ -259,6 +302,16 @@ NO_OPTIMIZE void handle_start_fingerprint_enrollment(ipc_ref_t* message) {
 
   rsp->which_msg = fwpb_wallet_rsp_start_fingerprint_enrollment_rsp_tag;
 
+  // Never arm a session-bound enrollment on a locked device. It can lock after the command check.
+  volatile auth_enrollment_policy_t policy = auth_enrollment_policy(onboarding_complete);
+  volatile secure_bool_t may_start = auth_enrollment_may_continue(policy);
+  SECURE_IF_FAILIN(may_start != SECURE_TRUE) {
+    rsp->msg.start_fingerprint_enrollment_rsp.rsp_status =
+      fwpb_start_fingerprint_enrollment_rsp_start_fingerprint_enrollment_rsp_status_UNAUTHENTICATED;
+    proto_send_rsp(cmd, rsp);
+    return;
+  }
+
   if (!cmd->msg.start_fingerprint_enrollment_cmd.has_handle) {
     auth_priv.current_enrollment_ctx.index = 0;
     memset(auth_priv.current_enrollment_ctx.label, 0, BIO_LABEL_MAX_LEN);
@@ -273,6 +326,7 @@ NO_OPTIMIZE void handle_start_fingerprint_enrollment(ipc_ref_t* message) {
                                               sizeof(auth_priv.current_enrollment_ctx.label));
 
   SECURE_DO({ auth_priv.current_enrollment_ctx.enroll_ok = SECURE_FALSE; });
+  auth_priv.current_enrollment_ctx.policy = policy;
   auth_priv.current_enrollment_ctx.enrollment_in_progress = true;
 
   UI_SHOW_EVENT(UI_EVENT_ENROLLMENT_START);
@@ -758,6 +812,10 @@ void auth_main_thread(void* UNUSED(args)) {
         handle_cancel_fingerprint_enrollment_internal(&message);
         break;
       }
+      case IPC_AUTH_LOCKED: {
+        handle_locked();
+        break;
+      }
       case IPC_AUTH_DELETE_FINGERPRINT_INTERNAL: {
         handle_delete_fingerprint_internal(&message);
         break;
@@ -799,10 +857,11 @@ NO_OPTIMIZE void auth_matching_thread(void* UNUSED(args)) {
     if (auth_priv.current_enrollment_ctx.enrollment_in_progress &&
         auth_priv.current_enrollment_ctx.index !=
           BIO_TEMPLATE_ID_INVALID) {  // Fingerprint enrollment
+      auth_priv.running_policy = auth_priv.current_enrollment_ctx.policy;
       SECURE_DO_ONCE({
-        bool res =
-          bio_enroll_finger(auth_priv.current_enrollment_ctx.index,
-                            auth_priv.current_enrollment_ctx.label, &auth_priv.enroll_stats);
+        bool res = bio_enroll_finger(auth_priv.current_enrollment_ctx.index,
+                                     auth_priv.current_enrollment_ctx.label,
+                                     &auth_priv.enroll_stats, on_enrollment_finger_press);
         SECURE_IF_FAILOUT(res == true) { auth_priv.current_enrollment_ctx.enroll_ok = SECURE_TRUE; }
         else {
           auth_priv.current_enrollment_ctx.enroll_ok = SECURE_FALSE;
@@ -823,8 +882,7 @@ NO_OPTIMIZE void auth_matching_thread(void* UNUSED(args)) {
         // of the fingerprint reset flow. This does nothing if there is no persisted grant request.
         grant_protocol_delete_outstanding_request();
 
-        // If enrollment was successful, then unlock the device.
-        set_authenticated_via_fingerprint(used_index);
+        auth_complete_enrollment(auth_priv.running_policy, used_index);
 
         // Clear the enrollment rest animation now that enrollment is complete
         UI_SET_IDLE_STATE(UI_EVENT_NO_IDLE);

@@ -301,7 +301,11 @@ private class DeviceTokenProviderMock: DeviceTokenProvider {
 private class EventTrackerMock: EventTracker {
 
     public var trackCalls = [Action]()
-    func track(action: Action, context _: EventTrackerContext?) {
+    func track(
+        action: Action,
+        context _: EventTrackerContext?,
+        eventTime _: Kotlinx_datetimeInstant?
+    ) {
         trackCalls.append(action)
     }
 
@@ -310,6 +314,10 @@ private class EventTrackerMock: EventTracker {
     func track(eventTrackerScreenInfo _: EventTrackerScreenInfo) { fatalError() }
 
     func track(eventTrackerFingerprintScanStatsInfo _: EventTrackerFingerprintScanStatsInfo) {
+        fatalError()
+    }
+
+    func track(eventTrackerHardwareBatteryInfo _: EventTrackerHardwareBatteryInfo) {
         fatalError()
     }
 

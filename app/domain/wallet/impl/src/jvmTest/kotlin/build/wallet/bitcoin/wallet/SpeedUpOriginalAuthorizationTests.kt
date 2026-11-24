@@ -9,6 +9,7 @@ import build.wallet.bitcoin.descriptor.BitcoinDescriptor
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimatorMock
 import build.wallet.bitcoin.fees.FeePolicy
 import build.wallet.bitcoin.fees.FeeRate
+import build.wallet.bitcoin.metadata.FrozenOutPointsReaderFake
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
 import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod
 import build.wallet.coroutines.turbine.turbines
@@ -91,6 +92,7 @@ class SpeedUpOriginalAuthorizationTests : FunSpec({
       bdkTransactionMapperV2 = UnusedTransactionMapper,
       bdkWalletSyncerV2 = walletSyncer,
       bdk2InitialSyncCompletionDao = Bdk2InitialSyncCompletionDaoImpl(KeyValueStoreFactoryFake()),
+      bdk2ReservedChangeDao = Bdk2ReservedChangeDaoImpl(KeyValueStoreFactoryFake()),
       bitcoinFeeRateEstimator = BitcoinFeeRateEstimatorMock(),
       walletDescriptor = SpendingWalletDescriptor(
         identifier = "original-authorization-test",
@@ -99,7 +101,8 @@ class SpeedUpOriginalAuthorizationTests : FunSpec({
         changeDescriptor = BitcoinDescriptor.Spending(descriptor(1))
       ),
       feeBumpVerifier = FeeBumpVerifierImpl(),
-      speedUpVerificationFeatureFlag = speedUpVerificationFeatureFlag
+      speedUpVerificationFeatureFlag = speedUpVerificationFeatureFlag,
+      frozenOutPointsReader = FrozenOutPointsReaderFake()
     )
     return bdkWallet to spendingWallet
   }
@@ -237,7 +240,10 @@ private object UnusedTransactionMapper : BdkTransactionMapperV2 {
     networkType: BitcoinNetworkType,
   ) = error("Not used in these tests")
 
-  override fun createUtxo(localOutput: uniffi.bdk.LocalOutput) = error("Not used in these tests")
+  override fun createUtxo(
+    localOutput: uniffi.bdk.LocalOutput,
+    isCoinbase: Boolean,
+  ) = error("Not used in these tests")
 }
 
 private fun List<UByte>.toHex() = joinToString("") { it.toString(16).padStart(2, '0') }

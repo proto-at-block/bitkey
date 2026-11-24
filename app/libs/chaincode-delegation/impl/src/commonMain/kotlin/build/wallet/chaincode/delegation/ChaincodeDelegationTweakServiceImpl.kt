@@ -19,9 +19,37 @@ import kotlinx.coroutines.flow.first
 @BitkeyInject(AppScope::class)
 class ChaincodeDelegationTweakServiceImpl(
   private val psbtUtils: PsbtUtils,
+  private val changeCommitmentService: ChangeCommitmentService,
   private val appPrivateKeyDao: AppPrivateKeyDao,
   private val keyboxDao: KeyboxDao,
 ) : ChaincodeDelegationTweakService {
+  override suspend fun psbtWithTweaksAndChangeProofs(
+    psbt: Psbt,
+    appSpendingPrivateKey: ExtendedPrivateKey,
+    spendingKeyset: SpendingKeyset,
+    commitment: ChangeCommitmentState?,
+  ): Result<Psbt, ChaincodeDelegationError> = coroutineBinding {
+    val activeCommitment = ensureNotNull(commitment) {
+      changeCommitmentService.clearChangeCommitmentCache()
+      ChaincodeDelegationError.ChangeCommitmentMissing(null, "No active change commitment")
+    }
+    val tweaked = psbtWithTweaks(psbt, appSpendingPrivateKey, spendingKeyset).bind()
+    val serverRootXpub = ensureNotNull(spendingKeyset.f8eSpendingKeyset.privateWalletRootXpub) {
+      ChaincodeDelegationError.ServerRootXpubMissing(null, "Server root xpub is missing.")
+    }
+    val proved = changeCommitmentService.psbtWithChangeProofs(
+      psbt = tweaked,
+      keyset = ChangeCommitmentKeyset(
+        keysetId = spendingKeyset.f8eSpendingKeyset.keysetId,
+        appAccountDpub = spendingKeyset.appKey.key,
+        serverRootXpub = serverRootXpub,
+        hwAccountDpub = spendingKeyset.hardwareKey.key
+      ),
+      commitment = activeCommitment
+    ).result.bind()
+    psbt.copy(base64 = proved)
+  }
+
   override suspend fun psbtWithTweaks(psbt: Psbt): Result<Psbt, ChaincodeDelegationError> =
     coroutineBinding {
       val keybox = keyboxDao

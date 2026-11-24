@@ -12,8 +12,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement.Center
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,6 +46,7 @@ import build.wallet.statemachine.send.TransferAmountBodyModel
 import build.wallet.statemachine.send.amountentry.SmartBarModel
 import build.wallet.ui.app.core.form.FormScreen
 import build.wallet.ui.components.amount.AmountEntryKeypadFeedback
+import build.wallet.ui.components.amount.AmountEntryTwoPaneScreen
 import build.wallet.ui.components.amount.AnimatedHeroAmount
 import build.wallet.ui.components.amount.amountEntryKeypadFeedback
 import build.wallet.ui.components.amount.rememberAmountEntryShakeOffset
@@ -56,6 +59,8 @@ import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
 import build.wallet.ui.components.label.LabelTreatment.Disabled
 import build.wallet.ui.components.label.LabelTreatment.Primary
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.layoutWidthClass
 import build.wallet.ui.components.toolbar.AmountEntryToolbar
 import build.wallet.ui.components.toolbar.amountEntryBackgroundColor
 import build.wallet.ui.components.toolbar.rememberConditionally
@@ -131,24 +136,148 @@ fun TransferAmountScreen(
       hapticsEffect = HapticsEffect.Reject
     )
 
-  FormScreen(
-    modifier = modifier,
-    onBack = model.onBack,
-    background = backgroundColor,
-    horizontalPadding = 0, // Manually apply padding so keypad can extend to edges
-    toolbarContent = {
-      AmountEntryToolbar(
-        modifier = Modifier.padding(horizontal = horizontalPadding),
-        model = model.toolbar
+  BoxWithConstraints(modifier = modifier) {
+    if (layoutWidthClass == LayoutWidthClass.Expanded) {
+      TransferAmountTwoPaneScreen(
+        model = model,
+        amountSwapController = amountSwapController,
+        amountShakeOffsetPx = amountShakeOffsetPx,
+        onSwapClick =
+          model.onSwapCurrencyClick?.let { onSwapCurrencyClick ->
+            {
+              lastKeypadFeedback = null
+              amountSwapController.prepareForSwap()
+              onSwapCurrencyClick()
+            }
+          },
+        hapticsEffectForButtonPress = { keypadButton ->
+          feedbackForKeypadButton(keypadButton).hapticsEffect
+        },
+        onKeypadButtonPressed = {
+          lastKeypadFeedback = feedbackForKeypadButton(it)
+          keypadPressCount += 1
+        }
       )
-    },
-    mainContent = {
-      Spacer(Modifier.weight(1F))
+    } else {
+      FormScreen(
+        modifier = Modifier.fillMaxSize(),
+        onBack = model.onBack,
+        background = backgroundColor,
+        horizontalPadding = 0, // Manually apply padding so keypad can extend to edges
+        toolbarContent = {
+          AmountEntryToolbar(
+            modifier = Modifier.padding(horizontal = horizontalPadding),
+            model = model.toolbar
+          )
+        },
+        mainContent = {
+          Spacer(Modifier.weight(1F))
+          Box(
+            modifier =
+              Modifier.align(CenterHorizontally)
+                .graphicsLayer { translationX = amountShakeOffsetPx }
+                .padding(horizontal = 20.dp)
+                .thenIf(amountSwapController.activeAmountSwap == null) { Modifier.clipToBounds() }
+          ) {
+            AnimatedHeroAmount(
+              modifier =
+                Modifier.graphicsLayer {
+                  alpha = if (amountSwapController.activeAmountSwap != null) 0f else 1f
+                },
+              primaryAmount = model.amountModel.primaryAmount,
+              primaryAmountGhostedSubstringRange = model.amountModel.primaryAmountGhostedSubstringRange,
+              primaryAmountAnimationResetKey = amountSwapController.primaryAmountAnimationResetKey,
+              primaryAmountLabelType = LabelType.Display1,
+              contextLine = model.amountModel.secondaryAmount,
+              contextLineTreatment = model.amountContextLineTreatment,
+              centerContent = true,
+              disabled = model.amountDisabled,
+              onContextLineInfoClick = model.onAmountContextLineInfoClick,
+              onSwapClick =
+                model.onSwapCurrencyClick?.let { onSwapCurrencyClick ->
+                  {
+                    lastKeypadFeedback = null
+                    amountSwapController.prepareForSwap()
+                    onSwapCurrencyClick()
+                  }
+                }
+            )
+            amountSwapController.activeAmountSwap?.let { amountSwap ->
+              AnimatedAmountSwap(
+                sourcePrimaryAmount = amountSwap.sourcePrimaryAmount,
+                sourceSecondaryAmount = amountSwap.sourceSecondaryAmount,
+                targetPrimaryAmount = amountSwap.targetPrimaryAmount,
+                targetSecondaryAmount = amountSwap.targetSecondaryAmount,
+                contextLineTreatment = amountSwap.contextLineTreatment,
+                disabled = amountSwap.disabled,
+                showSwapIcon = amountSwap.showSwapIcon,
+                shouldAnimate = amountSwap.shouldAnimate,
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+          }
+
+          Spacer(Modifier.weight(1F))
+
+          if (model.useSmartBar) {
+            SmartBar(
+              modifier = Modifier
+                .align(CenterHorizontally)
+                .padding(bottom = 16.dp),
+              model = model.smartBarModel
+            )
+          } else {
+            Spacer(Modifier.height(16.dp))
+          }
+
+          Keypad(
+            modifier =
+              Modifier.padding(horizontal = horizontalPadding),
+            showDecimal = model.keypadModel.showDecimal,
+            hapticsEffectForButtonPress = {
+                keypadButton ->
+              feedbackForKeypadButton(keypadButton).hapticsEffect
+            },
+            onButtonPress = rememberTrackingKeypadPresses(model.keypadModel, onKeypadButtonPressed = {
+              lastKeypadFeedback = feedbackForKeypadButton(it)
+              keypadPressCount += 1
+            })
+          )
+        },
+        footerContent = {
+          Button(
+            modifier = Modifier.padding(horizontal = horizontalPadding),
+            model = model.primaryButton
+          )
+        }
+      )
+    }
+  }
+}
+
+/**
+ * Expanded-window layout for [TransferAmountScreen]: the hero amount, currency swap and Smart Bar
+ * on the left, and the keypad with the Continue button on the right. Keypad and swap state are
+ * owned by [TransferAmountScreen] so they survive folding and unfolding.
+ */
+@Composable
+private fun TransferAmountTwoPaneScreen(
+  model: TransferAmountBodyModel,
+  amountSwapController: AmountSwapController,
+  amountShakeOffsetPx: Float,
+  onSwapClick: (() -> Unit)?,
+  hapticsEffectForButtonPress: (KeypadButton) -> HapticsEffect?,
+  onKeypadButtonPressed: (KeypadButton) -> Unit,
+) {
+  AmountEntryTwoPaneScreen(
+    modifier = Modifier.fillMaxSize(),
+    onBack = model.onBack,
+    toolbarModel = model.toolbar,
+    amountContent = {
       Box(
         modifier =
           Modifier.align(CenterHorizontally)
             .graphicsLayer { translationX = amountShakeOffsetPx }
-            .padding(horizontal = 20.dp)
             .thenIf(amountSwapController.activeAmountSwap == null) { Modifier.clipToBounds() }
       ) {
         AnimatedHeroAmount(
@@ -164,14 +293,8 @@ fun TransferAmountScreen(
           contextLineTreatment = model.amountContextLineTreatment,
           centerContent = true,
           disabled = model.amountDisabled,
-          onSwapClick =
-            model.onSwapCurrencyClick?.let { onSwapCurrencyClick ->
-              {
-                lastKeypadFeedback = null
-                amountSwapController.prepareForSwap()
-                onSwapCurrencyClick()
-              }
-            }
+          onContextLineInfoClick = model.onAmountContextLineInfoClick,
+          onSwapClick = onSwapClick
         )
         amountSwapController.activeAmountSwap?.let { amountSwap ->
           AnimatedAmountSwap(
@@ -188,38 +311,25 @@ fun TransferAmountScreen(
         }
       }
 
-      Spacer(Modifier.weight(1F))
-
       if (model.useSmartBar) {
+        // Always reserves its height, so the centered amount doesn't jump when it appears.
         SmartBar(
           modifier = Modifier
             .align(CenterHorizontally)
-            .padding(bottom = 16.dp),
+            .padding(top = 16.dp),
           model = model.smartBarModel
         )
-      } else {
-        Spacer(Modifier.height(16.dp))
       }
-
+    },
+    keypadContent = {
       Keypad(
-        modifier =
-          Modifier.padding(horizontal = horizontalPadding),
         showDecimal = model.keypadModel.showDecimal,
-        hapticsEffectForButtonPress = {
-            keypadButton ->
-          feedbackForKeypadButton(keypadButton).hapticsEffect
-        },
-        onButtonPress = rememberTrackingKeypadPresses(model.keypadModel, onKeypadButtonPressed = {
-          lastKeypadFeedback = feedbackForKeypadButton(it)
-          keypadPressCount += 1
-        })
+        hapticsEffectForButtonPress = hapticsEffectForButtonPress,
+        onButtonPress = rememberTrackingKeypadPresses(model.keypadModel, onKeypadButtonPressed)
       )
     },
     footerContent = {
-      Button(
-        modifier = Modifier.padding(horizontal = horizontalPadding),
-        model = model.primaryButton
-      )
+      Button(model = model.primaryButton)
     }
   )
 }

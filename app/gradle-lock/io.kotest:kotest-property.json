@@ -2,11 +2,11 @@
     "module-identifier": "io.kotest:kotest-property",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-property-metadata-6.0.0.M1.jar": "31357578f4c92598d90b4ae9d60770d19ff40f82edf8ffe926b77050a0a673fd"
+                        "kotest-property-metadata-6.2.6.jar": "0a6b99dabd280e86f70f803a6262e377cec934a2b1abce28f7f98fc388fed081"
                     }
                 }
             ],

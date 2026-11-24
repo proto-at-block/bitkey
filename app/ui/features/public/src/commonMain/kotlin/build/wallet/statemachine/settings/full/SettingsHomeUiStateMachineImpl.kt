@@ -9,9 +9,17 @@ import build.wallet.bitkey.account.FullAccount
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
 import build.wallet.feature.flags.AppKeyWalletFeatureFlag
+import build.wallet.feature.flags.CoinControlFeatureFlag
+import build.wallet.feature.flags.PartnerCountryFeatureFlag
+import build.wallet.partnerships.PartnerCountryPreference
+import build.wallet.partnerships.PartnerCountryPreferenceRepository
 import build.wallet.platform.config.AppVariant
 import build.wallet.statemachine.biometric.BiometricSettingScreen
 import build.wallet.statemachine.cloud.health.CloudBackupHealthDashboardScreen
+import build.wallet.statemachine.coincontrol.labels.CoinLabelsUiProps
+import build.wallet.statemachine.coincontrol.labels.CoinLabelsUiStateMachine
+import build.wallet.statemachine.coincontrol.management.UtxoManagementUiProps
+import build.wallet.statemachine.coincontrol.management.UtxoManagementUiStateMachine
 import build.wallet.statemachine.core.ScreenModel
 import build.wallet.statemachine.dev.DebugMenuScreen
 import build.wallet.statemachine.export.ExportToolsUiProps
@@ -30,6 +38,8 @@ import build.wallet.statemachine.recovery.cloud.RotateAuthKeyUIStateMachineProps
 import build.wallet.statemachine.recovery.socrec.TrustedContactManagementScreen
 import build.wallet.statemachine.settings.SettingsListUiProps
 import build.wallet.statemachine.settings.SettingsListUiStateMachine
+import build.wallet.statemachine.settings.country.PartnerCountryProps
+import build.wallet.statemachine.settings.country.PartnerCountryUiStateMachine
 import build.wallet.statemachine.settings.full.SettingsHomeUiStateMachineImpl.SettingsListState.*
 import build.wallet.statemachine.settings.full.appkeywallet.AppKeyWalletUiProps
 import build.wallet.statemachine.settings.full.appkeywallet.AppKeyWalletUiStateMachine
@@ -47,6 +57,7 @@ import build.wallet.statemachine.utxo.UtxoConsolidationUiStateMachine
 import build.wallet.statemachine.walletmigration.PrivateWalletMigrationUiProps
 import build.wallet.statemachine.walletmigration.PrivateWalletMigrationUiStateMachine
 import build.wallet.ui.model.alert.ButtonAlertModel
+import com.github.michaelbull.result.getOr
 
 @BitkeyInject(ActivityScope::class)
 class SettingsHomeUiStateMachineImpl(
@@ -67,13 +78,30 @@ class SettingsHomeUiStateMachineImpl(
   private val privateWalletMigrationUiStateMachine: PrivateWalletMigrationUiStateMachine,
   private val appKeyWalletFeatureFlag: AppKeyWalletFeatureFlag,
   private val appKeyWalletUiStateMachine: AppKeyWalletUiStateMachine,
+  private val partnerCountryUiStateMachine: PartnerCountryUiStateMachine,
+  private val partnerCountryFeatureFlag: PartnerCountryFeatureFlag,
+  private val partnerCountryPreferenceRepository: PartnerCountryPreferenceRepository,
+  private val coinControlFeatureFlag: CoinControlFeatureFlag,
+  private val coinLabelsUiStateMachine: CoinLabelsUiStateMachine,
+  private val utxoManagementUiStateMachine: UtxoManagementUiStateMachine,
 ) : SettingsHomeUiStateMachine {
   @Composable
   override fun model(props: SettingsHomeUiProps): ScreenModel {
     var state: SettingsListState by remember {
       mutableStateOf(props.settingsListState ?: ShowingAllSettingsUiState)
     }
-    val appKeyWalletEnabled by appKeyWalletFeatureFlag.flagValue().collectAsState()
+    val appKeyWalletEnabled by remember { appKeyWalletFeatureFlag.flagValue() }.collectAsState()
+    val partnerCountryEnabled by remember { partnerCountryFeatureFlag.flagValue() }.collectAsState()
+    val coinControlEnabled by remember { coinControlFeatureFlag.flagValue() }.collectAsState()
+    var partnerCountryPreference: PartnerCountryPreference by remember {
+      mutableStateOf(PartnerCountryPreference.System)
+    }
+    LaunchedEffect(state) {
+      if (state == ShowingAllSettingsUiState) {
+        partnerCountryPreference = partnerCountryPreferenceRepository.get()
+          .getOr(PartnerCountryPreference.System)
+      }
+    }
 
     return when (state) {
       is ShowingAllSettingsUiState -> {
@@ -95,6 +123,11 @@ class SettingsHomeUiStateMachineImpl(
                       }.takeIf { appKeyWalletEnabled.value },
                       SettingsListUiProps.SettingsListRow.AppearancePreference {
                         state = ShowingAppearancePreferenceUiState
+                      },
+                      SettingsListUiProps.SettingsListRow.PartnerCountry {
+                        state = ShowingPartnerCountryUiState
+                      }.takeIf {
+                        partnerCountryEnabled.value || partnerCountryPreference is PartnerCountryPreference.Selected
                       },
                       SettingsListUiProps.SettingsListRow.HelpCenter {
                         state = ShowingHelpCenterUiState
@@ -119,7 +152,10 @@ class SettingsHomeUiStateMachineImpl(
                       }.takeIf { appVariant.showDebugMenu },
                       SettingsListUiProps.SettingsListRow.UtxoConsolidation {
                         state = ShowingUtxoConsolidationUiState
-                      },
+                      }.takeIf { !coinControlEnabled.value },
+                      SettingsListUiProps.SettingsListRow.UtxoManagement {
+                        state = ShowingUtxoManagementUiState
+                      }.takeIf { coinControlEnabled.value },
                       SettingsListUiProps.SettingsListRow.InheritanceManagement {
                         state = ShowingInheritanceUiState(ManagingInheritanceTab.Beneficiaries)
                       },
@@ -203,6 +239,10 @@ class SettingsHomeUiStateMachineImpl(
             )
         )
 
+      is ShowingPartnerCountryUiState -> partnerCountryUiStateMachine.model(
+        PartnerCountryProps(onBack = { state = ShowingAllSettingsUiState })
+      )
+
       is ShowingHelpCenterUiState ->
         helpCenterUiStateMachine.model(
           props =
@@ -261,6 +301,17 @@ class SettingsHomeUiStateMachineImpl(
           onBack = {
             state = ShowingAllSettingsUiState
           }
+        )
+      )
+      is ShowingCoinLabelsUiState -> coinLabelsUiStateMachine.model(
+        CoinLabelsUiProps(onBack = { state = ShowingUtxoManagementUiState })
+      )
+      is ShowingUtxoManagementUiState -> utxoManagementUiStateMachine.model(
+        UtxoManagementUiProps(
+          account = props.account as FullAccount,
+          onBack = { state = ShowingAllSettingsUiState },
+          onConsolidationSuccess = props.onBack,
+          onShowLabels = { state = ShowingCoinLabelsUiState }
         )
       )
       is ShowingInheritanceUiState -> inheritanceManagementUiStateMachine.model(
@@ -328,6 +379,8 @@ class SettingsHomeUiStateMachineImpl(
 
     data object ShowingAppearancePreferenceUiState : SettingsListState
 
+    data object ShowingPartnerCountryUiState : SettingsListState
+
     data object ShowingSendFeedbackUiState : SettingsListState
 
     data object ShowingHelpCenterUiState : SettingsListState
@@ -347,6 +400,12 @@ class SettingsHomeUiStateMachineImpl(
     data object ShowingBiometricSettingUiState : SettingsListState
 
     data object ShowingUtxoConsolidationUiState : SettingsListState
+
+    /** Showing label management, opened from UTXO Management's Labels row. */
+    data object ShowingCoinLabelsUiState : SettingsListState
+
+    /** Showing consolidation and coin control, while coin control is available. */
+    data object ShowingUtxoManagementUiState : SettingsListState
 
     data class ShowingInheritanceUiState(
       val selectedTab: ManagingInheritanceTab,

@@ -25,7 +25,7 @@ interface FirmwareDownloaderProvider {
 @BitkeyInject(AppScope::class)
 class FirmwareDownloaderProviderImpl(
   @Impl private val firmwareDownloaderImpl: FirmwareDownloader,
-  @Fake private val firmwareDownloaderFake: FirmwareDownloader,
+  @Fake firmwareDownloaderFake: FirmwareDownloader,
   accountConfigService: AccountConfigService,
   appCoroutineScope: CoroutineScope,
 ) : FirmwareDownloaderProvider {

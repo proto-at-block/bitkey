@@ -239,3 +239,37 @@ val FadeAnimation: ContentTransform =
   fadeIn(
     animationSpec = tween(durationMillis = 600)
   ) togetherWith fadeOut(animationSpec = tween(durationMillis = 600))
+
+/**
+ * Fade-through timing for content that changes in place, such as a button's label: the old content
+ * fades out over 90ms, then the new content fades in over 210ms. The same timing as the shared-axis
+ * transitions above, without their movement.
+ */
+private const val FADE_THROUGH_OUT_MILLIS = 90
+private const val FADE_THROUGH_IN_MILLIS = 210
+
+/** The length of a fade-through, and of any size change that goes with it. */
+const val FADE_THROUGH_DURATION_MILLIS = FADE_THROUGH_OUT_MILLIS + FADE_THROUGH_IN_MILLIS
+
+/** Fades new content in after the old content has faded out. See [fadeThroughExit]. */
+fun fadeThroughEnter(): EnterTransition =
+  fadeIn(
+    animationSpec = tween(
+      durationMillis = FADE_THROUGH_IN_MILLIS,
+      delayMillis = FADE_THROUGH_OUT_MILLIS,
+      easing = LinearOutSlowInEasing
+    )
+  )
+
+/** Fades old content out before new content fades in. See [fadeThroughEnter]. */
+fun fadeThroughExit(): ExitTransition =
+  fadeOut(
+    animationSpec = tween(
+      durationMillis = FADE_THROUGH_OUT_MILLIS,
+      easing = FastOutLinearInEasing
+    )
+  )
+
+/** Resizes content over the length of a fade-through. */
+fun <T> fadeThroughSizeSpec(): FiniteAnimationSpec<T> =
+  tween(durationMillis = FADE_THROUGH_DURATION_MILLIS, easing = FastOutSlowInEasing)

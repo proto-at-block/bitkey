@@ -15,6 +15,7 @@ data class RemovingRelationshipUiProps(
   val account: FullAccount,
   val body: FormBodyModel,
   val recoveryEntity: RecoveryEntity,
+  val hasActiveClaim: Boolean,
   val onSuccess: () -> Unit,
   val onExit: () -> Unit,
 )

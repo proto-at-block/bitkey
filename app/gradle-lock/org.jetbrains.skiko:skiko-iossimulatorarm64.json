@@ -2,17 +2,17 @@
     "module-identifier": "org.jetbrains.skiko:skiko-iossimulatorarm64",
     "components": [
         {
-            "version": "0.9.37.3",
+            "version": "0.144.6",
             "variants": [
                 {
                     "artifacts": {
-                        "skiko-cinterop-uikit.klib": "d9e8db1d4ec3f330da8c24672eee54f560afc83fab68b685e812579246ded3d4",
-                        "skiko.klib": "900a0409beb56c6b08b2e263d3bbe2d7e8b2fc3a01552aa724622cb36ed85fa0"
+                        "skiko-iosSimulatorArm64Cinterop-uikitMain-0.144.6.klib": "c34567a780531e40b14d7e9a2f32304c99b2fd3c2d6604eddab192f3f269f585",
+                        "skiko-iosSimulatorArm64Main-0.144.6.klib": "e7128eb7d0891a679013028475428ee074744da17199227acdd40ab85c24bd18"
                     }
                 },
                 {
                     "artifacts": {
-                        "skiko-iossimulatorarm64-0.9.37.3-metadata.jar": "bd47e81a4454a11e77f65411c744911f9e42119a70ee0ff0a9a73ea2e8001671"
+                        "skiko-iossimulatorarm64-0.144.6-metadata.jar": "625a5dd8169a8938c53cd0e736dd7ccb6e2090577d8dded69b331d4eccdcc10b"
                     }
                 }
             ],

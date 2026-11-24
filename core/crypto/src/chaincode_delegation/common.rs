@@ -4,6 +4,7 @@ use bitcoin::secp256k1::{All, Scalar, Secp256k1};
 
 pub const PROPRIETARY_KEY_PREFIX: &[u8] = b"CCDT";
 pub const PROPRIETARY_KEY_SUBTYPE: u8 = 0;
+pub const PROPRIETARY_KEY_SUBTYPE_CHANGE_PROOF: u8 = 1;
 
 /// Computes the tweak for a given path, and returns the final, tweaked public key.
 pub fn tweak_from_path(

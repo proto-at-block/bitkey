@@ -23,3 +23,7 @@ SELECT * FROM gettingStartedTaskEntity;
 
 clearGettingStartedTasks:
 DELETE FROM gettingStartedTaskEntity;
+
+clearGettingStartedTasksWithState:
+DELETE FROM gettingStartedTaskEntity
+WHERE taskState = ?;

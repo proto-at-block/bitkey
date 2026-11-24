@@ -10,8 +10,8 @@ import build.wallet.bitcoin.address.BitcoinAddressInfo
 import build.wallet.bitcoin.balance.BitcoinBalance
 import build.wallet.bitcoin.bdk.*
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
-import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeePolicy
+import build.wallet.bitcoin.metadata.FrozenOutPointsReader
 import build.wallet.bitcoin.transactions.*
 import build.wallet.bitcoin.transactions.Psbt
 import build.wallet.bitcoin.wallet.SpendingWallet.PsbtConstructionMethod
@@ -30,6 +30,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.Instant
 import okio.ByteString.Companion.toByteString
 import uniffi.bdk.*
 import kotlin.coroutines.CoroutineContext
@@ -39,6 +42,7 @@ import uniffi.bdk.Psbt as BdkV2Psbt
 import uniffi.bdk.Script as BdkV2Script
 import uniffi.bdk.Wallet as BdkV2Wallet
 
+@Suppress("LargeClass")
 class SpendingWalletV2Impl(
   override val identifier: String,
   override val networkType: BitcoinNetworkType,
@@ -48,15 +52,38 @@ class SpendingWalletV2Impl(
   private val bdkTransactionMapperV2: BdkTransactionMapperV2,
   private val bdkWalletSyncerV2: BdkWalletSyncerV2,
   private val bdk2InitialSyncCompletionDao: Bdk2InitialSyncCompletionDao,
+  bdk2ReservedChangeDao: Bdk2ReservedChangeDao,
   private val syncContext: CoroutineContext = Dispatchers.IO,
   private val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator,
   private val walletDescriptor: WalletDescriptor,
   private val feeBumpVerifier: FeeBumpVerifier,
   private val speedUpVerificationFeatureFlag: SpeedUpVerificationFeatureFlag,
+  frozenOutPointsReader: FrozenOutPointsReader,
 ) : SpendingWallet {
+  private val frozenUtxoGuard = Bdk2FrozenUtxoGuard(bdkWallet, frozenOutPointsReader)
+
+  /**
+   * Serializes syncs so that callers waiting behind an initial full scan see its completion
+   * marker and run an incremental sync, rather than each running another full scan.
+   */
+  private val syncMutex = Mutex()
+  private val changeIndexTracker =
+    Bdk2ChangeIndexTracker(identifier, bdkWallet, persister, bdk2ReservedChangeDao)
+
+  /**
+   * Full scans never overlap, so the one running, or else the next to start, is number
+   * `fullScansFinished + 1`. A [fullScan] request is satisfied by that scan, so overlapping
+   * requests share one. Written only under [syncMutex], but read without it so a request knows
+   * which scan satisfies it before it waits.
+   */
+  private val fullScansFinished = MutableStateFlow(0L)
+  private var lastSuccessfulFullScan = 0L // Guarded by syncMutex.
+
   private val balanceState = MutableStateFlow<BitcoinBalance?>(null)
   private val transactionsState = MutableStateFlow<List<BitcoinTransaction>?>(null)
   private val unspentOutputsState = MutableStateFlow<List<BdkUtxo>?>(null)
+  private val coinbaseTracker =
+    Bdk2CoinbaseTracker(bdkWallet, bdkTransactionMapperV2, unspentOutputsState)
   private val initialSyncStatusState = MutableStateFlow<WalletInitialSyncStatus>(
     WalletInitialSyncStatus.NotRequired
   )
@@ -76,49 +103,90 @@ class SpendingWalletV2Impl(
     loadBalanceAndTransactionsBestEffort()
   }
 
-  override suspend fun sync(): Result<Unit, Error> = sync(forceFullScan = false)
+  override suspend fun sync(): Result<Unit, Error> =
+    sync(forceFullScan = false, lookahead = BdkWalletSyncerV2.PERIODIC_SYNC_LOOKAHEAD)
 
-  suspend fun fullScan(): Result<Unit, Error> = sync(forceFullScan = true)
+  override suspend fun syncWithWideLookahead(): Result<Unit, Error> =
+    sync(forceFullScan = false, lookahead = BdkWalletSyncerV2.WIDE_SYNC_LOOKAHEAD)
 
-  private suspend fun sync(forceFullScan: Boolean): Result<Unit, Error> {
+  override suspend fun fullScan(): Result<Unit, Error> {
+    val satisfiedBy = fullScansFinished.value + 1
     return withContext(syncContext) {
-      val isInitialSyncRequired = !hasCompletedBdk2InitialSync()
-      if (isInitialSyncRequired) {
-        initialSyncStatusState.value = WalletInitialSyncStatus.Syncing
+      syncMutex.withLock {
+        // Joining a scan that was already running can miss a payment made in the seconds between
+        // that scan starting and this request. The next full scan finds it.
+        if (lastSuccessfulFullScan >= satisfiedBy) {
+          Ok(Unit)
+        } else {
+          syncLocked(forceFullScan = true, lookahead = BdkWalletSyncerV2.PERIODIC_SYNC_LOOKAHEAD)
+        }
       }
-
-      val syncResult = coroutineBinding {
-        bdkWalletSyncerV2.sync(
-          bdkWallet = bdkWallet,
-          persister = persister,
-          networkType = networkType,
-          forceFullScan = forceFullScan
-        )
-          .mapError { SpendingWalletV2Error.SyncFailed(it) }
-          .bind()
-
-        readBalanceAndTransactions()
-          .bind()
-          .also { walletData ->
-            if (!hasCompletedBdk2InitialSync()) {
-              walletData.validateForInitialSync()
-                .bind()
-
-              markBdk2InitialSyncCompleteBestEffort()
-            }
-
-            walletData.publish()
-            initialSyncStatusState.value = WalletInitialSyncStatus.NotRequired
-          }
-        Unit
-      }
-
-      if (syncResult.isErr && isInitialSyncRequired && !hasCompletedBdk2InitialSync()) {
-        initialSyncStatusState.value = WalletInitialSyncStatus.Failed(syncResult.error)
-      }
-
-      syncResult
     }
+  }
+
+  private suspend fun sync(
+    forceFullScan: Boolean,
+    lookahead: UInt,
+  ): Result<Unit, Error> {
+    return withContext(syncContext) {
+      syncMutex.withLock {
+        syncLocked(forceFullScan, lookahead)
+      }
+    }
+  }
+
+  private suspend fun syncLocked(
+    forceFullScan: Boolean,
+    lookahead: UInt,
+  ): Result<Unit, Error> {
+    val isInitialSyncRequired = !hasCompletedBdk2InitialSync()
+    if (isInitialSyncRequired) {
+      initialSyncStatusState.value = WalletInitialSyncStatus.Syncing
+    }
+
+    // An existing checkpoint doesn't mean the database is current: it may be left over from an
+    // earlier BDK2 session, after which legacy BDK used addresses this database never revealed.
+    // Only a full scan discovers those, so require one until the completion marker is written.
+    val isFullScan = forceFullScan || isInitialSyncRequired
+    val fullScanNumber = if (isFullScan) fullScansFinished.value + 1 else null
+
+    val syncResult = coroutineBinding {
+      bdkWalletSyncerV2.sync(
+        bdkWallet = bdkWallet,
+        persister = persister,
+        networkType = networkType,
+        forceFullScan = isFullScan,
+        lookahead = lookahead
+      )
+        .mapError { SpendingWalletV2Error.SyncFailed(it) }
+        .bind()
+
+      readBalanceAndTransactions()
+        .bind()
+        .also { walletData ->
+          if (isInitialSyncRequired) {
+            walletData.validateForInitialSync()
+              .bind()
+
+            markBdk2InitialSyncCompleteBestEffort()
+          }
+
+          walletData.publish()
+          initialSyncStatusState.value = WalletInitialSyncStatus.NotRequired
+        }
+      Unit
+    }
+
+    if (syncResult.isErr && isInitialSyncRequired) {
+      initialSyncStatusState.value = WalletInitialSyncStatus.Failed(syncResult.error)
+    }
+    fullScanNumber?.let {
+      if (syncResult.isOk) lastSuccessfulFullScan = it
+      // Requests from now on need a scan that starts after this one.
+      fullScansFinished.value = it
+    }
+
+    return syncResult
   }
 
   override fun launchPeriodicSync(
@@ -216,6 +284,12 @@ class SpendingWalletV2Impl(
   ): Result<Psbt, Throwable> =
     withContext(Dispatchers.BdkIO) {
       validateFeePolicy(feePolicy)?.let { return@withContext Err(it) }
+      changeIndexTracker.restore()
+
+      // Frozen inputs are rejected first: the check doesn't read the wallet.
+      val unspendable = frozenUtxoGuard.unspendableFor(coinSelectionStrategy)
+        .getOrElse { return@withContext Err(it) }
+      coinbaseTracker.immatureSelectionError(coinSelectionStrategy)?.let { return@withContext Err(it) }
 
       val bdkAddress = catchingResult {
         BdkV2Address(recipientAddress.address, networkType.bdkNetworkV2)
@@ -228,11 +302,15 @@ class SpendingWalletV2Impl(
           .feePolicy(feePolicy)
           .sendTo(bdkAddress.scriptPubkey(), amount)
           .coinSelectionStrategy(coinSelectionStrategy)
+          .unspendable(unspendable)
           .setExactSequence(RBF_SEQUENCE)
           .finish(bdkWallet)
       }.getOrElse {
         return@withContext Err(it.toBdkError())
       }
+      changeIndexTracker.release(bdkPsbt)
+      frozenUtxoGuard.checkBuilt(coinSelectionStrategy, bdkPsbt)
+        .getOrElse { return@withContext Err(it) }
 
       catchingResult {
         bdkWallet.persist(persister)
@@ -241,7 +319,7 @@ class SpendingWalletV2Impl(
       }
 
       catchingResult {
-        bdkPsbt.toPsbt()
+        bdkPsbt.toPsbt(bdkWallet)
       }.getOrElse {
         return@withContext Err(it.toPsbtConversionError())
       }.let { Ok(it) }
@@ -286,6 +364,7 @@ class SpendingWalletV2Impl(
     constructionType: PsbtConstructionMethod,
   ): Result<Psbt, Throwable> {
     val method = constructionType.psbtLogLabel()
+    changeIndexTracker.restore()
     val result = when (constructionType) {
       is PsbtConstructionMethod.Regular -> createRegularPsbt(constructionType)
       is PsbtConstructionMethod.DrainAllFromUtxos -> createDrainFromUtxosPsbt(constructionType)
@@ -296,6 +375,14 @@ class SpendingWalletV2Impl(
     logPsbtCreationFailureIfNeeded(method, result)
     return result
   }
+
+  override suspend fun reserveChange(psbt: Psbt): Result<Unit, Error> =
+    changeIndexTracker.reserve(psbt)
+
+  override suspend fun recordBroadcastTransaction(
+    psbt: Psbt,
+    broadcastTime: Instant,
+  ): Result<Unit, Error> = changeIndexTracker.recordBroadcast(psbt, broadcastTime)
 
   override suspend fun isBalanceSpendable(): Result<Boolean, Error> =
     coroutineBinding {
@@ -309,7 +396,9 @@ class SpendingWalletV2Impl(
       createPsbt(
         recipientAddress = destinationAddress,
         amount = BitcoinTransactionSendAmount.SendAll,
-        feePolicy = FeePolicy.Rate(feeRate)
+        feePolicy = FeePolicy.Rate(feeRate),
+        // Frozen coins are still the customer's funds.
+        coinSelectionStrategy = CoinSelectionStrategy.IncludeFrozen
       ).mapError { it as Error }
         .recoverIf(
           predicate = { it is BdkError.InsufficientFunds },
@@ -371,7 +460,7 @@ class SpendingWalletV2Impl(
 
   private suspend fun getTransactions(): Result<List<BitcoinTransaction>, SpendingWalletV2Error> {
     return catchingResult {
-      bdkWallet.transactions().map { canonicalTx ->
+      bdkWallet.transactions().also(coinbaseTracker::recordHistory).map { canonicalTx ->
         // Get full TxDetails which includes sent/received amounts
         val txid = canonicalTx.transaction.computeTxid()
         val txDetails = bdkWallet.txDetails(txid)
@@ -386,32 +475,16 @@ class SpendingWalletV2Impl(
       .logFailure { "BDK2 transactions retrieval failed" }
   }
 
+  /**
+   * Reads UTXOs, using the history collected by [getTransactions] to mark coinbase outputs. When
+   * that isn't available or doesn't include every UTXO's transaction, the history is read again
+   * after the UTXOs.
+   */
   private fun getUnspentOutputs(): Result<List<BdkUtxo>, SpendingWalletV2Error> {
     return catchingResult {
-      bdkWallet.listUnspent().map { bdkTransactionMapperV2.createUtxo(it) }
+      coinbaseTracker.createUtxos(bdkWallet.listUnspent())
     }.mapError { SpendingWalletV2Error.UnspentOutputsRetrievalFailed(it) }
       .logFailure { "BDK2 UTXO retrieval failed" }
-  }
-
-  private fun BdkV2Wallet.txDetailsFromCanonicalTx(
-    canonicalTx: CanonicalTx,
-    txid: Txid,
-  ): TxDetails {
-    logWarn { "BDK2 transaction details missing; deriving from canonical transaction" }
-    val sentAndReceived = sentAndReceived(canonicalTx.transaction)
-    val fee = catchingResult { calculateFee(canonicalTx.transaction) }.getOr(null)
-    val sentSats = sentAndReceived.sent.toSat().toLong()
-    val receivedSats = sentAndReceived.received.toSat().toLong()
-    return TxDetails(
-      txid = txid,
-      sent = sentAndReceived.sent,
-      received = sentAndReceived.received,
-      fee = fee,
-      feeRate = null,
-      balanceDelta = receivedSats - sentSats,
-      chainPosition = canonicalTx.chainPosition,
-      tx = canonicalTx.transaction
-    )
   }
 
   private data class WalletData(
@@ -444,7 +517,9 @@ class SpendingWalletV2Impl(
   ): Result<Psbt, Throwable> =
     withContext(Dispatchers.BdkIO) {
       validateFeePolicy(constructionType.feePolicy)?.let { return@withContext Err(it) }
-
+      val unspendable = frozenUtxoGuard.unspendableFor(constructionType.coinSelectionStrategy)
+        .getOrElse { return@withContext Err(it) }
+      coinbaseTracker.immatureSelectionError(constructionType)?.let { return@withContext Err(it) }
       val bdkAddress = BdkV2Address(constructionType.recipientAddress.address, networkType.bdkNetworkV2)
 
       val bdkPsbt = catchingResult {
@@ -452,11 +527,15 @@ class SpendingWalletV2Impl(
           .feePolicy(constructionType.feePolicy)
           .sendTo(bdkAddress.scriptPubkey(), constructionType.amount)
           .coinSelectionStrategy(constructionType.coinSelectionStrategy)
+          .unspendable(unspendable)
           .setExactSequence(RBF_SEQUENCE)
           .finish(bdkWallet)
       }.getOrElse {
         return@withContext Err(it.toBdkError())
       }
+      changeIndexTracker.release(bdkPsbt)
+      frozenUtxoGuard.checkBuilt(constructionType.coinSelectionStrategy, bdkPsbt)
+        .getOrElse { return@withContext Err(it) }
 
       persistSignAndFinalize(bdkPsbt)
     }
@@ -470,7 +549,11 @@ class SpendingWalletV2Impl(
   ): Result<Psbt, Throwable> =
     withContext(Dispatchers.BdkIO) {
       validateFeePolicy(constructionType.feePolicy)?.let { return@withContext Err(it) }
-
+      if (!constructionType.includeFrozen) {
+        frozenUtxoGuard.checkNotFrozen(constructionType.utxos.map { it.outPoint })
+          .getOrElse { return@withContext Err(it) }
+      }
+      coinbaseTracker.immatureSelectionError(constructionType)?.let { return@withContext Err(it) }
       val bdkAddress = BdkV2Address(constructionType.recipientAddress.address, networkType.bdkNetworkV2)
 
       val bdkPsbt = catchingResult {
@@ -483,6 +566,11 @@ class SpendingWalletV2Impl(
           .finish(bdkWallet)
       }.getOrElse {
         return@withContext Err(it.toBdkError())
+      }
+      // Check again right before signing, as regular sends do, in case a freeze landed meanwhile.
+      if (!constructionType.includeFrozen) {
+        frozenUtxoGuard.checkNotFrozen(constructionType.utxos.map { it.outPoint })
+          .getOrElse { return@withContext Err(it) }
       }
 
       persistSignAndFinalize(bdkPsbt)
@@ -510,7 +598,12 @@ class SpendingWalletV2Impl(
       }.getOrElse {
         return@withContext Err(it.toBdkError())
       }
+      // BDK drops the original transaction's change output and picks a new change index, so an
+      // abandoned speed-up would use one up just like an unbroadcast send.
+      changeIndexTracker.release(bdkPsbt)
 
+      frozenUtxoGuard.checkFeeBump(Txid.fromString(constructionType.txid), bdkPsbt)
+        .getOrElse { return@withContext Err(it) }
       verifyFeeBump(constructionType.txid, bdkPsbt)
         .getOrElse { return@withContext Err(it) }
 
@@ -557,6 +650,8 @@ class SpendingWalletV2Impl(
         return@withContext Err(it.toBdkError())
       }
 
+      frozenUtxoGuard.checkFeeBump(Txid.fromString(constructionType.txid), bdkPsbt)
+        .getOrElse { return@withContext Err(it) }
       verifyFeeBump(constructionType.txid, bdkPsbt)
         .getOrElse { return@withContext Err(it) }
 
@@ -572,6 +667,7 @@ class SpendingWalletV2Impl(
     withContext(Dispatchers.BdkIO) {
       coroutineBinding {
         validateFeePolicy(constructionType.feePolicy)?.let { Err(it).bind<Psbt>() }
+        frozenUtxoGuard.checkNotFrozen(listOf(constructionType.utxoOutpoint)).bind()
 
         val bdkAddress = catchingResult {
           BdkV2Address(constructionType.recipientAddress.address, networkType.bdkNetworkV2)
@@ -587,6 +683,8 @@ class SpendingWalletV2Impl(
             .setExactSequence(RBF_SEQUENCE)
             .finish(bdkWallet)
         }.mapError { it.toBdkError() }.bind()
+        // Check again right before signing, as regular sends do, in case a freeze landed meanwhile.
+        frozenUtxoGuard.checkNotFrozen(listOf(constructionType.utxoOutpoint)).bind()
 
         persistSignAndFinalize(bdkPsbt).bind()
       }
@@ -651,68 +749,9 @@ class SpendingWalletV2Impl(
       }
 
       catchingResult {
-        bdkPsbt.toPsbt()
+        bdkPsbt.toPsbt(bdkWallet)
       }.getOrElse {
         return@withContext Err(it.toPsbtConversionError())
       }.let { Ok(it) }
     }
-
-  private fun logPsbtCreationFailureIfNeeded(
-    method: String,
-    result: Result<Psbt, Throwable>,
-  ) {
-    if (result.isErr) {
-      val errorName = result.error::class.simpleName ?: "UnknownError"
-      logWarn { "BDK2 PSBT creation failed (method=$method, error=$errorName)" }
-    }
-  }
-
-  private fun PsbtConstructionMethod.psbtLogLabel(): String =
-    when (this) {
-      is PsbtConstructionMethod.Regular -> "regular"
-      is PsbtConstructionMethod.DrainAllFromUtxos -> "drain"
-      is PsbtConstructionMethod.FeeBump -> "fee_bump"
-      is PsbtConstructionMethod.FeeBumpWithDrain -> "fee_bump_with_drain"
-      is PsbtConstructionMethod.Cpfp -> "cpfp"
-    }
-
-  private fun BdkV2Psbt.toPsbt(): Psbt {
-    val feeSats = fee()
-    val tx = extractTx()
-    val txid = tx.computeTxid().toString()
-
-    val amountSats = tx.output()
-      .filter { !bdkWallet.isMine(it.scriptPubkey) }
-      .sumOf { it.value.toSat() }
-
-    return Psbt(
-      id = txid,
-      base64 = serialize(),
-      fee = Fee(amount = BitcoinMoney.sats(feeSats.toLong())),
-      vsize = tx.vsize().toLong(),
-      numOfInputs = tx.input().size,
-      amountSats = amountSats,
-      inputs = tx.input().map { it.toBdkTxIn() }.toSet(),
-      outputs = tx.output().map { it.toBdkTxOut() }.toSet()
-    )
-  }
-
-  private fun Throwable.toPsbtConversionError(): BdkError =
-    when (this) {
-      is PsbtException.MissingUtxo ->
-        BdkError.Psbt(this, "PSBT is missing input UTXO data. Sync wallet and retry.")
-      is ExtractTxException.MissingInputValue ->
-        BdkError.Psbt(this, "PSBT inputs are missing value information. Sync wallet and retry.")
-      else -> toBdkError()
-    }
-
-  private fun validateFeePolicy(feePolicy: FeePolicy): SpendingWalletV2Error.InvalidFeeRate? {
-    if (feePolicy is FeePolicy.Rate) {
-      val satsPerVb = feePolicy.feeRate.satsPerVByte
-      if (!satsPerVb.isFinite() || satsPerVb <= 0f) {
-        return SpendingWalletV2Error.InvalidFeeRate(satsPerVb)
-      }
-    }
-    return null
-  }
 }

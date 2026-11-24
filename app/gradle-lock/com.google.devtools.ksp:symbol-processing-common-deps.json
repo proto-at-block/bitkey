@@ -2,11 +2,11 @@
     "module-identifier": "com.google.devtools.ksp:symbol-processing-common-deps",
     "components": [
         {
-            "version": "2.2.20-2.0.4",
+            "version": "2.3.12",
             "variants": [
                 {
                     "artifacts": {
-                        "symbol-processing-common-deps-2.2.20-2.0.4.jar": "618db61b5aa753838ef86e726e73f359be8c29b6cd467e36871bc17ea86735d0"
+                        "symbol-processing-common-deps-2.3.12.jar": "30510a4364e02880ce2fbf0c4f0ef564dead3818eef4fc0500cbcee23fc362af"
                     }
                 }
             ],

@@ -24,6 +24,10 @@ import build.wallet.grants.*
 import build.wallet.logging.logInfo
 import build.wallet.money.display.BitcoinDisplayUnit
 import build.wallet.nfc.platform.ActionProofAction
+import build.wallet.nfc.platform.BatchSweepSignature
+import build.wallet.nfc.platform.BatchSweepStatus
+import build.wallet.nfc.platform.BatchSweepTransferResult
+import build.wallet.nfc.platform.ConfirmationHandles
 import build.wallet.nfc.platform.CsekUnsealResult
 import build.wallet.nfc.platform.EmulatedPromptOption
 import build.wallet.nfc.platform.HardwareInteraction
@@ -571,6 +575,36 @@ class BitkeyW3CommandsFake(
     )
   }
 
+  // The fake answers like W3 firmware without batch sweep support, so fake-hardware builds keep
+  // signing sweeps with [sweepTransaction].
+  override suspend fun batchSweepGetStatus(session: NfcSession): BatchSweepStatus =
+    BatchSweepStatus.Unsupported
+
+  override suspend fun batchSweepStart(
+    session: NfcSession,
+    sweepContext: SweepSigningContext,
+    numTransactions: UInt,
+    payloadSize: UInt,
+    displayPreference: HwDisplayPreference?,
+  ): Unit = throw NfcException.FeatureNotSupported()
+
+  override suspend fun batchSweepTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    chunkData: ByteString,
+  ): BatchSweepTransferResult = throw NfcException.FeatureNotSupported()
+
+  override suspend fun batchSweepFinalize(
+    session: NfcSession,
+    commitmentHash: ByteString,
+  ): ConfirmationHandles = throw NfcException.FeatureNotSupported()
+
+  override suspend fun batchSweepGetSignatures(
+    session: NfcSession,
+    startIndex: UInt,
+    count: UInt,
+  ): List<BatchSweepSignature> = throw NfcException.FeatureNotSupported()
+
   /**
    * W3 hardware verifies keys and builds the hardware descriptor.
    *
@@ -620,8 +654,11 @@ class BitkeyW3CommandsFake(
     action: ActionProofAction,
     value: String?,
     bindings: String,
-  ): HardwareInteraction<String> =
-    emulatedPrompt(
+  ): HardwareInteraction<String> {
+    if (action == ActionProofAction.REGISTER_CHANGE_COMMITMENT) {
+      throw NfcException.CommandError("Action does not support generic signing")
+    }
+    return emulatedPrompt(
       details = listOfNotNull(
         EmulatedPromptOption.Detail("Action", "Sign Action Proof"),
         EmulatedPromptOption.Detail("Proof Action", action.name),
@@ -630,6 +667,7 @@ class BitkeyW3CommandsFake(
       ),
       onApprove = { _, _ -> buildAndSignPayload(version, action, value, bindings) }
     )
+  }
 
   /**
    * Builds the canonical payload and signs it with the W3 fake hardware key.

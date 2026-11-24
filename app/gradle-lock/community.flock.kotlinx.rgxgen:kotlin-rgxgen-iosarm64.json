@@ -1,0 +1,23 @@
+{
+    "module-identifier": "community.flock.kotlinx.rgxgen:kotlin-rgxgen-iosarm64",
+    "components": [
+        {
+            "version": "0.0.6",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-rgxgen-iosarm64-0.0.6-metadata.jar": "5c196cf8ee49e16b41ea520f9ea61462eb20d25b812204a07f866687ba568776"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "kotlin-rgxgen.klib": "255e25fc5c483c7ec259bd4db96d7fddcf02b2d01db7e62e97b54d88d66dc718"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

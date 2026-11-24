@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.animation:animation-core-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "animation-core-desktop-1.10.0-rc02.jar": "41c0220ddbc55cb897feb0d5816b748f9c11162171f12743c04b50d0d84db628"
+                        "animation-core-desktop-1.11.1.jar": "1b3af8d20627b01101d827f72e26dbadccc8d212c0ffc0c02ff2a6fc967a6ca8"
                     }
                 }
             ],

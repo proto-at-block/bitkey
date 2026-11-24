@@ -9,6 +9,7 @@ import build.wallet.firmware.FirmwareDeviceInfo
 import build.wallet.nfc.NfcSession
 import build.wallet.nfc.platform.NfcCommands
 import com.github.michaelbull.result.Result
+import kotlin.time.ComparableTimeMark
 
 /**
  * Determines whether a tapped hardware device can be wiped from the logged-in wipe flow.
@@ -92,19 +93,32 @@ interface DeviceWipeEligibilityService {
   ): Result<Unit, Error>
 
   /**
-   * Performs the final inactive-device identity check immediately before issuing the destructive wipe.
+   * Runs the non-NFC safety checks required before opening the final wipe NFC session.
    *
-   * The tapped device must have [expectedDevice.hardwareType], and the tapped identity must match
-   * [expectedDevice.hardwareFingerprint]. If the inactive device is the old W1 from a W3 upgrade,
-   * the method also reruns the old-W1 funds and sweep-readiness safety gate so a wipe cannot
-   * proceed on stale UI state.
+   * Wallet sync, sweep generation, and confirmation-readiness checks can take several seconds and
+   * must not run while iOS is holding an active CoreNFC connection. A successful result is a
+   * short-lived authorization for [validatePreparedInactiveDeviceForWipe] to verify the exact
+   * hardware immediately before issuing the destructive command.
    */
-  suspend fun validateInactiveDeviceForWipe(
+  suspend fun prepareInactiveDeviceForWipe(
     account: FullAccount?,
-    session: NfcSession,
-    commands: NfcCommands,
     expectedDevice: InactiveHardwareDevice,
     bitcoinNetworkType: BitcoinNetworkType?,
+  ): Result<PreparedInactiveDeviceWipe, InactiveDeviceWipeValidationError>
+
+  /**
+   * Performs the fast, device-local identity check immediately before issuing the destructive wipe.
+   *
+   * Fails with [InactiveDeviceWipeValidationError.PreparationExpired] if [preparation] is older
+   * than its validity window, so the caller can prepare again. Otherwise the tapped device must
+   * have the prepared hardware type and spending-key fingerprint. This method intentionally
+   * performs no wallet sync or sweep generation so the NFC connection is not left idle between
+   * identity verification and the wipe command.
+   */
+  suspend fun validatePreparedInactiveDeviceForWipe(
+    preparation: PreparedInactiveDeviceWipe,
+    session: NfcSession,
+    commands: NfcCommands,
   ): Result<Unit, InactiveDeviceWipeValidationError>
 }
 
@@ -130,6 +144,19 @@ data class TappedDeviceIdentity(
 data class InactiveHardwareDevice(
   val hardwareType: HardwareType,
   val hardwareFingerprint: String,
+)
+
+/**
+ * Result of the non-NFC safety checks for an inactive-device wipe.
+ *
+ * This contains only the identity and network needed for the final NFC validation. It deliberately
+ * carries no session or command objects so slow readiness work cannot leak back into CoreNFC.
+ * [preparedAt] is a monotonic mark so wall-clock changes cannot extend or cut short its validity.
+ */
+data class PreparedInactiveDeviceWipe(
+  val expectedDevice: InactiveHardwareDevice,
+  val bitcoinNetworkType: BitcoinNetworkType,
+  val preparedAt: ComparableTimeMark,
 )
 
 /**
@@ -238,4 +265,9 @@ sealed interface InactiveDeviceWipeValidationError {
    * The old-W1 sweep transaction needs more confirmations before the device can be wiped.
    */
   data object OldDeviceSweepPendingConfirmation : InactiveDeviceWipeValidationError
+
+  /**
+   * The readiness checks are too old to trust; run [DeviceWipeEligibilityService.prepareInactiveDeviceForWipe] again.
+   */
+  data object PreparationExpired : InactiveDeviceWipeValidationError
 }

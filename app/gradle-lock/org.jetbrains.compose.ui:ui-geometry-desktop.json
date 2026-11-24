@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-geometry-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-geometry-desktop-1.10.0-rc02.jar": "cdbfdabccac8abef2d9bc0420ec0c4be7a880f6d26b2d1cc4e2317c0d252ee27"
+                        "ui-geometry-desktop-1.11.1.jar": "ad6d5557572708aceebf1aa626c5900e8fce61f040a6d5d971b1adca5869ab8c"
                     }
                 }
             ],

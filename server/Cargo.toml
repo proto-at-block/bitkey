@@ -47,7 +47,6 @@ members = [
   "src/wallet-telemetry",
   "src/wsm/wsm-api",
   "src/wsm/wsm-common",
-  "src/wsm/wsm-compat",
   "src/wsm/wsm-enclave",
   "src/wsm/wsm-rust-client",
 ]
@@ -141,7 +140,6 @@ url = "2.5.2"
 urlencoding = "2.1.3"
 urn = { version = "0.7.0", features = ["serde"] }
 utoipa = { version = "4.2.0", features = ["axum_extras"] }
-utoipa-swagger-ui = { version = "6.0.0", features = ["axum"] }
 wiremock = "=0.6.2"
 wsm-grant = { path = "../core/wsm-grant" }
 
@@ -185,7 +183,6 @@ userpool = { path = "src/api/userpool" }
 wallet-telemetry = { path = "src/wallet-telemetry" }
 workers = { path = "src/api/workers" }
 wsm-common = { path = "src/wsm/wsm-common" }
-wsm-compat = { path = "src/wsm/wsm-compat" }
 wsm-rust-client = { path = "src/wsm/wsm-rust-client" }
 
 [patch.crates-io]

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.runtime:runtime-saveable",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-saveable-1.10.0-rc02.jar": "dd1f459519c3d3440eb578ec412ad06919c9d36b9c17e5cdb398d6bfb08c22fb"
+                        "runtime-saveable-1.11.1.jar": "699fbf746616ea27c8903f50b95d380590c1f07c3955a23b7c0bf0b9a979d40d"
                     }
                 }
             ],

@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:jdbc-driver",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "jdbc-driver-2.0.2.jar": "076f1ac9927d3a944a98c22b9c768cca9a43cdaabea5fbc343af68249fbbcb21"
+                        "jdbc-driver-2.3.2.jar": "66f28e6b98867b822ad652126766e62a200c72bbca9b6f22fbafaccdcbf292a2"
                     }
                 }
             ],

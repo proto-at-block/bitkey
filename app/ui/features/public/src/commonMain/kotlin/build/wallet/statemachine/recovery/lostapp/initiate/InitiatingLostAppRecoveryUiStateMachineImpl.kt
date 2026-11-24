@@ -79,6 +79,7 @@ interface InitiatingLostAppRecoveryUiStateMachine :
 data class InitiatingLostAppRecoveryUiProps(
   val cloudBackups: List<CloudBackup>,
   val onRollback: () -> Unit,
+  val onImportEmergencyExitKit: (() -> Unit)?,
   val goToLiteAccountCreation: () -> Unit,
 )
 
@@ -127,6 +128,7 @@ class InitiatingLostAppRecoveryUiStateMachineImpl(
             backups = currentState.cloudBackups,
             onExit = props.onRollback,
             onRecoverAppKey = { state = AwaitingHardwareKeysState },
+            onImportEmergencyExitKit = props.onImportEmergencyExitKit,
             goToLiteAccountCreation = props.goToLiteAccountCreation
           )
         )

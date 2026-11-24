@@ -1,3 +1,4 @@
+pub mod change_commitment;
 use std::collections::{HashMap, HashSet};
 
 use errors::ApiError;

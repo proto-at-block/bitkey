@@ -2,16 +2,16 @@
     "module-identifier": "org.jetbrains.kotlinx:kotlinx-coroutines-test-iosarm64",
     "components": [
         {
-            "version": "1.9.0",
+            "version": "1.10.2",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlinx-coroutines-test-iosarm64-1.9.0-metadata.jar": "f87d27f1a8b71ac7db6eb50fa2819124971ca47546ea85c9645794a05d2ea5c6"
+                        "kotlinx-coroutines-test-iosArm64Main-1.10.2.klib": "b75163d4c6acd3c74afb16ed07c70b4585483ce9d0757d600ba7847dc0e0bed1"
                     }
                 },
                 {
                     "artifacts": {
-                        "kotlinx-coroutines-test.klib": "17ff88e1e2d5e383a7fec610598779cc66c749e2ac3050f50233da4bd69a5dfe"
+                        "kotlinx-coroutines-test-iosarm64-1.10.2-metadata.jar": "a5357dbcae1319b9cb97d330f6471ac74ce0e7da3adc470683d1666af18300a9"
                     }
                 }
             ],

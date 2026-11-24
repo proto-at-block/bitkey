@@ -1,0 +1,18 @@
+{
+    "module-identifier": "com.github.ajalt.mordant:mordant",
+    "components": [
+        {
+            "version": "3.0.2",
+            "variants": [
+                {
+                    "artifacts": {
+                        "mordant-omnibus-metadata.jar": "090984d202692ffef447e88dfe2c63693a5de29670da0831b863bc284da147e2"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

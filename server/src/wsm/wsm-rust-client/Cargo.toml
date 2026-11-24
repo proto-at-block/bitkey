@@ -21,7 +21,6 @@ url = { workspace = true }
 
 # path dependencies
 wsm-common = { workspace = true }
-wsm-compat = { workspace = true }
 
 [dev-dependencies]
 bdk_wallet = { workspace = true, features = ["keys-bip39"] }

@@ -15,7 +15,7 @@ import bitkey.account.HardwareType
 import bitkey.ui.Snapshot
 import bitkey.ui.SnapshotHost
 import bitkey.ui.framework_public.generated.resources.Res
-import bitkey.ui.framework_public.generated.resources.ios_nfc_background_standard
+import bitkey.ui.framework_public.generated.resources.ios_nfc_background
 import bitkey.ui.framework_public.generated.resources.ios_nfc_background_w1
 import build.wallet.platform.device.DeviceInfo
 import build.wallet.platform.device.DevicePlatform
@@ -88,7 +88,7 @@ internal fun SignTransactionNfcScreenInternalIos(
     val showDetailedIosInstructions = model.status.hasDetailedIosInstructions
     val backgroundDrawable = when (model.hardwareType) {
       HardwareType.W1 -> Res.drawable.ios_nfc_background_w1
-      HardwareType.W3 -> Res.drawable.ios_nfc_background_standard
+      HardwareType.W3 -> Res.drawable.ios_nfc_background
     }
 
     NfcProgressScreenIosLayout(
@@ -208,6 +208,7 @@ internal fun SignTransactionNfcScreenInternalAndroid(
       SignTransactionNfcStatusIndicator(status = model.status)
       SignTransactionNfcStatusLabel(
         status = model.status,
+        tapPromptDeviceName = model.tapPromptDeviceName,
         modifier = Modifier.padding(top = 8.dp)
       )
     }
@@ -246,10 +247,11 @@ private fun SignTransactionNfcStatusIndicator(status: SignTransactionNfcBodyMode
 @Composable
 private fun SignTransactionNfcStatusLabel(
   status: SignTransactionNfcBodyModel.Status,
+  tapPromptDeviceName: String?,
   modifier: Modifier = Modifier,
 ) {
   NfcStatusLabel(
-    text = status.text,
+    text = status.text(tapPromptDeviceName),
     modifier = modifier,
     animationLabel = "SignTransactionNfcStatusText"
   )
@@ -297,15 +299,16 @@ private data class SignTransactionNfcStatusState(
 /**
  * Extension to get human-readable status text.
  */
-private val SignTransactionNfcBodyModel.Status.text: String
-  get() =
-    when (this) {
-      is Searching -> "Hold your Bitkey to the back of your phone"
-      is Signing -> "This can take up to 1 minute…"
-      is Transferring -> "Transferring transaction..."
-      is LostConnection -> "Connection lost\nTap again to continue"
-      is Success -> "Transaction signed"
-    }
+private fun SignTransactionNfcBodyModel.Status.text(tapPromptDeviceName: String?): String =
+  when (this) {
+    is Searching -> "Hold your ${tapPromptDeviceName ?: "Bitkey"} to the back of your phone"
+    is Signing -> "This can take up to 1 minute…"
+    is Transferring -> "Transferring transaction..."
+    is LostConnection ->
+      tapPromptDeviceName?.let { "Connection lost\nTap your $it again to continue" }
+        ?: "Connection lost\nTap again to continue"
+    is Success -> "Transaction signed"
+  }
 
 private val SignTransactionNfcBodyModel.Status.hasDetailedIosInstructions: Boolean
   get() =

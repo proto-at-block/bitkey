@@ -41,6 +41,19 @@ interface WalletMetadataServerBackupService {
   ): Result<Unit, Error>
 
   /**
+   * Records that the account's SSEK moved to [sealedSsek], as Lost Hardware and the W3 upgrade do
+   * when they re-encrypt the descriptor backups under a key sealed by the new hardware. The next
+   * sync pass re-seals the metadata backup under [sealedSsek], and retries until it succeeds.
+   *
+   * Local only: this makes no network call. Call it only after the descriptor backups have been
+   * uploaded under [sealedSsek], so the metadata backup never moves to a key they don't use.
+   */
+  suspend fun recordSsekRotation(
+    accountId: FullAccountId,
+    sealedSsek: SealedSsek,
+  ): Result<Unit, Error>
+
+  /**
    * Marks the account's local wallet metadata as needing server backup. The background worker will
    * retry until backup succeeds. This must not fail or roll back local metadata edits.
    */

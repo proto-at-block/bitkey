@@ -1,0 +1,23 @@
+{
+    "module-identifier": "com.github.ajalt.mordant:mordant-iosarm64",
+    "components": [
+        {
+            "version": "3.0.2",
+            "variants": [
+                {
+                    "artifacts": {
+                        "mordant-omnibus-iosarm64-metadata.jar": "86b6b146104bfde86c6003ef606bf3c11cdd3e56a84ae6364cc6cf6d10af379e"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "mordant-omnibus.klib": "2a5c289332423e6f763eb6b9c6450e19ea10f2e98b5b22cf6186c7360763d54e"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

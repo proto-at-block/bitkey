@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+# Generates the project and builds the Debug app for the simulator.
+
+set -euo pipefail
+
+SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+"$SCRIPT_DIR"/BuildProject
+
+output_dir="${ARTIFACT_DIR:-build/ios-ci}"
+mkdir -p "$output_dir"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+echo "+++ :xcode: Building Wallet (Debug)"
+xcodebuild build \
+  -project app/ios/Wallet.xcodeproj \
+  -scheme Wallet \
+  -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$work_dir/DerivedData" \
+  COMPILER_INDEX_STORE_ENABLE=NO \
+  ARCHS=arm64 \
+  2>&1 | tee "$output_dir/xcodebuild-debug.log" \
+  | xcbeautify --disable-colored-output

@@ -16,6 +16,10 @@ import build.wallet.ui.model.list.ListItemModel
 
 internal const val W3_UPGRADE_INSTRUCTION_HEADER_TO_MAIN_CONTENT_SPACING = 8
 
+/** Tap-prompt device names, so every upgrade tap says which Bitkey to use. */
+internal const val W3_UPGRADE_OLD_BITKEY = "old Bitkey"
+internal const val W3_UPGRADE_NEW_BITKEY = "new Bitkey"
+
 internal fun w3UpgradeInstructionListItem(
   title: String,
   secondaryText: String,

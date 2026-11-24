@@ -5,6 +5,10 @@
 
 #include <string.h>
 
+#ifdef EMBEDDED_BUILD
+#include "confirmation_manager.h"
+#endif
+
 #define ERROR_DISPLAY_TICKS MS_TO_DISPLAY_TICKS(1500)
 
 void display_controller_scan_on_enter(display_controller_t* controller, const void* entry_data) {
@@ -37,6 +41,19 @@ flow_action_result_t display_controller_scan_on_action(
   display_controller_t* controller, fwpb_display_action_display_action_type action, uint32_t data) {
   (void)controller;
   (void)data;
+
+#ifdef EMBEDDED_BUILD
+  // A completed first tap must not survive an explicit cancellation or menu
+  // exit during the confirmation handoff. Other operations retain their flow.
+  if ((action == fwpb_display_action_display_action_type_DISPLAY_ACTION_MENU ||
+       action == fwpb_display_action_display_action_type_DISPLAY_ACTION_CANCEL) &&
+      confirmation_manager_get_type() == CONFIRMATION_TYPE_DERIVE_CHANGE_COMMITMENT) {
+    confirmation_manager_clear();
+    if (action == fwpb_display_action_display_action_type_DISPLAY_ACTION_CANCEL) {
+      return flow_result_exit_to_scan();
+    }
+  }
+#endif
 
   // Handle menu access from scan screen (primary entry point)
   if (action == fwpb_display_action_display_action_type_DISPLAY_ACTION_MENU) {

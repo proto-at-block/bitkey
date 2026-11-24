@@ -261,14 +261,14 @@ class SupportTicketRepositoryImplTests : FunSpec({
 
     val form = repo.loadFormStructure().value
 
-    form?.get(SupportTicketField.KnownFieldType.HardwareTypePicker)
+    form.get(SupportTicketField.KnownFieldType.HardwareTypePicker)
       .shouldBe(
         hardwareTypePickerField.copy(
           items = listOf(w3HardwareTypeItem),
           isRequired = false
         )
       )
-    form?.get(SupportTicketField.KnownFieldType.PhoneTypePicker)
+    form.get(SupportTicketField.KnownFieldType.PhoneTypePicker)
       .shouldBe(
         phoneTypePickerField.copy(
           items = listOf(androidPhoneTypeItem),

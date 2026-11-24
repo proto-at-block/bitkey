@@ -1,12 +1,9 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.CodeSmell
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.api.Debt
-import io.gitlab.arturbosch.detekt.api.Entity
-import io.gitlab.arturbosch.detekt.api.Issue
-import io.gitlab.arturbosch.detekt.api.Rule
-import io.gitlab.arturbosch.detekt.api.Severity
+import dev.detekt.api.Config
+import dev.detekt.api.Entity
+import dev.detekt.api.Finding
+import dev.detekt.api.Rule
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtImportDirective
@@ -33,14 +30,10 @@ import org.jetbrains.kotlin.psi.KtImportDirective
  * class TransactionDaoImpl { /* ... */ }
  * </compliant>
  */
-class NoServiceImportInDao(config: Config = Config.empty) : Rule(config) {
-  override val issue = Issue(
-    id = javaClass.simpleName,
-    severity = Severity.Defect,
-    description = "DAOs must not import service packages. " +
-      "Move this logic to a service that orchestrates the DAO.",
-    debt = Debt.TWENTY_MINS
-  )
+class NoServiceImportInDao(config: Config = Config.empty) : Rule(
+  config,
+  "DAOs must not import service packages. Move this logic to a service that orchestrates the DAO."
+) {
 
   private var isDaoFile = false
 
@@ -74,8 +67,7 @@ class NoServiceImportInDao(config: Config = Config.empty) : Rule(config) {
     // Check if the import references a service package or class
     if (isServiceImport(importPath)) {
       report(
-        CodeSmell(
-          issue = issue,
+        Finding(
           entity = Entity.from(importDirective),
           message = "DAOs must not import service packages. " +
             "Import '$importPath' references a service. " +

@@ -2,11 +2,11 @@
     "module-identifier": "dev.zacsweers.redacted:redacted-compiler-plugin-annotations-jvm",
     "components": [
         {
-            "version": "1.15.0",
+            "version": "1.17.0",
             "variants": [
                 {
                     "artifacts": {
-                        "redacted-compiler-plugin-annotations-jvm-1.15.0.jar": "613b2b62536f268eed0868b8dad32ace4188859b4c9052e5d73473e76fb595fa"
+                        "redacted-compiler-plugin-annotations-jvm-1.17.0.jar": "1f082c8c93ab712aa408faa9e8b8ee658977a555866691bda57189bf2c303c3f"
                     }
                 }
             ],

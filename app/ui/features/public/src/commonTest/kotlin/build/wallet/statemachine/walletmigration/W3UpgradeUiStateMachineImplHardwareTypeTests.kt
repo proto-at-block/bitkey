@@ -8,6 +8,7 @@ import build.wallet.analytics.events.EventTracker
 import build.wallet.analytics.events.EventTrackerContext
 import build.wallet.analytics.events.screen.EventTrackerCountInfo
 import build.wallet.analytics.events.screen.EventTrackerFingerprintScanStatsInfo
+import build.wallet.analytics.events.screen.EventTrackerHardwareBatteryInfo
 import build.wallet.analytics.events.screen.EventTrackerScreenInfo
 import build.wallet.analytics.events.screen.id.WalletMigrationEventTrackerScreenId
 import build.wallet.analytics.v1.Action
@@ -70,6 +71,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeSameInstanceAs
+import kotlinx.datetime.Instant
 import okio.ByteString.Companion.encodeUtf8
 
 /**
@@ -627,7 +629,11 @@ class W3UpgradeUiStateMachineImplHardwareTypeTests : FunSpec({
 })
 
 private val noopEventTracker = object : EventTracker {
-  override fun track(action: Action, context: EventTrackerContext?) {
+  override fun track(
+    action: Action,
+    context: EventTrackerContext?,
+    eventTime: Instant?,
+  ) {
     // No-op: events are not tracked in these tests.
   }
 
@@ -640,6 +646,10 @@ private val noopEventTracker = object : EventTracker {
   }
 
   override fun track(eventTrackerFingerprintScanStatsInfo: EventTrackerFingerprintScanStatsInfo) {
+    // No-op: events are not tracked in these tests.
+  }
+
+  override fun track(eventTrackerHardwareBatteryInfo: EventTrackerHardwareBatteryInfo) {
     // No-op: events are not tracked in these tests.
   }
 }

@@ -36,9 +36,12 @@ import build.wallet.testing.AppTester
 import build.wallet.testing.AppTester.Companion.launchLegacyWalletApp
 import build.wallet.testing.ext.addSomeFunds
 import build.wallet.testing.ext.decryptCloudBackupKeys
+import build.wallet.testing.ext.enableWalletMetadataSync
 import build.wallet.testing.ext.onboardFullAccountWithFakeHardware
 import build.wallet.testing.ext.returnFundsToTreasury
+import build.wallet.testing.ext.syncWalletMetadataBackup
 import build.wallet.testing.ext.verifyCanUseKeyboxKeysets
+import build.wallet.testing.ext.verifyWalletMetadataBackupSealedUnderDescriptorSsek
 import build.wallet.testing.ext.waitForFunds
 import build.wallet.testing.tags.TestTag.FlakyTest
 import com.github.michaelbull.result.getOrThrow
@@ -47,6 +50,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeTypeOf
 import kotlin.time.Duration.Companion.seconds
 
@@ -75,6 +79,33 @@ class W3UpgradeFunctionalTests : FunSpec({
     }
 
     app.verifyPostW3UpgradeState()
+  }
+
+  test("W3 upgrade re-seals the wallet metadata backup under the new SSEK") {
+    val app = launchLegacyWalletApp()
+    app.enableWalletMetadataSync()
+    app.onboardFullAccountWithFakeHardware(cloudStoreAccountForBackup = CloudStoreAccount1Fake)
+    // Run a pass before the upgrade, so the re-seal below comes from the upgrade itself and not
+    // from the first pass after launch.
+    val originalSsek = app.syncWalletMetadataBackup()
+
+    app.appUiStateMachine.test(
+      props = Unit,
+      testTimeout = 120.seconds,
+      turbineTimeout = 60.seconds
+    ) {
+      navigateToW3Upgrade()
+      advanceThroughIntroPhase()
+      advanceThroughPairingPhase()
+      advanceThroughAuthAndKeyRotation()
+      advanceThroughCloudBackup()
+      dismissW3UpgradeCompleteSheet()
+
+      cancelAndIgnoreRemainingEvents()
+    }
+
+    // The W3 hardware can only unseal the descriptor backups' new SSEK.
+    app.verifyWalletMetadataBackupSealedUnderDescriptorSsek().shouldNotBe(originalSsek)
   }
 
   test("W3 upgrade repairs legacy canUseKeyboxKeysets state") {

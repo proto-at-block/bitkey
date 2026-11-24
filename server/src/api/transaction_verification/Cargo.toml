@@ -36,10 +36,10 @@ screener = { workspace = true }
 secure_site = { workspace = true }
 userpool = { workspace = true }
 wsm-common = { workspace = true }
-wsm-compat = { workspace = true }
 wsm-rust-client = { workspace = true }
 
 [dev-dependencies]
+bdk_utils = { workspace = true, features = ["test-helpers"] }
 rstest = { workspace = true }
 tokio = { workspace = true }
 

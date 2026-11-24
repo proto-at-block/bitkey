@@ -2,12 +2,15 @@ package build.wallet.statemachine.core
 
 import build.wallet.statemachine.core.SheetSize.DEFAULT
 import dev.zacsweers.redacted.annotations.Redacted
+import kotlin.time.Duration
 
 /**
  * Model for the sheet, this should be used in along with [ScreenModel].
  *
  * @param [onClosed] called whenever the sheet gets closed. A state machine should always implement
  * @param [body] model content of the sheet.
+ * @param [delayOnExpandedWindows] on expanded windows, how long the screen shows on its own before
+ * the sheet comes up, so a video behind it can get going first. Compact windows show it right away.
  */
 @Redacted
 data class SheetModel(
@@ -15,6 +18,7 @@ data class SheetModel(
   val dragHandleTreatment: SheetDragHandleTreatment = SheetDragHandleTreatment.STANDARD,
   val onClosed: () -> Unit,
   val body: BodyModel,
+  val delayOnExpandedWindows: Duration = Duration.ZERO,
 )
 
 enum class SheetSize {

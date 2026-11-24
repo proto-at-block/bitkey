@@ -2,16 +2,16 @@
     "module-identifier": "io.kotest:kotest-framework-engine-iossimulatorarm64",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-framework-engine-iossimulatorarm64-6.0.0.M1-metadata.jar": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3"
+                        "kotest-framework-engine-iosSimulatorArm64Main-6.2.6.klib": "010f4d6498398727e78fdfdf9f6b2229516036fa7afaa9a7d7d8a157046fc2c2"
                     }
                 },
                 {
                     "artifacts": {
-                        "kotest-framework-engine.klib": "7da5c2668cd695022b49e5436947d65bad53db45faca345f1af3a8f6ba88acfa"
+                        "kotest-framework-engine-iossimulatorarm64-6.2.6-metadata.jar": "3e4a4df8cd3b5b4467d9dc5a95cc111e1419d0f195c69bc7829e0d6428edadb9"
                     }
                 }
             ],

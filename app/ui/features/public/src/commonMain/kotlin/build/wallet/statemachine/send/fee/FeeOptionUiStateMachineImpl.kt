@@ -30,7 +30,7 @@ class FeeOptionUiStateMachineImpl(
       }
 
     val optionEnabled =
-      !(props.bitcoinBalance.total - props.feeAmount - props.transactionAmount).isNegative
+      !(props.spendableAmount - props.feeAmount - props.transactionAmount).isNegative
 
     return FeeOption(
       optionName = getPriorityLeadingText(props.estimatedTransactionPriority),
@@ -48,8 +48,10 @@ class FeeOptionUiStateMachineImpl(
           !optionEnabled -> "Not enough balance"
           else -> null
         },
+      // Keyed on optionEnabled so an option that becomes affordable, for example once locked
+      // coins are read, gets its handler back.
       onClick =
-        remember {
+        remember(optionEnabled) {
           props.onClick.takeIf { optionEnabled }
         }
     )

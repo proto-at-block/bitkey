@@ -11,8 +11,7 @@
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "gradle-plugins[bitkey]"
+                "build-classpath"
             ]
         },
         {
@@ -25,7 +24,7 @@
                 }
             ],
             "dependency-locking-groups": [
-                "kotlin-compiler"
+                "gradle-plugins[bitkey]"
             ]
         }
     ]

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.ui:ui-unit",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-unit-1.10.0-rc02.jar": "92107f897d6d868fc33e7e4eddc3e874ca9aeb22d87127646ac8ed2b676bc47a"
+                        "ui-unit-1.11.1.jar": "6a87b07efa11bdac09c5a659f682cc8c373e0e2c27b47916530b730b483d25ce"
                     }
                 }
             ],

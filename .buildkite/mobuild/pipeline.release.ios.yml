@@ -5,20 +5,27 @@ notify:
 steps:
   - label: "Release build"
     key: "release-build"
+    if: build.pull_request.id == null
     retry:
       automatic:
         - exit_status: -1  # Agent was lost
           limit: 2
         - exit_status: 255 # Forced agent shutdown
           limit: 2
+        - exit_status: 166 # Signing Manager refresh failed
+          limit: 2
     agents:
-      xcode: 26.5.0
+      xcode: 27.1.0 # routes only; Xcode is selected from .xcode-version
     env:
-      SKIP_BUILDKITE_AGENT_CHECKOUT: "true"
+      MACOS_ENVIRONMENT_ARTIFACT_SIZE_LIMIT: "500"
+    command: |
+      export ARTIFACTS_DIR="$$PWD/build/ios-ci"
+      ./app/ios/Scripts/CI/Archive release
+      ./app/ios/Scripts/CI/UploadRelease customer
     plugins:
-      - squareup/ios-builder#v1.2.0:
-          build_action: release
-          options: --manual-mpp
+      - squareup/upload-mobile-release#v3:
+          team_ids:
+            - "EYF346PHUG"
 
   - label: "Upload iOS dSYMs"
     depends_on: "release-build"
@@ -29,7 +36,7 @@ steps:
         - exit_status: 255 # Forced agent shutdown
           limit: 2
     agents:
-      xcode: 26.5.0
+      xcode: 27.1.0 # routes only; Xcode is selected from .xcode-version
     env:
       FASTLANE_SYMBOL_UPLOAD_LANE: "upload_wallet_customer_build_symbols"
       IOS_RELEASE_ARCHIVE_NAME: "release_archive.xcarchive.tar.gz"

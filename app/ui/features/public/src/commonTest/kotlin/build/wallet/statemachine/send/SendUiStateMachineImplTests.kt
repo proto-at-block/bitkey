@@ -1,6 +1,12 @@
 package build.wallet.statemachine.send
 
+import build.wallet.bitcoin.metadata.CoinControlGateFake
+import build.wallet.bdk.bindings.BdkOutPoint
+import build.wallet.bdk.bindings.BdkTxIn
+import build.wallet.bitcoin.transactions.PsbtsForSendAmount
+import build.wallet.statemachine.core.StateMachineTester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +21,7 @@ import build.wallet.bitcoin.transactions.EstimatedTransactionPriority.*
 import build.wallet.bitcoin.transactions.PsbtMock
 import build.wallet.bitcoin.transactions.TransactionsDataMock
 import build.wallet.bitkey.keybox.FullAccountMock
+import build.wallet.coroutines.turbine.awaitNoEvents
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.money.BitcoinMoney
 import build.wallet.money.FiatMoney
@@ -35,12 +42,18 @@ import build.wallet.statemachine.core.form.FormBodyModel
 import build.wallet.statemachine.core.test
 import build.wallet.statemachine.platform.permissions.PermissionUiProps
 import build.wallet.statemachine.platform.permissions.PermissionUiStateMachineMock
+import build.wallet.statemachine.send.choosecoins.SelectCoinsUiProps
+import build.wallet.statemachine.send.choosecoins.SelectCoinsUiStateMachine
 import build.wallet.statemachine.send.fee.FeeSelectionUiProps
 import build.wallet.statemachine.send.fee.FeeSelectionUiStateMachine
 import build.wallet.statemachine.transactions.TransactionDetails
 import build.wallet.statemachine.ui.awaitBody
 import build.wallet.statemachine.ui.awaitBodyMock
+import build.wallet.statemachine.ui.awaitUntilBodyMock
 import build.wallet.time.ClockFake
+import build.wallet.ui.app.LocalVerticalBarHost
+import build.wallet.ui.app.VerticalBarHost
+import build.wallet.ui.app.qrcode.QrScannerPortalOrigin
 import com.github.michaelbull.result.Ok
 import com.ionspin.kotlin.bignum.integer.toBigInteger
 import io.kotest.core.spec.style.FunSpec
@@ -59,6 +72,7 @@ class SendUiStateMachineImplTests : FunSpec({
   val clock = ClockFake()
   val rateSyncer = ExchangeRateServiceFake(clock = clock)
   val fiatCurrencyPreferenceRepository = FiatCurrencyPreferenceRepositoryMock(turbines::create)
+  val coinControlGate = CoinControlGateFake()
   fun sendUiStateMachine(
     usesDynamicIslandQrScannerPortal: Boolean = false,
     onDynamicIslandQrScanSuccess: () -> Unit = {},
@@ -94,6 +108,11 @@ class SendUiStateMachineImplTests : FunSpec({
       ) {},
     exchangeRateService = rateSyncer,
     fiatCurrencyPreferenceRepository = fiatCurrencyPreferenceRepository,
+    coinControlGate = coinControlGate,
+    selectCoinsUiStateMachine =
+      object : SelectCoinsUiStateMachine, ScreenStateMachineMock<SelectCoinsUiProps>(
+        "select-coins"
+      ) {},
     usesDynamicIslandQrScannerPortalProvider = { usesDynamicIslandQrScannerPortal },
     onDynamicIslandQrScanSuccess = onDynamicIslandQrScanSuccess
   )
@@ -113,6 +132,8 @@ class SendUiStateMachineImplTests : FunSpec({
   beforeTest {
     permissionUiStateMachine.isImplemented = true
     fiatCurrencyPreferenceRepository.reset()
+    // Off unless a test turns it on, so the send flow skips the coin step by default.
+    coinControlGate.on.value = false
     clock.reset()
     rateSyncer.reset()
     // Default the fallback sync to no-op so it doesn't interfere with test setups
@@ -191,6 +212,28 @@ class SendUiStateMachineImplTests : FunSpec({
         awaitBodyMock<SendAmountEntryUiProps> {
           initialAmount.currency.shouldBe(BTC)
         }
+      }
+    }
+
+    test("recomposing amount entry after going back does not emit a new model") {
+      stateMachine.test(props) {
+        awaitBodyMock<BitcoinAddressRecipientUiProps> {
+          onRecipientEntered(someBitcoinAddress)
+        }
+
+        awaitBodyMock<SendAmountEntryUiProps> {
+          onContinueClick(ExactAmount(BitcoinMoney.sats(amountToSend.toBigInteger())))
+        }
+
+        awaitBodyMock<FeeSelectionUiProps> {
+          onBack()
+        }
+
+        awaitBodyMock<SendAmountEntryUiProps>()
+
+        // Amount entry doesn't use onExit, so this recomposition should produce an equal model.
+        updateProps(props.copy(onExit = {}))
+        awaitNoEvents()
       }
     }
 
@@ -720,5 +763,241 @@ class SendUiStateMachineImplTests : FunSpec({
         }
       }
     }
+
+    test("vertical bar QR scanner opens a portal out of the bar") {
+      val verticalBarHost = VerticalBarHost(onContentChanged = {}).apply { isAvailable = true }
+
+      sendUiStateMachine().underVerticalBar(verticalBarHost).test(props) {
+        awaitBodyMock<BitcoinAddressRecipientUiProps> {
+          onScanQrCodeClick()
+        }
+
+        awaitBodyMock<PermissionUiProps> {
+          onGranted()
+        }
+
+        awaitBody<DynamicIslandQrScannerPortalBodyModel> {
+          origin.shouldBe(QrScannerPortalOrigin.VerticalBarButton)
+          isClosing.shouldBe(false)
+          qrScannerScreenModel
+            .shouldNotBeNull()
+            .body
+            .shouldBeTypeOf<BodyModelMock<BitcoinQrCodeScanUiProps>>()
+            .latestProps
+            .showActionButtons
+            .shouldBe(true)
+        }
+      }
+    }
+
+    test("vertical bar QR scanner keeps its portal, and ignores a late scan, if the bar goes away") {
+      var hapticCalls = 0
+      val verticalBarHost = VerticalBarHost(onContentChanged = {}).apply { isAvailable = true }
+
+      sendUiStateMachine(onDynamicIslandQrScanSuccess = { hapticCalls += 1 })
+        .underVerticalBar(verticalBarHost)
+        .test(props) {
+          awaitBodyMock<BitcoinAddressRecipientUiProps> {
+            onScanQrCodeClick()
+          }
+
+          awaitBodyMock<PermissionUiProps> {
+            onGranted()
+          }
+
+          lateinit var scannerProps: BitcoinQrCodeScanUiProps
+          awaitBody<DynamicIslandQrScannerPortalBodyModel> {
+            origin.shouldBe(QrScannerPortalOrigin.VerticalBarButton)
+            scannerProps =
+              qrScannerScreenModel
+                .shouldNotBeNull()
+                .body
+                .shouldBeTypeOf<BodyModelMock<BitcoinQrCodeScanUiProps>>()
+                .latestProps
+            // Such as when the Duo folds as the scanner closes.
+            verticalBarHost.isAvailable = false
+            onClose()
+          }
+
+          scannerProps.onRecipientScanned(someBitcoinAddress)
+          hapticCalls.shouldBe(0)
+
+          awaitBody<DynamicIslandQrScannerPortalBodyModel> {
+            origin.shouldBe(QrScannerPortalOrigin.VerticalBarButton)
+            isClosing.shouldBe(true)
+            qrScannerScreenModel.shouldBeNull()
+            onClosed()
+          }
+
+          awaitBodyMock<BitcoinAddressRecipientUiProps> {
+            address.shouldBeNull()
+          }
+        }
+    }
+  }
+
+  context("Coin control") {
+    val chosen = setOf(BdkOutPoint("def", 0u))
+    val chosenFees = persistentMapOf(SIXTY_MINUTES to Fee(BitcoinMoney.sats(150)))
+    val rebuiltPsbts = PsbtsForSendAmount(fastest = null, thirtyMinutes = null, sixtyMinutes = PsbtMock)
+
+    suspend fun StateMachineTester<SendUiProps, ScreenModel>.enterAmount() {
+      awaitBodyMock<BitcoinAddressRecipientUiProps> {
+        onRecipientEntered(someBitcoinAddress)
+      }
+      awaitBodyMock<SendAmountEntryUiProps> {
+        onContinueClick(ExactAmount(BitcoinMoney.sats(60_000)))
+      }
+    }
+
+    test("without coin control, the amount goes straight to the arrival time") {
+      stateMachine.test(props) {
+        enterAmount()
+
+        awaitBodyMock<FeeSelectionUiProps> {
+          selectedOutPoints.shouldBe(emptySet())
+          onContinue(SIXTY_MINUTES, feeMap)
+        }
+        awaitBodyMock<TransferConfirmationUiProps> {
+          selectedOutPoints.shouldBe(emptySet())
+          automaticInputs.shouldBe(emptySet())
+        }
+      }
+    }
+
+    test("the coin step comes before the arrival time and passes the chosen coins on") {
+      coinControlGate.on.value = true
+
+      stateMachine.test(props) {
+        enterAmount()
+
+        awaitBodyMock<SelectCoinsUiProps> {
+          account.shouldBe(props.account)
+          recipientAddress.shouldBe(someBitcoinAddress)
+          sendAmount.shouldBe(ExactAmount(BitcoinMoney.sats(60_000)))
+          selectedOutPoints.shouldBe(emptySet())
+          preBuiltPsbts.shouldBeNull()
+          onSelectionChanged(chosen, rebuiltPsbts)
+        }
+        awaitBodyMock<SelectCoinsUiProps> {
+          selectedOutPoints.shouldBe(chosen)
+          preBuiltPsbts.shouldBe(rebuiltPsbts)
+          onContinue(emptySet())
+        }
+        awaitBodyMock<FeeSelectionUiProps> {
+          selectedOutPoints.shouldBe(chosen)
+          preBuiltPsbts.shouldBe(rebuiltPsbts)
+          onContinue(SIXTY_MINUTES, chosenFees)
+        }
+        awaitBodyMock<TransferConfirmationUiProps> {
+          selectedOutPoints.shouldBe(chosen)
+          fees.shouldBe(chosenFees)
+          preBuiltPsbts.shouldBe(rebuiltPsbts)
+        }
+      }
+    }
+
+    test("under automatic selection, the coins the coin step showed reach fees and confirmation") {
+      coinControlGate.on.value = true
+      val shown =
+        setOf(BdkTxIn(outpoint = BdkOutPoint("abc", 1u), sequence = 0u, witness = emptyList()))
+
+      stateMachine.test(props) {
+        enterAmount()
+
+        awaitBodyMock<SelectCoinsUiProps> {
+          onContinue(shown)
+        }
+        awaitBodyMock<FeeSelectionUiProps> {
+          selectedOutPoints.shouldBe(emptySet())
+          automaticInputs.shouldBe(shown)
+          onContinue(SIXTY_MINUTES, feeMap)
+        }
+        awaitBodyMock<TransferConfirmationUiProps> {
+          selectedOutPoints.shouldBe(emptySet())
+          automaticInputs.shouldBe(shown)
+        }
+      }
+    }
+
+    test("auto select clears the chosen coins") {
+      coinControlGate.on.value = true
+
+      stateMachine.test(props) {
+        enterAmount()
+
+        awaitBodyMock<SelectCoinsUiProps> {
+          onSelectionChanged(chosen, null)
+        }
+        awaitBodyMock<SelectCoinsUiProps> {
+          selectedOutPoints.shouldBe(chosen)
+          onSelectionChanged(emptySet(), null)
+        }
+        awaitBodyMock<SelectCoinsUiProps> {
+          selectedOutPoints.shouldBe(emptySet())
+          preBuiltPsbts.shouldBeNull()
+        }
+      }
+    }
+
+    test("back from the arrival time returns to the coin step with the chosen coins") {
+      coinControlGate.on.value = true
+
+      stateMachine.test(props) {
+        enterAmount()
+
+        awaitBodyMock<SelectCoinsUiProps> {
+          onSelectionChanged(chosen, null)
+        }
+        awaitBodyMock<SelectCoinsUiProps> {
+          onContinue(emptySet())
+        }
+        awaitBodyMock<FeeSelectionUiProps> {
+          onBack()
+        }
+        awaitBodyMock<SelectCoinsUiProps> {
+          selectedOutPoints.shouldBe(chosen)
+        }
+      }
+    }
+
+    test("going back to the amount clears the coin selection") {
+      coinControlGate.on.value = true
+
+      stateMachine.test(props) {
+        enterAmount()
+
+        awaitBodyMock<SelectCoinsUiProps> {
+          onSelectionChanged(chosen, null)
+        }
+        awaitBodyMock<SelectCoinsUiProps> {
+          selectedOutPoints.shouldBe(chosen)
+          onBack()
+        }
+        // Going back unlocks the exchange rates and continuing locks them again, each in a separate
+        // write from the screen change, so a model can come out between them.
+        awaitUntilBodyMock<SendAmountEntryUiProps> {
+          onContinueClick(ExactAmount(BitcoinMoney.sats(60_000)))
+        }
+        awaitUntilBodyMock<SelectCoinsUiProps> {
+          selectedOutPoints.shouldBe(emptySet())
+        }
+      }
+    }
   }
 })
+
+/** Runs this state machine as it runs on the iPhone Duo, under [verticalBarHost]. */
+private fun SendUiStateMachine.underVerticalBar(verticalBarHost: VerticalBarHost) =
+  object : SendUiStateMachine {
+    @Composable
+    override fun model(props: SendUiProps): ScreenModel {
+      // The provider's content recomposes on its own, so hand each model out through state for
+      // this scope to return it too.
+      val model = remember { mutableStateOf<ScreenModel?>(null) }
+      CompositionLocalProvider(LocalVerticalBarHost provides verticalBarHost) {
+        model.value = this@underVerticalBar.model(props)
+      }
+      return requireNotNull(model.value)
+    }
+  }

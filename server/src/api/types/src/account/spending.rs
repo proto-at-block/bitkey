@@ -3,6 +3,8 @@ use bdk_utils::{
     ChaincodeDelegationCollaboratorWallet, DescriptorKeyset,
 };
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::ToSchema;
 
 use super::bitcoin::Network;
 
@@ -140,6 +142,10 @@ pub struct PrivateMultiSigSpendingKeyset {
     /// before this field existed.
     #[serde(default)]
     pub attested_hardware_serial: Option<AttestedHardwareSerial>,
+
+    /// The only active change commitment. Older keysets deserialize as unenrolled.
+    #[serde(default)]
+    pub change_commitment: Option<ChangeCommitment>,
 }
 
 impl PrivateMultiSigSpendingKeyset {
@@ -159,9 +165,26 @@ impl PrivateMultiSigSpendingKeyset {
             server_pub,
             server_pub_integrity_sig,
             attested_hardware_serial,
+            change_commitment: None,
         }
     }
 }
+
+/// A replaceable commitment to an ordered range of change tweak triples.
+/// Coverage is independent of the server's spend-time index ceiling.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
+pub struct ChangeCommitment {
+    pub root: String,
+    pub range_start: u32,
+    pub range_end: u32,
+    pub leaf_version: u8,
+    #[serde(with = "time::serde::rfc3339")]
+    pub registered_at: OffsetDateTime,
+}
+
+/// Global inclusive spend-time change index ceiling. Registration coverage may
+/// extend above it; replacing a commitment never changes this server-owned limit.
+pub const MAX_CHANGE_INDEX: u32 = 10_000;
 
 /// Per-keyset hardware-verification state. `Pending` triggers OOBA at
 /// sweep time; `Verified` lets the sweep proceed. The illegal
@@ -322,6 +345,7 @@ mod tests {
         let parsed: PrivateMultiSigSpendingKeyset =
             serde_json::from_value(legacy_json).expect("legacy DDB shape must deserialize");
         assert!(parsed.attested_hardware_serial.is_none());
+        assert!(parsed.change_commitment.is_none());
     }
 
     #[test]

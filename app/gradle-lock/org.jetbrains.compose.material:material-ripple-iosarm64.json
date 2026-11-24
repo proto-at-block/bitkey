@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.material:material-ripple-iosarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "material-ripple-iosArm64Main-1.11.1.klib": "9e7cb8372da29b0c736b8e75c78092529740171f73a29514b5f920143e5faa30"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "material-ripple-iosarm64-1.11.1-metadata.jar": "2ee8464896ee13c80aa69442e54c34b8c1bb39f7259bfbb045b764440f61ac37"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

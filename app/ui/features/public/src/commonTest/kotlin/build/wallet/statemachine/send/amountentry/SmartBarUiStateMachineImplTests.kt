@@ -28,6 +28,20 @@ class SmartBarUiStateMachineImplTests : FunSpec({
     }
   }
 
+  test("send max says it sends the unlocked balance when coins are locked") {
+    stateMachine.test(
+      props.copy(
+        transferAmountState = TransferAmountUiState.ValidAmountEnteredUiState.AmountEqualOrAboveBalanceUiState,
+        hasLockedCoins = true
+      )
+    ) {
+      awaitItem().shouldNotBeNull()
+        .title
+        .string
+        .shouldBe("Send Max (unlocked balance minus fees)")
+    }
+  }
+
   test("transfer state hides legacy approval and unavailable banners") {
     stateMachine.test(
       props.copy(

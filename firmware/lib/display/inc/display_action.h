@@ -29,4 +29,8 @@
  */
 void display_send_action(fwpb_display_action_display_action_type action, uint32_t data);
 
+// A dedicated payload encoder keeps the 128-bit instance token within the
+// existing 16-byte display-send queue payload budget.
+void display_send_commitment_approval(const uint8_t token[16]);
+
 /** @} */

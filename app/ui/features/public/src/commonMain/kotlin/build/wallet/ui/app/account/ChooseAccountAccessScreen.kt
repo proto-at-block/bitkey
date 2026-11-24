@@ -1,5 +1,6 @@
 package build.wallet.ui.app.account
 
+import build.wallet.ui.components.layout.bottomBar
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import bitkey.ui.framework_public.generated.resources.*
@@ -21,6 +23,10 @@ import build.wallet.ui.components.button.buttonStyle
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
 import build.wallet.ui.components.label.buildAnnotatedString
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.AdaptiveLayout
+import build.wallet.ui.components.layout.layoutWidthClass
 import build.wallet.ui.components.video.VideoPlayer
 import build.wallet.ui.components.video.VideoScalingMode
 import build.wallet.ui.compose.resId
@@ -40,11 +46,53 @@ fun ChooseAccountAccessScreen(
   val subtitleTint = contentTint.copy(alpha = 0.72f)
   val legalNoticeText = model.legalNotice.buildAnnotatedString()
 
-  Box(
+  BoxWithConstraints(
     modifier = modifier
       .fillMaxSize()
       .background(backgroundColor)
   ) {
+    if (layoutWidthClass == LayoutWidthClass.Expanded) {
+      // Video edge to edge across both halves, and under a side status bar, with the logo and
+      // actions over it on the right.
+      VideoPlayer(
+        modifier = Modifier.matchParentSize(),
+        resourcePath = chooseAccountAccessHeroVideoResource(wide = true),
+        isLooping = true,
+        backgroundColor = backgroundColor,
+        scalingMode = VideoScalingMode.CROP
+      )
+      TwoPaneRow(
+        // The video runs under a side status bar (see StatusBarGutter), so the logo and actions
+        // keep clear of it themselves.
+        modifier = Modifier
+          .zIndex(1f)
+          .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        start = {},
+        end = {
+          Column(modifier = Modifier.fillMaxSize()) {
+            ChooseAccountAccessLogo(
+              modifier = Modifier.windowInsetsPadding(
+                WindowInsets.systemBars.only(WindowInsetsSides.Top)
+              ),
+              onClick = model.onLogoClick,
+              contentTint = contentTint
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            ChooseAccountAccessFooter(
+              model = model,
+              legalNoticeText = legalNoticeText,
+              backgroundColor = backgroundColor,
+              contentTint = contentTint,
+              subtitleTint = subtitleTint,
+              horizontalPadding = 0.dp,
+              bottomPadding = AdaptiveLayout.FooterBottomPadding
+            )
+          }
+        }
+      )
+      return@BoxWithConstraints
+    }
+
     VideoPlayer(
       modifier = Modifier.matchParentSize(),
       resourcePath = chooseAccountAccessHeroVideoResource(),
@@ -57,28 +105,15 @@ fun ChooseAccountAccessScreen(
       modifier = Modifier
         .fillMaxSize()
         .zIndex(1f)
+        // The video runs under a side status bar (the folded iPhone Duo), while the logo and
+        // actions center in the space beside it.
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
     ) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .systemBarsPadding()
-      ) {
-        Image(
-          modifier = Modifier
-            .resId("logo")
-            .align(Alignment.TopCenter)
-            .padding(top = 40.dp)
-            .size(48.dp)
-            .clickable(
-              indication = null,
-              interactionSource = remember { MutableInteractionSource() },
-              onClick = model.onLogoClick
-            ),
-          painter = painterResource(Res.drawable.bitkey_icon_mark),
-          contentDescription = "Bitkey Icon Mark",
-          colorFilter = ColorFilter.tint(contentTint)
-        )
-      }
+      ChooseAccountAccessLogo(
+        modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)),
+        onClick = model.onLogoClick,
+        contentTint = contentTint
+      )
 
       Spacer(modifier = Modifier.weight(1f))
 
@@ -94,19 +129,48 @@ fun ChooseAccountAccessScreen(
 }
 
 @Composable
+private fun ChooseAccountAccessLogo(
+  modifier: Modifier = Modifier,
+  onClick: () -> Unit,
+  contentTint: Color,
+) {
+  Box(
+    modifier = modifier.fillMaxWidth()
+  ) {
+    Image(
+      modifier = Modifier
+        .resId("logo")
+        .align(Alignment.TopCenter)
+        .padding(top = 40.dp)
+        .size(48.dp)
+        .clickable(
+          indication = null,
+          interactionSource = remember { MutableInteractionSource() },
+          onClick = onClick
+        ),
+      painter = painterResource(Res.drawable.bitkey_icon_mark),
+      contentDescription = "Bitkey Icon Mark",
+      colorFilter = ColorFilter.tint(contentTint)
+    )
+  }
+}
+
+@Composable
 private fun ChooseAccountAccessFooter(
   model: ChooseAccountAccessModel,
   legalNoticeText: AnnotatedString,
   backgroundColor: Color,
   contentTint: Color,
   subtitleTint: Color,
+  horizontalPadding: Dp = 20.dp,
+  bottomPadding: Dp = 20.dp,
 ) {
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(bottom = 20.dp)
-      .padding(horizontal = 20.dp)
-      .navigationBarsPadding(),
+      .padding(bottom = bottomPadding)
+      .padding(horizontal = horizontalPadding)
+      .windowInsetsPadding(WindowInsets.bottomBar),
     verticalArrangement = Arrangement.Bottom
   ) {
     val setUpWalletBaseStyle = WalletTheme.buttonStyle(

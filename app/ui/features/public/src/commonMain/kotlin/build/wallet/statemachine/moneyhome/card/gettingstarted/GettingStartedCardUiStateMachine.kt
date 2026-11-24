@@ -12,10 +12,12 @@ interface GettingStartedCardUiStateMachine :
 
 /**
  * @property onAddBitcoin Incomplete [AddBitcoin] task row clicked
+ * @property isBuyVisible Whether the Add Bitcoin task should be shown on Home
  * @property onEnableSpendingLimit Incomplete [EnableSpendingLimits] task row clicked
  */
 data class GettingStartedCardUiProps(
   val onAddBitcoin: () -> Unit,
+  val isBuyVisible: Boolean,
   val onEnableSpendingLimit: () -> Unit,
   val onUpdateFirmware: () -> Unit,
   val showUpdateFirmwareTile: Boolean,

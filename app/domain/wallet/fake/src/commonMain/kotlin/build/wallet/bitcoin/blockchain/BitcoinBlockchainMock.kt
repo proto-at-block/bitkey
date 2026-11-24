@@ -9,6 +9,10 @@ import build.wallet.bitcoin.transactions.BroadcastDetail
 import build.wallet.bitcoin.transactions.Psbt
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.datetime.Clock
 
 class BitcoinBlockchainMock(
@@ -25,15 +29,28 @@ class BitcoinBlockchainMock(
   val broadcastCalls = turbine("broadcast psbt calls")
   var broadcastResult: Result<BroadcastDetail, BdkError> = Ok(defaultBroadcastDetail)
 
+  /** Runs during each broadcast, after it's recorded in [broadcastCalls]. */
+  var onBroadcast: suspend () -> Unit = {}
+
   override suspend fun broadcast(psbt: Psbt): Result<BroadcastDetail, BdkError> {
     broadcastCalls += psbt
+    onBroadcast()
     return broadcastResult
   }
 
   var latestBlockHeight: Result<Long, BdkError> = Ok(defaultBlockHeight)
 
+  /** When set, [getLatestBlockHeight] waits for it to complete, like a slow server. */
+  var latestBlockHeightGate: CompletableDeferred<Unit>? = null
+
+  private val latestBlockHeightReadCountState = MutableStateFlow(0)
+
+  /** How many [getLatestBlockHeight] calls have returned, so tests can wait for a read. */
+  val latestBlockHeightReadCount: StateFlow<Int> = latestBlockHeightReadCountState
+
   override suspend fun getLatestBlockHeight(): Result<Long, BdkError> {
-    return latestBlockHeight
+    latestBlockHeightGate?.await()
+    return latestBlockHeight.also { latestBlockHeightReadCountState.update { it + 1 } }
   }
 
   var latestBlockHash: Result<String, BdkError> = Ok(defaultBlockHash)
@@ -48,7 +65,10 @@ class BitcoinBlockchainMock(
 
   fun reset() {
     latestBlockHeight = Ok(defaultBlockHeight)
+    latestBlockHeightGate = null
+    latestBlockHeightReadCountState.value = 0
     latestBlockHash = Ok(defaultBlockHash)
     broadcastResult = Ok(defaultBroadcastDetail)
+    onBroadcast = {}
   }
 }

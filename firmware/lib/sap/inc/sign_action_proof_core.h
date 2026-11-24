@@ -41,12 +41,14 @@ typedef enum {
   SAP_ACTION_KEYSET_REPAIR_UNSEAL,
   SAP_ACTION_KEYSET_REPAIR_ROTATE,
   SAP_ACTION_SET_DELAY_NOTIFY_PERIOD,
+  SAP_ACTION_REGISTER_CHANGE_COMMITMENT,
   SAP_ACTION_COUNT,
 } sap_action_t;
 
 extern const char* const sap_action_strings[SAP_ACTION_COUNT];
 
 sap_action_t sap_parse_action(const char* str);
+bool sap_action_supports_generic_signing(sap_action_t action);
 
 typedef struct {
   bool valid;

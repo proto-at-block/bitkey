@@ -8,6 +8,7 @@ import build.wallet.db.DbError
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.encrypt.XCiphertext
+import build.wallet.sqldelight.awaitTransaction
 import build.wallet.sqldelight.awaitTransactionWithResult
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.getOrThrow
@@ -184,7 +185,7 @@ class RelationshipsDaoImpl(
 
   override suspend fun clear() =
     databaseProvider.database()
-      .awaitTransactionWithResult {
+      .awaitTransaction {
         relationshipsQueries.clear()
       }
 }

@@ -68,3 +68,10 @@ value class AddressQrCodeLoadingDuration(val value: Duration = 500.milliseconds)
  */
 @JvmInline
 value class RemainingRecoveryDelayWordsUpdateFrequency(val value: Duration = 1.minutes)
+
+/**
+ * How often the coin picker reads the chain tip again while the wallet has coinbase coins, so a
+ * coin that matures, or a read that failed, is picked up without reopening the picker.
+ */
+@JvmInline
+value class ChainTipRefreshInterval(val value: Duration = 1.minutes)

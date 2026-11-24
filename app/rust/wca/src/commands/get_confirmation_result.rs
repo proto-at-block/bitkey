@@ -19,6 +19,12 @@ fn compact_signature(signature: &[u8]) -> Result<Signature, CommandError> {
 
 #[derive(Debug, Clone)]
 pub enum ConfirmedCommandResult {
+    DeriveChangeCommitment {
+        root: Vec<u8>,
+        range_start: u32,
+        range_end: u32,
+        signature: Vec<u8>,
+    },
     WipeState {
         success: bool,
     },
@@ -87,6 +93,16 @@ pub enum ConfirmedCommandResult {
         spending_key_dpub: String,
         access_token_signature: Vec<u8>,
     },
+    /// Batch sweep round approved by the user and signed by the device. While
+    /// the device rechecks the stored round's hash and signs every
+    /// transaction it answers `CONFIRMATION_PENDING`, which this command
+    /// returns as `CommandError::InProgress`; this variant means the
+    /// signatures are ready. The app then fetches them with
+    /// `batch_sweep_get_signatures_cmd` (at most 10 per page) for transaction
+    /// indexes 0..num_transactions-1.
+    BatchSweepApproved {
+        num_transactions: u32,
+    },
 }
 
 #[generator(yield(Vec<u8>), resume(Vec<u8>))]
@@ -110,6 +126,22 @@ fn get_confirmation_result(
 
     if let Msg::GetConfirmationResultRsp(GetConfirmationResultRsp { result }) = message {
         match result {
+            Some(ConfirmationResult::DeriveChangeCommitmentResult(rsp)) => {
+                if rsp.root.len() != 32
+                    || rsp.signature.len() != 64
+                    || rsp.range_start >= rsp.range_end
+                    || rsp.range_end > (1 << 31)
+                {
+                    return Err(CommandError::InvalidResponse);
+                }
+                compact_signature(&rsp.signature)?;
+                Ok(ConfirmedCommandResult::DeriveChangeCommitment {
+                    root: rsp.root,
+                    range_start: rsp.range_start,
+                    range_end: rsp.range_end,
+                    signature: rsp.signature,
+                })
+            }
             Some(ConfirmationResult::WipeStateResult(wipe_rsp)) => {
                 use crate::fwpb::wipe_state_rsp::WipeStateRspStatus;
                 match WipeStateRspStatus::try_from(wipe_rsp.rsp_status) {
@@ -260,6 +292,16 @@ fn get_confirmation_result(
                         .to_vec(),
                 })
             }
+            Some(ConfirmationResult::BatchSweepApproved(rsp)) => {
+                // A round has at least one transaction (batch_sweep_start
+                // rejects zero), so an approval of zero is not a valid reply.
+                if rsp.num_transactions == 0 {
+                    return Err(CommandError::InvalidResponse);
+                }
+                Ok(ConfirmedCommandResult::BatchSweepApproved {
+                    num_transactions: rsp.num_transactions,
+                })
+            }
             None => Err(CommandError::MissingMessage),
             // GetAddressResult is not expected through confirmation protocol
             _ => Err(CommandError::InvalidResponse),
@@ -282,8 +324,8 @@ mod tests {
         errors::CommandError,
         fwpb::{
             get_confirmation_result_rsp::Result as ConfirmationResult, wallet_rsp::Msg,
-            wipe_state_rsp::WipeStateRspStatus, DerivationPath, GetConfirmationResultRsp,
-            InputSignature, KeyDescriptor, KeysetRepairRotateHwKeyRsp,
+            wipe_state_rsp::WipeStateRspStatus, BatchSweepApproved, DerivationPath,
+            GetConfirmationResultRsp, InputSignature, KeyDescriptor, KeysetRepairRotateHwKeyRsp,
             LostAppRecoverySignChallengeRsp, LostAppRecoverySsekRsp, SignActionProofRsp,
             SignStreamSignaturesReady, SignTxResponse, Status, WalletRsp, Wildcard, WipeStateRsp,
         },
@@ -622,5 +664,131 @@ mod tests {
         }
 
         Ok(())
+    }
+    /// Runs `GetConfirmationResult` against one raw reply: the `wallet_rsp`
+    /// bytes followed by the APDU status word, as the device sends them.
+    fn run_raw(reply: &[u8]) -> Result<State<ConfirmedCommandResult>, CommandError> {
+        let command = GetConfirmationResult::new(vec![1; 32], vec![2; 32]);
+        command.next(Vec::default())?;
+        command.next(reply.to_vec())
+    }
+
+    // wallet_rsp { get_confirmation_result_rsp (68) { batch_sweep_approved (21)
+    // { num_transactions: 257 } } status: SUCCESS } + 0x9000.
+    const BATCH_SWEEP_APPROVED_REPLY: [u8; 15] = [
+        0xa2, 0x04, 0x06, 0xaa, 0x01, 0x03, 0x08, 0x81, 0x02, 0xf0, 0xf0, 0x04, 0x01, 0x90, 0x00,
+    ];
+
+    #[test]
+    fn get_confirmation_result_batch_sweep_approved() {
+        // The raw bytes are the encoding of field 21 with this value.
+        assert_eq!(
+            make_response(WalletRsp {
+                status: Status::Success.into(),
+                msg: Some(Msg::GetConfirmationResultRsp(GetConfirmationResultRsp {
+                    result: Some(ConfirmationResult::BatchSweepApproved(BatchSweepApproved {
+                        num_transactions: 257,
+                    })),
+                })),
+                ..Default::default()
+            }),
+            BATCH_SWEEP_APPROVED_REPLY
+        );
+
+        match run_raw(&BATCH_SWEEP_APPROVED_REPLY) {
+            Ok(State::Result {
+                value: ConfirmedCommandResult::BatchSweepApproved { num_transactions },
+            }) => assert_eq!(num_transactions, 257),
+            other => panic!("Expected BatchSweepApproved, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn get_confirmation_result_batch_sweep_approved_zero_is_invalid() {
+        // batch_sweep_approved with num_transactions 0 (an empty message).
+        let reply = [
+            0xa2, 0x04, 0x03, 0xaa, 0x01, 0x00, 0xf0, 0xf0, 0x04, 0x01, 0x90, 0x00,
+        ];
+        assert!(matches!(
+            run_raw(&reply),
+            Err(CommandError::InvalidResponse)
+        ));
+    }
+
+    #[test]
+    fn get_confirmation_result_same_payload_in_field_7_is_sign_stream_ready() {
+        // The batch_sweep_approved reply with only the oneof field number
+        // changed from 21 to 7 (sign_stream_signatures_ready).
+        let reply = [
+            0xa2, 0x04, 0x05, 0x3a, 0x03, 0x08, 0x81, 0x02, 0xf0, 0xf0, 0x04, 0x01, 0x90, 0x00,
+        ];
+        match run_raw(&reply) {
+            Ok(State::Result {
+                value: ConfirmedCommandResult::SignStreamReady { num_inputs },
+            }) => assert_eq!(num_inputs, 257),
+            other => panic!("Expected SignStreamReady, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn derive_change_commitment_validates_result() {
+        use crate::fwpb::DeriveChangeCommitmentRsp;
+        let valid = DeriveChangeCommitmentRsp {
+            root: vec![0xab; 32],
+            range_start: (1 << 31) - 1,
+            range_end: 1 << 31,
+            signature: valid_compact_signature(),
+        };
+        let run = |rsp| {
+            let command = GetConfirmationResult::new(vec![1; 32], vec![2; 32]);
+            command.next(vec![]).unwrap();
+            command.next(make_response(WalletRsp {
+                status: Status::Success.into(),
+                msg: Some(Msg::GetConfirmationResultRsp(GetConfirmationResultRsp {
+                    result: Some(ConfirmationResult::DeriveChangeCommitmentResult(rsp)),
+                })),
+                ..Default::default()
+            }))
+        };
+        match run(valid.clone()).unwrap() {
+            State::Result {
+                value:
+                    ConfirmedCommandResult::DeriveChangeCommitment {
+                        root,
+                        range_start,
+                        range_end,
+                        signature,
+                    },
+            } => {
+                assert_eq!(root, valid.root);
+                assert_eq!(range_start, valid.range_start);
+                assert_eq!(range_end, valid.range_end);
+                assert_eq!(signature, valid.signature);
+            }
+            other => panic!("expected change commitment, got {other:?}"),
+        }
+        let mut invalid = vec![];
+        for root in [vec![], vec![0; 31], vec![0; 33]] {
+            invalid.push(DeriveChangeCommitmentRsp {
+                root,
+                ..valid.clone()
+            });
+        }
+        for signature in [vec![], vec![0; 63], vec![0; 65], vec![0xff; 64]] {
+            invalid.push(DeriveChangeCommitmentRsp {
+                signature,
+                ..valid.clone()
+            });
+        }
+        for (range_start, range_end) in [(0, 0), (2, 1), (0, (1 << 31) + 1)] {
+            invalid.push(DeriveChangeCommitmentRsp {
+                range_start,
+                range_end,
+                ..valid.clone()
+            });
+        }
+        for rsp in invalid {
+            assert!(matches!(run(rsp), Err(CommandError::InvalidResponse)));
+        }
     }
 }

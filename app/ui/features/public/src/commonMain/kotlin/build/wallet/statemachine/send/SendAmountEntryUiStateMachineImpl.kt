@@ -41,7 +41,10 @@ class SendAmountEntryUiStateMachineImpl(
             onBack = props.onBack,
             initialAmount = props.initialAmount,
             exchangeRates = props.exchangeRates,
-            flow = TransferAmountEntryUiProps.Flow.Send(allowSendAll = props.allowSendAll),
+            flow = TransferAmountEntryUiProps.Flow.Send(
+              allowSendAll = props.allowSendAll,
+              onManageLockedCoins = props.onManageLockedCoins
+            ),
             onContinueClick = { continueParams ->
               if (isPreBuiltPsbtFlowEnabled) {
                 // Transition to building state when feature flag is enabled

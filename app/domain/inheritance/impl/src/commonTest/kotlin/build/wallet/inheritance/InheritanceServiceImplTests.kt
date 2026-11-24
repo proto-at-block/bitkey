@@ -245,6 +245,23 @@ class InheritanceServiceImplTests : FunSpec({
     }
   }
 
+  test("beneficiaryClaimState includes unendorsed beneficiaries") {
+    relationshipsService.relationships.value = Relationships(
+      invitations = listOf(BeneficiaryInvitationFake),
+      endorsedTrustedContacts = listOf(EndorsedBeneficiaryFake),
+      unendorsedTrustedContacts = listOf(UnendorsedBeneficiaryFake, UnendorsedTrustedContactFake),
+      protectedCustomers = immutableListOf()
+    )
+
+    appCoroutineScope.testScheduler.runCurrent()
+
+    inheritanceService.beneficiaryClaimState.test {
+      awaitItem().map { it.relationship }.shouldBe(
+        listOf(EndorsedBeneficiaryFake, UnendorsedBeneficiaryFake, BeneficiaryInvitationFake)
+      )
+    }
+  }
+
   test("Load Approved claim after cancel") {
     messageSigner.result = Ok("test")
     val relationship = RelationshipId("test-load-claim-relationship")

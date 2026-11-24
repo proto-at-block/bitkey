@@ -95,6 +95,10 @@ typedef enum {
   BIO_FINGER_UP = 1,
 } bio_gesture_t;
 
+// Called for each enrollment press, before the sample is used. Return SECURE_FALSE to fail the
+// enrollment. Runs with the sensor lock held, so it must not call bio_* functions.
+typedef secure_bool_t (*bio_enroll_finger_press_cb_t)(void);
+
 typedef uint16_t bio_template_id_t;
 #define BIO_TEMPLATE_ID_INVALID (UINT16_MAX)
 
@@ -124,7 +128,7 @@ void bio_get_and_update_diagnostics(bio_diagnostics_t* diagnostics);
 void bio_selftest(bio_selftest_result_t* result);
 
 bool bio_enroll_finger(bio_template_id_t id, char label[BIO_LABEL_MAX_LEN],
-                       bio_enroll_stats_t* stats);
+                       bio_enroll_stats_t* stats, bio_enroll_finger_press_cb_t on_finger_press);
 secure_bool_t bio_authenticate_finger(secure_bool_t* is_match, bio_template_id_t* match_template_id,
                                       uint32_t comms_timestamp);
 void bio_enroll_cancel(void);

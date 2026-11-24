@@ -56,6 +56,11 @@ interface NfcSession : AutoCloseable {
     val skipLostHardwareCheck: Boolean = false,
     val showDeviceConfirmation: Boolean = false,
     val maxNfcRetryAttempts: Int = 3,
+    /**
+     * Name for the Bitkey in the tap prompt, e.g. "old Bitkey" when the user has two devices.
+     * Defaults to "Bitkey" when null.
+     */
+    val tapPromptDeviceName: String? = null,
     onTagConnected: (NfcSession?) -> Unit = {},
     onTagDisconnected: () -> Unit = {},
     onSessionCanceled: () -> Unit = {},

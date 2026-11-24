@@ -2,11 +2,11 @@
     "module-identifier": "net.minidev:json-smart",
     "components": [
         {
-            "version": "2.5.0",
+            "version": "2.6.0",
             "variants": [
                 {
                     "artifacts": {
-                        "json-smart-2.5.0.jar": "432b9e545848c4141b80717b26e367f83bf33f19250a228ce75da6e967da2bc7"
+                        "json-smart-2.6.0.jar": "1ae4b561458afb540be8ec5c6dbb4f2e715a319a7ae64854998aaf924770d61b"
                     }
                 }
             ],

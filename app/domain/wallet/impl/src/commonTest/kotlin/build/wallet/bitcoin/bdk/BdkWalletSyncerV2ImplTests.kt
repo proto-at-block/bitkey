@@ -15,6 +15,7 @@ import build.wallet.bitcoin.sync.F8eDefinedElectrumServerMock
 import build.wallet.coroutines.createBackgroundScope
 import build.wallet.coroutines.turbine.turbines
 import build.wallet.platform.device.DeviceInfoProviderMock
+import build.wallet.testing.shouldBeErrOfType
 import build.wallet.time.ClockFake
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
@@ -67,6 +68,7 @@ class BdkWalletSyncerV2ImplTests : FunSpec({
     walletSyncer.sync(wallet, persister, BITCOIN)
 
     electrumClient.fullScanCalls.size.shouldBe(1)
+    // Nothing unconfirmed to evict, so no follow-up sync.
     electrumClient.syncCalls.shouldBeEmpty()
     wallet.appliedUpdate.shouldBe(electrumClient.update)
     wallet.persistCalls.shouldBe(1)
@@ -95,16 +97,81 @@ class BdkWalletSyncerV2ImplTests : FunSpec({
     networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
   }
 
-  test("uses sync with revealed spks when wallet has checkpoint") {
+  test("full scan syncs revealed scripts to evict dropped unconfirmed transactions") {
+    val wallet = BdkWalletSyncerV2WalletFake(checkpointHeight = 100u, hasUnconfirmedTransaction = true)
+
+    walletSyncer.sync(wallet, persister, BITCOIN, forceFullScan = true)
+
+    electrumClient.fullScanCalls.size.shouldBe(1)
+    electrumClient.syncCalls.size.shouldBe(1)
+    wallet.revealedSpksSyncCalls.shouldBe(1)
+    wallet.syncLookahead.shouldBe(null)
+    wallet.applyUpdateCalls.shouldBe(2)
+    wallet.persistCalls.shouldBe(2)
+    datadogRumMonitor.startResourceLoadingCalls.awaitItem()
+    datadogRumMonitor.stopResourceLoadingCalls.awaitItem()
+    networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
+  }
+
+  test("full scan still succeeds when the eviction sync fails") {
+    val wallet = BdkWalletSyncerV2WalletFake(checkpointHeight = 100u, hasUnconfirmedTransaction = true)
+    electrumClient.syncError = IllegalStateException("eviction sync failed")
+
+    walletSyncer.sync(wallet, persister, BITCOIN, forceFullScan = true).shouldBe(Ok(Unit))
+
+    electrumClient.syncCalls.size.shouldBe(1)
+    wallet.applyUpdateCalls.shouldBe(1)
+    wallet.persistCalls.shouldBe(1)
+    datadogRumMonitor.startResourceLoadingCalls.awaitItem()
+    datadogRumMonitor.stopResourceLoadingCalls.awaitItem()
+    networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
+      .shouldBeTypeOf<NetworkReachabilityProviderMock.UpdateNetworkReachabilityForConnectionParams>()
+      .reachability.shouldBe(NetworkReachability.REACHABLE)
+  }
+
+  test("incremental sync does not add a revealed scripts sync") {
+    val wallet = BdkWalletSyncerV2WalletFake(checkpointHeight = 100u, hasUnconfirmedTransaction = true)
+
+    walletSyncer.sync(wallet, persister, BITCOIN)
+
+    electrumClient.syncCalls.size.shouldBe(1)
+    wallet.revealedSpksSyncCalls.shouldBe(0)
+    wallet.applyUpdateCalls.shouldBe(1)
+    datadogRumMonitor.startResourceLoadingCalls.awaitItem()
+    datadogRumMonitor.stopResourceLoadingCalls.awaitItem()
+    networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
+  }
+
+  test("uses sync with revealed spks and a lookahead when wallet has checkpoint") {
     val wallet = BdkWalletSyncerV2WalletFake(checkpointHeight = 100u)
 
     walletSyncer.sync(wallet, persister, BITCOIN)
 
     electrumClient.syncCalls.size.shouldBe(1)
     electrumClient.fullScanCalls.shouldBeEmpty()
+    wallet.syncLookahead.shouldBe(BdkWalletSyncerV2.PERIODIC_SYNC_LOOKAHEAD)
+    wallet.appliedUpdate.shouldBe(electrumClient.update)
+    wallet.persistCalls.shouldBe(1)
 
     datadogRumMonitor.startResourceLoadingCalls.awaitItem().shouldBe("BDK Wallet Sync")
     datadogRumMonitor.stopResourceLoadingCalls.awaitItem().shouldBe("BDK Wallet Sync")
+    networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
+  }
+
+  test("passes the requested lookahead to the incremental sync") {
+    val wallet = BdkWalletSyncerV2WalletFake(checkpointHeight = 100u)
+
+    walletSyncer.sync(
+      wallet,
+      persister,
+      BITCOIN,
+      lookahead = BdkWalletSyncerV2.WIDE_SYNC_LOOKAHEAD
+    )
+
+    wallet.syncLookahead.shouldBe(BdkWalletSyncerV2.WIDE_SYNC_LOOKAHEAD)
+    electrumClient.syncCalls.size.shouldBe(1)
+    datadogRumMonitor.startResourceLoadingCalls.awaitItem()
+    datadogRumMonitor.stopResourceLoadingCalls.awaitItem()
     networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
   }
 
@@ -164,5 +231,33 @@ class BdkWalletSyncerV2ImplTests : FunSpec({
     electrumClientFactory.requestedUrls.last().shouldBe(
       Blockstream(BITCOIN, isAndroidEmulator = false).electrumServerDetails.url()
     )
+  }
+
+  test("reports the Bitcoin network as unreachable when Electrum fails") {
+    electrumClient.onFullScan = { throw ElectrumConnectionsDisabledException() }
+
+    walletSyncer.sync(BdkWalletSyncerV2WalletFake(0u), persister, BITCOIN)
+
+    datadogRumMonitor.startResourceLoadingCalls.awaitItem().shouldBe("BDK Wallet Sync")
+    datadogRumMonitor.addErrorCalls.awaitItem().shouldBe("Error connecting to Electrum")
+    networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
+      .shouldBeTypeOf<NetworkReachabilityProviderMock.UpdateNetworkReachabilityForConnectionParams>()
+      .apply {
+        connection.shouldBeTypeOf<NetworkConnection.ElectrumSyncerNetworkConnection>()
+        reachability.shouldBe(NetworkReachability.UNREACHABLE)
+      }
+  }
+
+  test("a local sync failure after a successful scan reports the Bitcoin network as reachable") {
+    val wallet = BdkWalletSyncerV2WalletFake(0u).apply {
+      persistError = IllegalStateException("simulated persist failure")
+    }
+
+    walletSyncer.sync(wallet, persister, BITCOIN).shouldBeErrOfType<BdkError>()
+
+    datadogRumMonitor.startResourceLoadingCalls.awaitItem().shouldBe("BDK Wallet Sync")
+    networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.awaitItem()
+      .shouldBeTypeOf<NetworkReachabilityProviderMock.UpdateNetworkReachabilityForConnectionParams>()
+      .reachability.shouldBe(NetworkReachability.REACHABLE)
   }
 })

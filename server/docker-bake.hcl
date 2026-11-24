@@ -15,6 +15,7 @@ group "wsm" {
 target "api" {
     contexts = {
         core = "../core"
+        app-rust = "../app/rust"
     }
     dockerfile = "Dockerfile.server"
     target = "deployable"
@@ -24,6 +25,7 @@ target "api" {
 target "wsm-api" {
     contexts = {
         core = "../core"
+        app-rust = "../app/rust"
     }
     dockerfile = "Dockerfile.wsm-api"
     target = "deployable"
@@ -34,6 +36,7 @@ target "wsm-enclave" {
     contexts = {
         kmstool-enclave-cli = "target:kmstool-enclave-cli"
         core = "../core"
+        app-rust = "../app/rust"
     }
     dockerfile = "Dockerfile.wsm"
     target = "deployable"

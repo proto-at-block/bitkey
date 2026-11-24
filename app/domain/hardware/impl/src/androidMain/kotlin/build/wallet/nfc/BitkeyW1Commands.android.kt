@@ -120,12 +120,8 @@ class BitkeyW1Commands(
             when (confirmResult) {
               is ConfirmationResult.FwupStart ->
                 HardwareInteraction.Completed(confirmResult.success)
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "fwupStart expected FwupStart result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "fwupStart expected FwupStart result"
               )
             }
           }
@@ -566,12 +562,8 @@ class BitkeyW1Commands(
             when (confirmResult) {
               is ConfirmationResult.WipeDevice ->
                 HardwareInteraction.Completed(confirmResult.success)
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "wipeDevice expected WipeDevice result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "wipeDevice expected WipeDevice result"
               )
             }
           }
@@ -732,6 +724,13 @@ class BitkeyW1Commands(
             ConfirmationResult.FwupStart(result.success)
           is ConfirmedCommandResult.SignActionProof ->
             ConfirmationResult.SignActionProof(result.signature.toByteString().hex())
+          is ConfirmedCommandResult.DeriveChangeCommitment ->
+            ConfirmationResult.DeriveChangeCommitment(
+              root = result.root,
+              rangeStart = result.rangeStart,
+              rangeEnd = result.rangeEnd,
+              signature = result.signature
+            )
           is ConfirmedCommandResult.SignTx ->
             ConfirmationResult.SignTx(
               result.signatures.map { sig ->
@@ -798,6 +797,8 @@ class BitkeyW1Commands(
             )
           is ConfirmedCommandResult.FullAccountCloudBackupRestoration ->
             ConfirmationResult.FullAccountCloudBackupRestoration
+          is ConfirmedCommandResult.BatchSweepApproved ->
+            ConfirmationResult.BatchSweepApproved(result.numTransactions)
         }
       }
     )
@@ -811,7 +812,9 @@ private val QUIET_NFC_COMMANDS: Set<KClass<*>> = setOf(
   SignStreamStart::class,
   SignStreamTransfer::class,
   SignStreamFinalize::class,
-  SignTransaction::class
+  SignTransaction::class,
+  BatchSweepTransfer::class,
+  BatchSweepGetSignatures::class
 )
 
 @Suppress(
@@ -853,21 +856,34 @@ internal suspend inline fun <
       throw e
     } catch (e: Throwable) {
       logNfcCommandWarn(isQuiet, e) { "NFC Command $commandName failed" }
-      when (e) {
-        is CommandException.InProgress -> throw NfcException.ConfirmationPending()
-        is CommandException.UserDenied -> throw NfcException.UserDenied()
-        is CommandException.Unauthenticated -> throw NfcException.CommandErrorUnauthenticated()
-        is CommandException.SealCsekResponseUnsealException -> throw NfcException.CommandErrorSealCsekResponseUnsealException()
-        is CommandException.FeatureNotSupported -> throw NfcException.FeatureNotSupported()
-        is CommandException.FileNotFound -> throw NfcException.CommandErrorFileNotFound()
-        is CommandException.DescriptorNotLoaded -> throw NfcException.DescriptorNotLoaded()
-        is CommandException.ConfirmationNotCompleted -> throw NfcException.ConfirmationNotCompleted()
-        is CommandException -> throw NfcException.CommandError(cause = e)
-        else -> throw e
-      }
+      throw e.toNfcException()
     }
   }
 }
+
+/**
+ * Maps a failure of a firmware command to the [NfcException] shared code handles. Anything that is
+ * not a [CommandException], like a session failure that is already an [NfcException], is returned
+ * as is.
+ *
+ * Keep in step with `IOCommand.transceive` in the iOS app, which maps the same errors.
+ */
+internal fun Throwable.toNfcException(): Throwable =
+  when (this) {
+    is CommandException.InProgress -> NfcException.ConfirmationPending()
+    is CommandException.UserDenied -> NfcException.UserDenied()
+    is CommandException.Unauthenticated -> NfcException.CommandErrorUnauthenticated()
+    is CommandException.SealCsekResponseUnsealException -> NfcException.CommandErrorSealCsekResponseUnsealException()
+    is CommandException.FeatureNotSupported -> NfcException.FeatureNotSupported()
+    is CommandException.FileNotFound -> NfcException.CommandErrorFileNotFound()
+    is CommandException.DescriptorNotLoaded -> NfcException.DescriptorNotLoaded()
+    is CommandException.ConfirmationNotCompleted -> NfcException.ConfirmationNotCompleted()
+    is CommandException.InvalidState -> NfcException.CommandErrorInvalidState(cause = this)
+    is CommandException.ConfirmationMismatch -> NfcException.CommandErrorConfirmationMismatch(cause = this)
+    is CommandException.InvalidArguments -> NfcException.CommandErrorInvalidArguments(cause = this)
+    is CommandException -> NfcException.CommandError(cause = this)
+    else -> this
+  }
 
 internal fun BitcoinNetworkType.toBtcNetwork() =
   when (this) {

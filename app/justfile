@@ -1,5 +1,5 @@
-gradle := "../bin/gradle"
-gradle_android := "../bin/gradle --project-dir android"
+gradle := "gradle"
+gradle_android := "gradle --project-dir android"
 xcode_clt_path := "/Library/Developer/CommandLineTools"
 
 [private]
@@ -68,7 +68,7 @@ test-unit-jvm:
 
 # Run unit tests on host machine targeting Android (with platform stubs)
 test-unit-android-host:
-  {{gradle}} testDebugUnitTest
+  {{gradle}} testAndroidHostTest testDebugUnitTest
 
 # Run unit tests on iOS simulator
 test-unit-ios-simulator:
@@ -105,7 +105,7 @@ test-integration-container-down:
 
 # Run unit tests targeting all platforms
 test-unit-all:
-  {{gradle}} jvmTest testDebugUnitTest iosTest verifySqlDelightMigration verifySqlDelightMigrationForeignKeyCheck
+  {{gradle}} jvmTest testAndroidHostTest testDebugUnitTest iosTest verifySqlDelightMigration verifySqlDelightMigrationForeignKeyCheck
 
 # Run unit and integration tests targeting all platforms
 test-all:
@@ -376,8 +376,10 @@ restart-backend:
 get-regtest-funds address amount:
   just -f ../server/justfile get-regtest-funds {{ address }} {{ amount }}
 
+# The configuration cache captures each project's locking groups before AGP registers some
+# configurations (such as androidApis), which then fail with "does not belong to any group".
 update-gradle-lockfile:
-  {{gradle}} :updateDependencyLockFile :build-logic:updateDependencyLockFile -Pbuild.wallet.kmp.iosEnableAllTargets=true -Pbuild.wallet.dependency-locking.is-enabled=false
+  {{gradle}} :updateDependencyLockFile :build-logic:updateDependencyLockFile -Pbuild.wallet.kmp.iosEnableAllTargets=true -Pbuild.wallet.dependency-locking.is-enabled=false --no-configuration-cache
 
 verify-gradle-lockfile:
   {{gradle}} verifyDependencyLockFile :build-logic:verifyDependencyLockFile -Pbuild.wallet.kmp.iosEnableAllTargets=true

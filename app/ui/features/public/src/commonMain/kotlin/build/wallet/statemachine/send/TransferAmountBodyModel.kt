@@ -31,6 +31,8 @@ data class TransferAmountBodyModel(
   val shouldTriggerContextualErrorFeedback: Boolean = false,
   val useSmartBar: Boolean = true,
   val onSwapCurrencyClick: (() -> Unit)? = null,
+  /** When set, the amount's context line shows an info icon and tapping it calls this. */
+  val onAmountContextLineInfoClick: (() -> Unit)? = null,
   // We don't want to track this for privacy reasons
   override val eventTrackerScreenInfo: EventTrackerScreenInfo? = null,
 ) : BodyModel() {
@@ -47,6 +49,7 @@ data class TransferAmountBodyModel(
     useSmartBar: Boolean = true,
     onContinueClick: () -> Unit,
     onSwapCurrencyClick: (() -> Unit)? = null,
+    onAmountContextLineInfoClick: (() -> Unit)? = null,
   ) : this(
     onBack = onBack,
     toolbar =
@@ -72,7 +75,8 @@ data class TransferAmountBodyModel(
     amountContextLineTreatment = amountContextLineTreatment,
     shouldTriggerContextualErrorFeedback = shouldTriggerContextualErrorFeedback,
     useSmartBar = useSmartBar,
-    onSwapCurrencyClick = onSwapCurrencyClick
+    onSwapCurrencyClick = onSwapCurrencyClick,
+    onAmountContextLineInfoClick = onAmountContextLineInfoClick
   )
 
   @Composable

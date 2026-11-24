@@ -23,6 +23,8 @@ import uniffi.bdk.BlockHash
 import uniffi.bdk.BlockId
 import uniffi.bdk.ChainPosition
 import uniffi.bdk.ConfirmationBlockTime
+import uniffi.bdk.KeychainKind
+import uniffi.bdk.LocalOutput
 import uniffi.bdk.Network
 import uniffi.bdk.NoPointer
 import uniffi.bdk.OutPoint
@@ -279,6 +281,54 @@ class BdkTransactionMapperV2ImplTests : FunSpec({
     tx.outputs.size.shouldBe(1)
     tx.inputs[1].outpoint.txid.shouldBe("11".repeat(32))
     tx.outputs[0].value.shouldBe(5uL)
+  }
+
+  context("createUtxo") {
+    val coinbaseTxid = "11".repeat(32)
+    val confirmedPosition = ChainPosition.Confirmed(
+      confirmationBlockTime = ConfirmationBlockTime(
+        blockId = BlockId(height = 800u, hash = BlockHash(NoPointer)),
+        confirmationTime = timestamp.epochSeconds.toULong()
+      ),
+      transitively = null
+    )
+
+    fun localOutput(
+      txid: String = DEFAULT_TXID,
+      chainPosition: ChainPosition,
+    ) = LocalOutput(
+      outpoint = OutPoint(txid = Txid.fromString(txid), vout = 1u),
+      txout = TxOut(
+        value = Amount.fromSat(5uL),
+        scriptPubkey = scriptFromAddress(bitcoinAddressP2WPKH.address)
+      ),
+      keychain = KeychainKind.EXTERNAL,
+      isSpent = false,
+      derivationIndex = 0u,
+      chainPosition = chainPosition
+    )
+
+    test("confirmed coinbase output carries confirmation height") {
+      val utxo = mapper.createUtxo(
+        localOutput = localOutput(txid = coinbaseTxid, chainPosition = confirmedPosition),
+        isCoinbase = true
+      )
+
+      utxo.outPoint.txid.shouldBe(coinbaseTxid)
+      utxo.outPoint.vout.shouldBe(1u)
+      utxo.isCoinbase.shouldBe(true)
+      utxo.confirmationHeight.shouldBe(800L)
+    }
+
+    test("unconfirmed regular output has no confirmation height") {
+      val utxo = mapper.createUtxo(
+        localOutput = localOutput(chainPosition = ChainPosition.Unconfirmed(timestamp = null)),
+        isCoinbase = false
+      )
+
+      utxo.isCoinbase.shouldBe(false)
+      utxo.confirmationHeight.shouldBeNull()
+    }
   }
 })
 

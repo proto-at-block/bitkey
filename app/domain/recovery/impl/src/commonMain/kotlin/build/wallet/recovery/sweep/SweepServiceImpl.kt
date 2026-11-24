@@ -8,7 +8,6 @@ import build.wallet.bitkey.keybox.Keybox
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.logging.logFailure
-import build.wallet.platform.random.UuidGenerator
 import build.wallet.recovery.sweep.SweepService.SweepError.NoFundsToSweep
 import build.wallet.recovery.sweep.SweepService.SweepError.SweepGenerationFailed
 import build.wallet.worker.RefreshOperationFilter
@@ -23,7 +22,6 @@ class SweepServiceImpl(
   private val accountService: AccountService,
   private val sweepGenerator: SweepGenerator,
   sweepSyncFrequency: SweepSyncFrequency,
-  private val uuidGenerator: UuidGenerator,
 ) : SweepService, SweepSyncWorker {
   override val runStrategy: Set<RunStrategy> = setOf(
     RunStrategy.Startup(),
@@ -54,13 +52,23 @@ class SweepServiceImpl(
 
   /**
    * Returns `true` if customer should perform a sweep transaction.
+   *
+   * This runs at startup, on refresh and every few minutes, and only needs a yes or no. It
+   * generates an estimate so it doesn't reveal, persist and register a destination address on every
+   * check; an address is only revealed once the customer actually prepares the sweep. A private
+   * destination without a descriptor backup now shows the prompt too, and preparing the sweep then
+   * fails at the backup check.
    */
   private suspend fun isSweepRequired(): Boolean {
     val accountStatus = accountService.accountStatus().first().get()
     val activeFullAccount = (accountStatus as? ActiveAccount)?.account as? FullAccount
 
     return if (activeFullAccount != null) {
-      sweepGenerator.generateSweep(activeFullAccount.keybox, sweepContext = SweepContext.InactiveWallet)
+      sweepGenerator.generateSweep(
+        keybox = activeFullAccount.keybox,
+        sweepContext = SweepContext.InactiveWallet,
+        context = SweepGenerationContext.Estimate()
+      )
         .map { it.isNotEmpty() }
         .logFailure { "Failure Generating Sweep used to check for funds on old wallets" }
         .get() ?: false
@@ -78,35 +86,25 @@ class SweepServiceImpl(
     keybox: Keybox,
     sweepContext: SweepContext,
   ): Result<Sweep, SweepService.SweepError> =
-    estimatePreparedSweep(keybox, sweepContext)
+    estimatePreparedSweep(keybox, sweepContext, SweepGenerationContext.Estimate())
 
   override suspend fun estimateSweepWithMockDestination(
     keybox: Keybox,
     sweepContext: SweepContext,
   ): Result<Sweep, SweepService.SweepError> =
-    coroutineBinding {
-      // Create a fake destination keyset to trick the sweep generator into treating
-      // the currently active keyset as a source that must be swept.
-      val fakeDestinationKeyset = keybox.activeSpendingKeyset.copy(
-        f8eSpendingKeyset = keybox.activeSpendingKeyset.f8eSpendingKeyset.copy(
-          keysetId = uuidGenerator.random()
-        )
-      )
-
-      val mockKeybox = keybox.copy(
-        activeSpendingKeyset = fakeDestinationKeyset,
-        keysets = keybox.keysets + fakeDestinationKeyset
-      )
-
-      estimatePreparedSweep(mockKeybox, sweepContext).bind()
-    }
+    estimatePreparedSweep(
+      keybox,
+      sweepContext,
+      SweepGenerationContext.Estimate(includeActiveKeyset = true)
+    )
 
   private suspend fun estimatePreparedSweep(
     keybox: Keybox,
     sweepContext: SweepContext,
+    context: SweepGenerationContext.Estimate,
   ): Result<Sweep, SweepService.SweepError> =
     coroutineBinding {
-      val sweep = prepareSweepInternal(keybox, sweepContext, SweepGenerationContext.Estimate)
+      val sweep = prepareSweepInternal(keybox, sweepContext, context)
         .mapError { SweepGenerationFailed(it) }
         .bind()
 

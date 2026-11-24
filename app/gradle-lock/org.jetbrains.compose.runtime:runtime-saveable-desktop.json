@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.runtime:runtime-saveable-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-saveable-desktop-1.10.0-rc02.jar": "eb7132b55de2b0913736fdff4705022803e455810f018efecc9eb3230936520a"
+                        "runtime-saveable-desktop-1.11.1.jar": "7696c15dd23de0140d8150f1115f59d2a211331e3baa243f418474477e98971c"
                     }
                 }
             ],

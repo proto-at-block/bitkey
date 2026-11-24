@@ -1,6 +1,7 @@
-# Hardware-in-the-loop tests. Triggered by the `Wallet hardware test` GitHub
-# workflow with the commit whose `firmware` workflow artifact should be tested.
-# GitHub decides what runs; this pipeline only downloads, flashes and tests.
+# Hardware-in-the-loop tests. Triggered by the `firmware` (pull requests) or
+# `Wallet hardware test` GitHub workflow with the commit whose `firmware`
+# workflow artifact should be tested. GitHub decides what runs; this pipeline
+# only downloads, flashes and tests.
 #
 # Build environment (set by the GitHub workflow):
 #   WALLET_HIL_PRODUCT            product under test and the bench's `dut` agent tag (default: w3)
@@ -22,11 +23,6 @@ steps:
   # interpolated here (`$`); the pytest arguments are read on the bench (`$$`).
   # No J-Link serials are configured on the bench: bitkey.gdb.detect_w3_jlinks()
   # probes each attached J-Link and matches it to its MCU by reading the silicon.
-  #
-  # `-k` deselects the fingerprint tests that cannot pass here. The bench's
-  # fingerprint sensor fails to initialise at boot ("Sensor init fail: -32"), so
-  # calibration and security mode fail, and W3 Core does not support
-  # fingerprint_reset_finalize: it answers FEATURE_NOT_SUPPORTED on any bench.
   - label: ":hardware: Hardware test"
     key: hardware-test
     depends_on: firmware-artifact
@@ -36,6 +32,6 @@ steps:
       dut: "${WALLET_HIL_PRODUCT:-w3}"
     command:
       - .buildkite/scripts/wallet-hardware-test/setup.sh
-      - cd firmware && . bin/activate-hermit && pytest -s "python/automation/$${WALLET_HIL_TEST_SUITE:-authentication}" -P "$${WALLET_HIL_PRODUCT:-w3}" -B "$${WALLET_HIL_HARDWARE_REVISION:-pdvt}" --skip-build -k "not (test_mfgtest_fingerprint_calibrate or test_mfgtest_security_enable or test_mfgtest_security_mode or test_fingerprint_reset_flow)" --junitxml=../artifacts/junit.xml --alluredir=../artifacts/allure
+      - cd firmware && . bin/activate-hermit && pytest -s "python/automation/$${WALLET_HIL_TEST_SUITE:-authentication}" -P "$${WALLET_HIL_PRODUCT:-w3}" -B "$${WALLET_HIL_HARDWARE_REVISION:-pdvt}" --skip-build --junitxml=../artifacts/junit.xml --alluredir=../artifacts/allure
     artifact_paths:
       - "artifacts/**/*"

@@ -62,4 +62,8 @@ class GettingStartedTaskDaoImpl(
   override suspend fun clearTasks() =
     databaseProvider.database().gettingStartedTaskQueries
       .awaitTransaction { clearGettingStartedTasks() }
+
+  override suspend fun clearCompletedTasks() =
+    databaseProvider.database().gettingStartedTaskQueries
+      .awaitTransaction { clearGettingStartedTasksWithState(TaskState.Complete) }
 }

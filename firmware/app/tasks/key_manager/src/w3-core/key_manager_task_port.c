@@ -1,4 +1,5 @@
 #include "bip32.h"
+#include "change_commitment_impl.h"
 #include "confirmation_manager.h"
 #include "display.pb.h"
 #include "ecc.h"
@@ -91,6 +92,7 @@ void key_manager_task_handle_uxc_session_init(void) {
   eek_restoration_clear_session();
   full_account_cloud_backup_restoration_clear_session();
   keyset_repair_clear_session();
+  change_commitment_clear_session();
 
   fwpb_uxc_msg_host* msg = uc_alloc_send_proto();
   ASSERT(msg != NULL);
@@ -1472,6 +1474,7 @@ void key_manager_task_register_listeners(void) {
   eek_restoration_register_handlers();
   full_account_cloud_backup_restoration_register_handlers();
   keyset_repair_register_handlers();
+  change_commitment_register_handlers();
 }
 
 // ---------------------------------------------------------------------------
@@ -2461,6 +2464,83 @@ out:
   proto_send_rsp(cmd, rsp);
 }
 
+// =============================================================================
+// Batch sweep signing (tags 105 to 110)
+// =============================================================================
+// Registered so the commands decode and route. Every batch command answers
+// FEATURE_NOT_SUPPORTED for now.
+// TODO(BKW-2671): replace with the real batch handlers.
+
+// Replies to a batch sweep command that this port does not implement: FEATURE_NOT_SUPPORTED
+// when the command decodes, INVALID_ARGUMENT when it does not. `rsp_tag` is the command's
+// wallet_rsp tag, or 0 when the command has no dedicated rsp message.
+static void batch_sweep_reply_not_supported(ipc_ref_t* message, pb_size_t rsp_tag) {
+  // proto_get_cmd frees the routed buffer and returns NULL when decoding fails (host builds;
+  // embedded builds assert). Keep the routed seq so that failure still gets a reply.
+  uint32_t seq = 0;
+  if (ipc_proto_owns_buffer((uint8_t*)message->object) &&
+      message->length >= sizeof(ipc_proto_routed_cmd_t)) {
+    seq = ((ipc_proto_routed_cmd_t*)message->object)->seq;
+  }
+
+  fwpb_wallet_cmd* cmd = proto_get_cmd((uint8_t*)message->object, message->length);
+  fwpb_wallet_rsp* rsp = proto_get_rsp();
+  rsp->which_msg = rsp_tag;
+
+  if (cmd == NULL) {
+    LOGE("Batch sweep cmd decode failed");
+    rsp->status = fwpb_status_INVALID_ARGUMENT;
+    proto_send_rsp_with_seq(seq, rsp);
+    return;
+  }
+
+  rsp->status = fwpb_status_FEATURE_NOT_SUPPORTED;
+  LOGE("Batch sweep signing not supported yet");
+  proto_send_rsp(cmd, rsp);
+}
+
+void key_manager_task_handle_batch_sweep_start(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, 0);
+}
+
+void key_manager_task_handle_batch_sweep_transfer(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, fwpb_wallet_rsp_batch_sweep_transfer_rsp_tag);
+}
+
+void key_manager_task_handle_batch_sweep_finalize(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, 0);
+}
+
+void key_manager_task_handle_batch_sweep_sign(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, 0);
+}
+
+void key_manager_task_handle_batch_sweep_get_signatures(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, fwpb_wallet_rsp_batch_sweep_get_signatures_rsp_tag);
+}
+
+void key_manager_task_handle_batch_sweep_status(ipc_ref_t* message) {
+  batch_sweep_reply_not_supported(message, fwpb_wallet_rsp_batch_sweep_status_rsp_tag);
+}
+
+void key_manager_task_handle_change_commitment_result(ipc_ref_t* message) {
+  change_commitment_handle_result(message);
+}
+
+void key_manager_task_handle_derive_change_commitment(ipc_ref_t* message) {
+  change_commitment_handle_init(message);
+}
+
+uint32_t key_manager_task_change_commitment_wait_ms(void) {
+  // Scheduler/cleanup cadence, not a measured crypto throughput budget. Only
+  // wake periodically for the new operation; all existing idle behavior stays.
+  return change_commitment_active() ? CHANGE_COMMITMENT_IDLE_WAIT_MS : IPC_TIMEOUT_MAX;
+}
+
+void key_manager_task_change_commitment_tick(void) {
+  change_commitment_tick();
+}
+
 void key_manager_task_handle_sign_action_proof(ipc_ref_t* message) {
   fwpb_wallet_cmd* cmd = proto_get_cmd((uint8_t*)message->object, message->length);
   fwpb_wallet_rsp* rsp = proto_get_rsp();
@@ -2480,8 +2560,8 @@ void key_manager_task_handle_sign_action_proof(ipc_ref_t* message) {
   }
 
   sap_action_t action = sap_parse_action(cmd->msg.sign_action_proof_cmd.action);
-  if (action == SAP_ACTION_COUNT) {
-    LOGE("SAP: bad action");
+  if (!sap_action_supports_generic_signing(action)) {
+    LOGE("SAP: unsupported generic action");
     rsp->status = fwpb_status_INVALID_ARGUMENT;
     goto out;
   }

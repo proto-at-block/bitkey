@@ -1,0 +1,23 @@
+{
+    "module-identifier": "com.github.ajalt.colormath:colormath-iossimulatorarm64",
+    "components": [
+        {
+            "version": "3.6.0",
+            "variants": [
+                {
+                    "artifacts": {
+                        "colormath-iossimulatorarm64-metadata.jar": "0872c259734389b2201b58b1c4d61d5175a7a35452b359aee3718cc489b2aabe"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "colormath.klib": "1048b3fb2eeb5c03467a328d8137bf0a2ede27a36cfb7f30a9b22230384b5804"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

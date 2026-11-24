@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.paparazzi:paparazzi",
     "components": [
         {
-            "version": "2.0.0-alpha02",
+            "version": "2.0.0-alpha05.1",
             "variants": [
                 {
                     "artifacts": {
-                        "paparazzi-2.0.0-alpha02.jar": "e73874679a3a10438e61511e2c000b74c1444509d695e527089012c162e4813b"
+                        "paparazzi-2.0.0-alpha05.1.jar": "e4d118201c4538adee7b3a029b0f89be9f4b932358395239c208e0d951bb325b"
                     }
                 }
             ],

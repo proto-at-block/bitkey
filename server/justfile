@@ -13,15 +13,15 @@ default:
 
 # Build all server deployable containers
 server-deployable:
-  docker buildx bake server
+  docker buildx bake --allow=fs.read=../app/rust server
 
 # Build API deployable container
 api-deployable:
-  docker buildx bake api
+  docker buildx bake --allow=fs.read=../app/rust api
 
 # Build WSM deployable containers
 wsm-deployable:
-  docker buildx bake wsm
+  docker buildx bake --allow=fs.read=../app/rust wsm
 
 # Build the WSM nitro CLI container
 nitro-cli:
@@ -246,7 +246,7 @@ start-backend-local-build $PRINT_LOGS="0":
   set -e
   echo "⚙️ Building images. This will take a while (>10 minutes)"
   echo ""
-  docker buildx bake --allow=fs.read=../core api wsm-api wsm-enclave
+  docker buildx bake --allow=fs.read=../core --allow=fs.read=../app/rust api wsm-api wsm-enclave
 
   export WALLET_API_IMAGE_REPO="api"
   export WSM_ENCLAVE_IMAGE_REPO="wsm-enclave"

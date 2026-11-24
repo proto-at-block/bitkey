@@ -18,11 +18,6 @@ path = "uniffi-bindgen.rs"
 bdk_electrum = { version = "0.23.2", default-features = false, features = [
   "use-rustls-ring",
 ] }
-bdk_esplora = { version = "0.22.1", default-features = false, features = [
-  "blocking",
-  "blocking-https-rustls",
-  "std",
-] }
 bdk_kyoto = { version = "0.15.2" }
 bdk_wallet = { version = "2.2.0", features = [
   "all-keys",
@@ -38,4 +33,6 @@ uniffi = { version = "=0.29.4", features = ["build"] }
 
 [dev-dependencies]
 assert_matches = "1.5.0"
+# Same semver range as electrum-client, so tests inspect the roots its TLS client trusts.
+webpki-roots = "1"
 uniffi = { version = "=0.29.4", features = ["bindgen-tests"] }

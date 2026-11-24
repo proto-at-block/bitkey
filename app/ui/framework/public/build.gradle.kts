@@ -1,3 +1,4 @@
+import build.wallet.gradle.logic.extensions.buildLogic
 import build.wallet.gradle.logic.extensions.targets
 
 plugins {
@@ -44,4 +45,9 @@ kotlin {
       }
     }
   }
+}
+
+buildLogic {
+  // Packages Compose resources.
+  androidResources()
 }

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.components:components-resources-desktop",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "library-desktop-1.10.0-rc02.jar": "7dbbe06683befa8110b4ac926a7432b7e2ee446ed156adf55ad17e9c868ae0e2"
+                        "library-desktop-1.11.1.jar": "05e1cad77c8ede7930ad21223b819932b70d7ad969ebfef97ddf272fc1a7bc39"
                     }
                 }
             ],

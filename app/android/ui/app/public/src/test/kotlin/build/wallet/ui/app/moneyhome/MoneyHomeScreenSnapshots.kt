@@ -41,6 +41,15 @@ class MoneyHomeScreenSnapshots : FunSpec({
     }
   }
 
+  test("MoneyHome Screen Full with Buy and Sell hidden") {
+    paparazzi.snapshot {
+      MoneyHomeScreenFull(
+        isBuyVisible = false,
+        isSellVisible = false
+      )
+    }
+  }
+
   test("MoneyHome Screen Full with large balance") {
     paparazzi.snapshot {
       MoneyHomeScreenFull(largeBalance = true)

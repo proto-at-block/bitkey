@@ -1,5 +1,7 @@
 package build.wallet.ui.app.lock
 
+import androidx.compose.foundation.layout.union
+import build.wallet.ui.components.layout.bottomBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +20,10 @@ import build.wallet.ui.components.button.Button
 import build.wallet.ui.components.icon.Icon
 import build.wallet.ui.components.label.Label
 import build.wallet.ui.components.label.LabelTreatment
+import build.wallet.ui.components.layout.AdaptiveLayout
+import build.wallet.ui.components.layout.LayoutWidthClass
+import build.wallet.ui.components.layout.TwoPaneRow
+import build.wallet.ui.components.layout.layoutWidthClass
 import build.wallet.ui.model.icon.IconSize
 import build.wallet.ui.theme.LocalTheme
 import build.wallet.ui.theme.Theme
@@ -30,29 +36,29 @@ fun SplashLockScreen(
   modifier: Modifier = Modifier,
   model: SplashLockModel,
 ) {
-  val lockupTint = Color(0xFF808080)
-  Column(
+  BoxWithConstraints(
     modifier = modifier
       .background(Color.Black)
+      .fillMaxSize()
+  ) {
+    if (layoutWidthClass == LayoutWidthClass.Expanded) {
+      SplashLockTwoPane(model)
+    } else {
+      SplashLockSingleColumn(model)
+    }
+  }
+}
+
+@Composable
+private fun SplashLockSingleColumn(model: SplashLockModel) {
+  Column(
+    modifier = Modifier
       .padding(horizontal = 20.dp)
       .systemBarsPadding()
       .fillMaxSize(),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(top = 40.dp)
-    ) {
-      androidx.compose.foundation.Image(
-        modifier = Modifier
-          .align(Alignment.TopCenter)
-          .size(48.dp),
-        painter = painterResource(Res.drawable.bitkey_icon_mark),
-        contentDescription = "Bitkey Icon Mark",
-        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(lockupTint)
-      )
-    }
+    SplashLockLogo()
     Column(
       modifier =
         Modifier
@@ -61,30 +67,99 @@ fun SplashLockScreen(
       verticalArrangement = Arrangement.Center,
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
-      Icon(
-        modifier = Modifier.size(80.dp),
-        icon = build.wallet.statemachine.core.Icon.DotSecurity,
-        size = IconSize.XLarge,
-        color = lockupTint
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-      Label(
-        text = "Locked",
-        type = LabelType.Body3Mono,
-        color = lockupTint,
-        treatment = LabelTreatment.Unspecified,
-        alignment = TextAlign.Center
-      )
+      SplashLockIllustration()
     }
     Spacer(Modifier.height(24.dp))
-    CompositionLocalProvider(LocalTheme provides Theme.DARK) {
-      WalletTheme {
-        Button(
-          modifier = Modifier.padding(horizontal = 4.dp),
-          model = model.unlockButtonModel
-        )
-      }
-    }
+    SplashLockUnlockButton(modifier = Modifier.padding(horizontal = 4.dp), model = model)
     Spacer(Modifier.height(28.dp))
   }
 }
+
+/**
+ * Expanded-window version: the lock illustration centered in the left pane, and the logo at the
+ * top of the right pane with the unlock button at its bottom.
+ */
+@Composable
+private fun SplashLockTwoPane(model: SplashLockModel) {
+  TwoPaneRow(
+    // Vertical only: the side status bar inset is already applied by StatusBarGutter, and padding
+    // it again here narrows the panes and pulls them off the fold.
+    modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top).union(WindowInsets.bottomBar)),
+    start = {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+      ) {
+        SplashLockIllustration()
+      }
+    },
+    end = {
+      Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
+      ) {
+        SplashLockLogo()
+        Spacer(Modifier.weight(1f))
+        SplashLockUnlockButton(model = model)
+        Spacer(Modifier.height(AdaptiveLayout.FooterBottomPadding))
+      }
+    }
+  )
+}
+
+@Composable
+private fun SplashLockLogo() {
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(top = 40.dp)
+  ) {
+    androidx.compose.foundation.Image(
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .size(48.dp),
+      painter = painterResource(Res.drawable.bitkey_icon_mark),
+      contentDescription = "Bitkey Icon Mark",
+      colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(SplashLockTint)
+    )
+  }
+}
+
+@Suppress("MultipleEmitters")
+@Composable
+private fun SplashLockIllustration() {
+  Icon(
+    modifier = Modifier.size(80.dp),
+    icon = build.wallet.statemachine.core.Icon.DotSecurity,
+    size = IconSize.XLarge,
+    color = SplashLockTint
+  )
+  Spacer(modifier = Modifier.height(8.dp))
+  Label(
+    text = "Locked",
+    type = LabelType.Body3Mono,
+    color = SplashLockTint,
+    treatment = LabelTreatment.Unspecified,
+    alignment = TextAlign.Center
+  )
+}
+
+@Composable
+private fun SplashLockUnlockButton(
+  model: SplashLockModel,
+  modifier: Modifier = Modifier,
+) {
+  CompositionLocalProvider(LocalTheme provides Theme.DARK) {
+    WalletTheme {
+      Button(
+        modifier = modifier,
+        model = model.unlockButtonModel
+      )
+    }
+  }
+}
+
+private val SplashLockTint = Color(0xFF808080)

@@ -1,5 +1,5 @@
+import build.wallet.gradle.logic.extensions.isBuildingReleaseArtifact
 import build.wallet.gradle.logic.extensions.targets
-import build.wallet.gradle.logic.gradle.HostEnvironment
 import build.wallet.gradle.logic.gradle.konanTargetsForIOS
 import build.wallet.gradle.logic.gradle.optimalTargetsForIOS
 
@@ -33,7 +33,12 @@ kotlin {
 
   sourceSets {
     iosMain {
-      kotlin.srcDirs(layout.buildDirectory.dir("generated/snapshots"))
+      // Snapshot-test support code is written here by `:ui:features-public`'s KSP task, outside
+      // that task's declared outputs, so whether it exists depends on Gradle build-cache hits.
+      // Release builds never compile it, so the shipped binary does not depend on cache state.
+      if (!isBuildingReleaseArtifact()) {
+        kotlin.srcDirs(layout.buildDirectory.dir("generated/snapshots"))
+      }
       dependencies {
         runtimeDependencies.onEach { dep ->
           api(dep)
@@ -80,9 +85,7 @@ kotlin {
       libs.native.nserror.kt
     )
 
-  // Log host env and ios targets for debugging.
-  val host = HostEnvironment()
-  logger.info("Compiling host env: $host")
+  // Log ios targets for debugging.
   val konanTargets = konanTargetsForIOS()
   logger.info("iOS targets: $konanTargets")
 

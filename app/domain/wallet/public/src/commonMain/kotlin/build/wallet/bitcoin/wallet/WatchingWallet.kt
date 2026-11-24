@@ -50,6 +50,29 @@ interface WatchingWallet {
   suspend fun sync(): Result<Unit, Error>
 
   /**
+   * Like [sync], but with BDK2 it also checks a wider window of addresses this install has not
+   * revealed, to find payments to addresses handed out elsewhere (legacy BDK, the phone an account
+   * was restored from, another device on the same keys). Costs a few more Electrum requests, so use
+   * it on launch and when the app returns to the foreground rather than on every periodic sync.
+   * Otherwise identical to [sync].
+   */
+  suspend fun syncWithWideLookahead(): Result<Unit, Error> = sync()
+
+  /**
+   * Syncs the wallet and rediscovers every used address, not only the ones this wallet revealed.
+   *
+   * Use this when someone else may have handed out addresses for these descriptors, such as the
+   * benefactor's wallet during an inheritance claim, or an old keyset whose addresses were handed
+   * out before it went inactive. With BDK2, [sync] only checks revealed addresses, so it can miss
+   * funds on them.
+   *
+   * With BDK2, a request made while another full scan of the same wallet is running waits for that
+   * scan instead of starting its own. That scan can miss a payment made after it started and before
+   * this request; the next full scan finds it.
+   */
+  suspend fun fullScan(): Result<Unit, Error>
+
+  /**
    * Launches a non-blocking coroutine to call [sync] for the wallet every [interval].
    */
   fun launchPeriodicSync(

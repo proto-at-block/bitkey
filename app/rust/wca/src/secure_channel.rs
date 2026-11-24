@@ -165,8 +165,7 @@ pub fn key_confirmation(expected_tag: &[u8], conf_key: &[u8]) -> Result<(), Secu
 
 #[cfg(test)]
 mod tests {
-    use bitcoin::secp256k1::rand;
-    use p256::ecdsa::{signature::SignerMut, SigningKey};
+    use p256::ecdsa::{signature::Signer, SigningKey};
     use ring::agreement::PublicKey;
 
     use super::*;
@@ -206,8 +205,7 @@ mod tests {
 
         // Sign the key-exchange: KEYEXCHANGE-V1 || pk_device || pk_host
         // using a mock P-256 identity key.
-        let mut rng = rand::thread_rng();
-        let mut device_ecc_identity_key = SigningKey::random(&mut rng);
+        let device_ecc_identity_key = SigningKey::from_slice(&[0x11; 32]).unwrap();
 
         let mut signing_input = b"KEYEXCHANGE-V1".to_vec();
         signing_input.extend_from_slice(device_eph_pk.as_ref());

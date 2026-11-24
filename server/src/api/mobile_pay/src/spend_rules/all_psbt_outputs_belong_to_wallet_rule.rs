@@ -17,7 +17,9 @@ pub(crate) struct AllPsbtOutputsBelongToWalletRule<'a> {
 
 impl Rule for AllPsbtOutputsBelongToWalletRule<'_> {
     /// Ensure all the outputs in the PSBT belong to this wallet
-    /// Requires a synced wallet
+    /// Checks the first `CHECK_SCRIPT_NUM_CACHED_ADDRESSES` addresses on each
+    /// keychain, derived from the descriptor. The wallet does not need to be
+    /// synced.
     fn check_transaction(&self, psbt: &Psbt) -> Result<(), SpendRuleCheckError> {
         if !is_psbt_addressed_to_wallet(self.wallet, psbt)
             .map_err(|err| SpendRuleCheckError::BdkUtils(err.to_string()))?

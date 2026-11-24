@@ -1,6 +1,7 @@
 #include "screen_privileged_action.h"
 
 #include "assert.h"
+#include "commitment_progress.h"
 #include "display.pb.h"
 #include "display_action.h"
 #include "langpack.h"
@@ -14,6 +15,7 @@
 #include "widgets/nfc_dots_animation.h"
 #include "widgets/top_menu.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -54,6 +56,7 @@ static const langpack_string_id_t sap_action_langpack_ids[] = {
   LANGPACK_ID_KEYSET_REPAIR_UNSEAL,
   LANGPACK_ID_KEYSET_REPAIR_ROTATE,
   LANGPACK_ID_SAP_SET_DELAY_NOTIFY_PERIOD,
+  LANGPACK_ID_SAP_REGISTER_CHANGE_COMMITMENT,
 };
 
 #define SAP_ACTION_DISPLAY_COUNT \
@@ -127,6 +130,7 @@ static top_menu_t menu_button;
 
 // Cached params for rendering
 static fwpb_display_params_privileged_action cached_params;
+static uint8_t approval_token_at_hold_start[16];
 
 // Dot ring widget for approve action
 static dot_ring_t approve_ring;
@@ -138,6 +142,8 @@ static lv_obj_t* scan_text_container = NULL;
 // Confirmed page elements
 static lv_obj_t* confirmed_checkmark = NULL;
 static lv_obj_t* confirmed_label = NULL;
+static lv_obj_t* progress_count = NULL;
+static bool commitment_cancelled = false;
 static lv_obj_t* check_button_obj = NULL;
 static lv_timer_t* confirmed_timer = NULL;
 static bool showing_confirmed_page = false;
@@ -176,6 +182,7 @@ static lv_obj_t* create_check_button(lv_obj_t* parent);
 static int calculate_total_pages(const fwpb_display_params_privileged_action* params);
 static void show_confirmed_page(int next_page_index);
 static void hide_confirmed_page(void);
+static void show_commitment_progress(void);
 static void confirmed_timer_cb(lv_timer_t* timer);
 static void stop_header_hint_cycle(void);
 static void restart_header_hint_cycle(void);
@@ -627,6 +634,8 @@ static void check_button_event_handler(lv_event_t* e) {
 
     // Dim menu button while holding so it stays visible but de-emphasized.
     top_menu_fade_to_opacity(&menu_button, MENU_BUTTON_HOLD_OPA, HEADER_FADE_DURATION_MS);
+    memcpy(approval_token_at_hold_start, cached_params.confirmation_token.bytes,
+           sizeof(approval_token_at_hold_start));
     dot_ring_animate_fill_from_current(&approve_ring, 100, HOLD_TO_CONFIRM_DURATION_MS,
                                        DOT_RING_COLOR_GREEN, DOT_RING_FILL_SPLIT,
                                        on_approve_complete, NULL);
@@ -662,7 +671,22 @@ static void on_approve_complete(void* user_data) {
 
   if (is_on_last_content_page) {
     // Last content page: send approve before moving to scan.
-    display_send_action(fwpb_display_action_display_action_type_DISPLAY_ACTION_APPROVE, 0);
+    if (cached_params.sap_action == SAP_ACTION_REGISTER_CHANGE_COMMITMENT) {
+      if (cached_params.confirmation_token.size != sizeof(approval_token_at_hold_start) ||
+          memcmp(approval_token_at_hold_start, cached_params.confirmation_token.bytes,
+                 sizeof(approval_token_at_hold_start)) != 0) {
+        return;
+      }
+      display_send_commitment_approval(approval_token_at_hold_start);
+      // A successful hold is consent, not completed computation. Stay here
+      // until a token-matched CORE progress update says the result is ready.
+      cached_params.commitment_progress.phase =
+        fwpb_display_commitment_phase_DISPLAY_COMMITMENT_PREPARING;
+      show_commitment_progress();
+      return;
+    } else {
+      display_send_action(fwpb_display_action_display_action_type_DISPLAY_ACTION_APPROVE, 0);
+    }
   }
 
   // Show confirmed interstitial after every successful hold.
@@ -677,6 +701,9 @@ static void menu_button_custom_handler(lv_event_t* e) {
       .followup_text = langpack_get_string(LANGPACK_ID_HOLD_CANCEL_CANCEL_IN_APP),
     };
 
+    if (cached_params.sap_action == SAP_ACTION_REGISTER_CHANGE_COMMITMENT) {
+      options.hold_completed_cb = on_cancel_complete;
+    }
     stop_header_hint_cycle();
     hold_cancel_show_with_options(&cancel_modal, on_cancel_complete, on_cancel_dismiss, NULL,
                                   &options);
@@ -685,6 +712,10 @@ static void menu_button_custom_handler(lv_event_t* e) {
 
 static void on_cancel_complete(void* user_data) {
   (void)user_data;
+  if (cached_params.sap_action == SAP_ACTION_REGISTER_CHANGE_COMMITMENT && commitment_cancelled) {
+    return;
+  }
+  commitment_cancelled = true;  // Ignore in-flight READY while CORE processes cancellation.
 
   if (current_page_index == num_pages - 1) {
     if (scan_nfc_dots.container) {
@@ -705,7 +736,76 @@ static void on_cancel_complete(void* user_data) {
 static void on_cancel_dismiss(void* user_data) {
   (void)user_data;
   hold_cancel_hide(&cancel_modal);
-  update_step_indicator(current_page_index, num_pages);
+  if (!showing_confirmed_page) {
+    update_step_indicator(current_page_index, num_pages);
+  }
+}
+
+static void show_commitment_progress(void) {
+  // A ready result can still be invalidated by a keyset change before retrieval.
+  // Its NFC widgets are screen children, outside the hidden scroll container.
+  if (scan_nfc_dots.container) {
+    nfc_dots_animation_stop(&scan_nfc_dots);
+    lv_obj_add_flag(scan_nfc_dots.container, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (scan_text_container) {
+    lv_obj_add_flag(scan_text_container, LV_OBJ_FLAG_HIDDEN);
+  }
+  showing_confirmed_page = true;
+  check_button_held = false;
+  stop_header_hint_cycle();
+  dot_ring_hide(&approve_ring);
+  dot_ring_reset(&approve_ring);
+  if (confirmed_timer) {
+    lv_timer_del(confirmed_timer);
+    confirmed_timer = NULL;
+  }
+  if (header_title) {
+    lv_obj_add_flag(header_title, LV_OBJ_FLAG_HIDDEN);
+  }
+  if (scroll_container) {
+    lv_obj_add_flag(scroll_container, LV_OBJ_FLAG_HIDDEN);
+  }
+  // The menu/cancel control remains available throughout computation.
+  top_menu_set_opacity(&menu_button, LV_OPA_COVER);
+  if (!confirmed_label) {
+    confirmed_label = lv_label_create(screen);
+    if (!confirmed_label)
+      return;
+    lv_obj_set_style_text_color(confirmed_label, lv_color_white(), 0);
+    lv_obj_set_style_text_font(confirmed_label, FONT_STATUS, 0);
+    lv_obj_set_style_text_align(confirmed_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_width(confirmed_label, 400);
+  }
+  fwpb_display_commitment_phase phase = cached_params.commitment_progress.phase;
+  langpack_string_id_t label = LANGPACK_ID_COMMITMENT_PREPARING;
+  if (phase == fwpb_display_commitment_phase_DISPLAY_COMMITMENT_FINALIZING) {
+    label = LANGPACK_ID_COMMITMENT_FINALIZING;
+  } else if (phase == fwpb_display_commitment_phase_DISPLAY_COMMITMENT_FAILED) {
+    label = LANGPACK_ID_COMMITMENT_FAILED;
+  }
+  lv_label_set_text(confirmed_label, langpack_get_string(label));
+  lv_obj_align(confirmed_label, LV_ALIGN_CENTER, 0, -24);
+  if (!progress_count) {
+    progress_count = lv_label_create(screen);
+    if (!progress_count)
+      return;
+    lv_obj_set_style_text_color(progress_count, lv_color_hex(COLOR_TITLE), 0);
+    lv_obj_set_style_text_font(progress_count, FONT_TEXT, 0);
+  }
+  if (cached_params.commitment_progress.total > 0 &&
+      (phase == fwpb_display_commitment_phase_DISPLAY_COMMITMENT_PREPARING ||
+       phase == fwpb_display_commitment_phase_DISPLAY_COMMITMENT_DERIVING)) {
+    char counts[32];
+    // Actual work counts avoid a false time estimate or a premature 100%.
+    snprintf(counts, sizeof(counts), "%" PRIu32 " / %" PRIu32,
+             cached_params.commitment_progress.completed, cached_params.commitment_progress.total);
+    lv_label_set_text(progress_count, counts);
+    lv_obj_clear_flag(progress_count, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_align(progress_count, LV_ALIGN_CENTER, 0, 28);
+  } else {
+    lv_obj_add_flag(progress_count, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 static void show_confirmed_page(int next_page_index) {
@@ -763,6 +863,10 @@ static void hide_confirmed_page(void) {
   if (confirmed_label) {
     lv_obj_del(confirmed_label);
     confirmed_label = NULL;
+  }
+  if (progress_count) {
+    lv_obj_del(progress_count);
+    progress_count = NULL;
   }
   if (confirmed_timer) {
     lv_timer_del(confirmed_timer);
@@ -1071,6 +1175,13 @@ lv_obj_t* screen_privileged_action_init(void* ctx) {
 
   fwpb_display_show_screen* params = (fwpb_display_show_screen*)ctx;
 
+  // Progress can update an existing confirmed screen, never open a new one.
+  if (params->params.privileged_action.sap_action == SAP_ACTION_REGISTER_CHANGE_COMMITMENT &&
+      params->params.privileged_action.commitment_progress.phase !=
+        fwpb_display_commitment_phase_DISPLAY_COMMITMENT_NONE) {
+    return NULL;
+  }
+  commitment_cancelled = false;
   // Cache params
   memcpy(&cached_params, &params->params.privileged_action,
          sizeof(fwpb_display_params_privileged_action));
@@ -1220,6 +1331,7 @@ void screen_privileged_action_destroy(void) {
   scan_text_container = NULL;
   confirmed_checkmark = NULL;
   confirmed_label = NULL;
+  progress_count = NULL;
   showing_confirmed_page = false;
   header_prompt_mode = HEADER_PROMPT_MODE_STEP;
   pending_header_prompt_mode = HEADER_PROMPT_MODE_STEP;
@@ -1259,6 +1371,35 @@ void screen_privileged_action_update(void* ctx) {
     return;
   }
 
+  const fwpb_display_params_privileged_action* next = &show_screen->params.privileged_action;
+  if (next->sap_action == SAP_ACTION_REGISTER_CHANGE_COMMITMENT &&
+      next->commitment_progress.phase != fwpb_display_commitment_phase_DISPLAY_COMMITMENT_NONE) {
+    if (!commitment_progress_accept_update(&cached_params, next, commitment_cancelled)) {
+      return;
+    }
+    cached_params.commitment_progress = next->commitment_progress;
+    if (next->commitment_progress.phase == fwpb_display_commitment_phase_DISPLAY_COMMITMENT_READY) {
+      hide_confirmed_page();
+      lv_obj_clear_flag(scroll_container, LV_OBJ_FLAG_HIDDEN);
+      scroll_to_page(num_pages - 1, false);
+    } else {
+      show_commitment_progress();
+    }
+    // Rendering READY may create new direct screen children. Never cover an
+    // active cancellation hold with progress, NFC animation or menu controls.
+    if (cancel_modal.is_showing && cancel_modal.overlay) {
+      lv_obj_move_foreground(cancel_modal.overlay);
+    }
+    return;
+  }
+  if (cached_params.sap_action == SAP_ACTION_REGISTER_CHANGE_COMMITMENT &&
+      (commitment_cancelled || cached_params.commitment_progress.phase !=
+                                 fwpb_display_commitment_phase_DISPLAY_COMMITMENT_NONE) &&
+      next->confirmation_token.size == 16 && cached_params.confirmation_token.size == 16 &&
+      memcmp(next->confirmation_token.bytes, cached_params.confirmation_token.bytes, 16) == 0) {
+    return;  // An old initial-screen duplicate must not restore approval controls.
+  }
+
   // Cancel confirmed timer before recreating - its callback would operate on new screen state
   if (confirmed_timer) {
     lv_timer_del(confirmed_timer);
@@ -1293,6 +1434,7 @@ void screen_privileged_action_update(void* ctx) {
   scan_text_container = NULL;
   confirmed_checkmark = NULL;
   confirmed_label = NULL;
+  progress_count = NULL;
   showing_confirmed_page = false;
   header_prompt_mode = HEADER_PROMPT_MODE_STEP;
   pending_header_prompt_mode = HEADER_PROMPT_MODE_STEP;

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlinx:kotlinx-coroutines-test",
     "components": [
         {
-            "version": "1.9.0",
+            "version": "1.10.2",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlinx-coroutines-test-metadata-1.9.0.jar": "b9f0603718765fe9f93b4a139198ada254f11c7bf18e48c99629a3a73ce281d1"
+                        "kotlinx-coroutines-test-metadata-1.10.2.jar": "fadbe04fbda7a27728770d8eaecbdec0a9b0b29693c20cbea77655d783d8bd78"
                     }
                 }
             ],

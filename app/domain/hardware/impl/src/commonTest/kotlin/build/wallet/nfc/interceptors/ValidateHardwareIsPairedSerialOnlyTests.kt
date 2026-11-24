@@ -2,9 +2,11 @@ package build.wallet.nfc.interceptors
 
 import bitkey.account.AccountConfigServiceFake
 import bitkey.account.HardwareType
+import build.wallet.analytics.events.EventTrackerMock
 import build.wallet.bitcoin.descriptor.BitcoinMultiSigDescriptorBuilderMock
 import build.wallet.bitcoin.wallet.SpendingWalletFake
 import build.wallet.bitcoin.wallet.SpendingWalletV2ProviderMock
+import build.wallet.coroutines.turbine.turbines
 import build.wallet.database.BitkeyDatabaseProviderImpl
 import build.wallet.encrypt.MessageSignerFake
 import build.wallet.encrypt.SignatureUtilsMock
@@ -272,7 +274,8 @@ class ValidateHardwareIsPairedSerialOnlyTests : FunSpec({
       firmwareDeviceInfoDao = firmwareDeviceInfoDao,
       firmwareTelemetryUploader = NoopFirmwareTelemetryUploader,
       firmwareCommsLogBuffer = FirmwareCommsLogBufferFake(),
-      firmwareCommsLoggingFeatureFlag = FirmwareCommsLoggingFeatureFlag(featureFlagDao)
+      firmwareCommsLoggingFeatureFlag = FirmwareCommsLoggingFeatureFlag(featureFlagDao),
+      eventTracker = EventTrackerMock(turbines::create)
     )
     val validate = validateHardwareIsPaired(firmwareDeviceInfoDao)
 

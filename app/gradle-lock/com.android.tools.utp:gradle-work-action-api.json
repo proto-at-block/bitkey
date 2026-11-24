@@ -1,0 +1,18 @@
+{
+    "module-identifier": "com.android.tools.utp:gradle-work-action-api",
+    "components": [
+        {
+            "version": "32.5.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "gradle-work-action-api-32.5.1.jar": "f49b686853141f58bf34651d492efccc4abac5de049abac1f99107b874723c20"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "gradle-plugins[bitkey]"
+            ]
+        }
+    ]
+}

@@ -18,8 +18,14 @@ interface UtxoConsolidationService {
    *
    * If there are not enough UTXOs to consolidate (less than 2), [NotEnoughUtxosToConsolidateError]
    * is returned.
+   *
+   * A [UtxoConsolidationContext.Standard] consolidation leaves frozen UTXOs out. Migration
+   * consolidations include them, because the migration has to reduce every UTXO and sweeps
+   * the frozen ones anyway.
    */
-  suspend fun prepareUtxoConsolidation(): Result<List<UtxoConsolidationParams>, Throwable>
+  suspend fun prepareUtxoConsolidation(
+    context: UtxoConsolidationContext = UtxoConsolidationContext.Standard,
+  ): Result<List<UtxoConsolidationParams>, Throwable>
 
   /**
    * Broadcasts fully signed consolidation transaction.

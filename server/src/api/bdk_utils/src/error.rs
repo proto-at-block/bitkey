@@ -3,7 +3,7 @@ use bdk_wallet::{
     chain::local_chain::CannotConnectError, descriptor::DescriptorError,
     miniscript::Error as MiniscriptError,
 };
-use errors::ApiError;
+use errors::{ApiError, ErrorCode};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -30,6 +30,20 @@ pub enum BdkUtilError {
     MalformedDerivationPath,
     #[error("PSBT input missing witness UTXO data")]
     MissingWitnessUtxo,
+    #[error("PSBT input or output maps do not match the unsigned transaction")]
+    PsbtInconsistentMaps,
+    #[error("PSBT contains an input that does not belong to the wallet")]
+    PsbtInputDoesNotBelongToWallet,
+    #[error("PSBT input or output value overflow")]
+    PsbtValueOverflow,
+    #[error("PSBT output value exceeds input value")]
+    PsbtOutputsExceedInputs,
+    #[error("PSBT non-witness UTXO does not match its referenced outpoint")]
+    InvalidNonWitnessUtxo,
+    #[error("PSBT witness and non-witness UTXO data are inconsistent")]
+    InconsistentUtxoData,
+    #[error("PSBT requires one valid app SIGHASH_ALL signature per Segwit input")]
+    InvalidPsbtAppSignature,
     #[error("Unsupported bitcoin network: {0}")]
     UnsupportedBitcoinNetwork(String),
     #[error("Malformed RPC URI")]
@@ -40,8 +54,12 @@ pub enum BdkUtilError {
     ElectrumClientError(#[from] bdk_electrum::electrum_client::Error),
     #[error("Unable to broadcast transaction: {0}")]
     TransactionBroadcastError(electrum_client::Error),
-    #[error("Transaction with one or more inputs already exists in the mempool.")]
-    TransactionAlreadyInMempoolError,
+    #[error("One or more inputs of the transaction are already spent or do not exist.")]
+    TransactionInputAlreadySpentError,
+    #[error(
+        "Another transaction that spends one or more of the same inputs is already in the mempool."
+    )]
+    TransactionConflictError,
     #[error("Min relay fee not met.")]
     MinRelayFeeNotMetError,
     #[error("Invalid output address in PSBT")]
@@ -73,14 +91,28 @@ impl From<&BdkUtilError> for ApiError {
             | BdkUtilError::MalformedDerivationPath
             | BdkUtilError::UnsupportedBitcoinNetwork(_)
             | BdkUtilError::MissingWitnessUtxo
+            | BdkUtilError::PsbtInconsistentMaps
+            | BdkUtilError::PsbtInputDoesNotBelongToWallet
+            | BdkUtilError::PsbtValueOverflow
+            | BdkUtilError::PsbtOutputsExceedInputs
+            | BdkUtilError::InvalidNonWitnessUtxo
+            | BdkUtilError::InconsistentUtxoData
+            | BdkUtilError::InvalidPsbtAppSignature
             | BdkUtilError::MinRelayFeeNotMetError
             | BdkUtilError::InvalidOutputAddressInPsbt
             | BdkUtilError::InvalidChaincodeDelegationPsbt(_) => {
                 ApiError::GenericBadRequest(val.to_string())
             }
-            BdkUtilError::TransactionAlreadyInMempoolError => {
-                ApiError::GenericConflict(val.to_string())
-            }
+            BdkUtilError::TransactionInputAlreadySpentError => ApiError::Specific {
+                code: ErrorCode::TransactionInputAlreadySpent,
+                detail: Some(val.to_string()),
+                field: None,
+            },
+            BdkUtilError::TransactionConflictError => ApiError::Specific {
+                code: ErrorCode::TransactionConflict,
+                detail: Some(val.to_string()),
+                field: None,
+            },
         }
     }
 }

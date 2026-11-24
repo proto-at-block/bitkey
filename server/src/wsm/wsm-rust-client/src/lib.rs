@@ -28,7 +28,6 @@ use wsm_common::messages::api::{
     InitiateDistributedKeygenRequest, InitiateShareRefreshRequest, NoiseInitiateBundleRequest,
     NoiseInitiateBundleResponse, SignPublicKeysRequest, SignPublicKeysResponse,
 };
-use wsm_compat::wsm_pubkey_from_bytes;
 
 pub use wsm_common::messages::{
     TEST_DPUB_SPEND, TEST_XPUB_CONFIG, TEST_XPUB_SPEND, TEST_XPUB_SPEND_ORIGIN,
@@ -644,14 +643,9 @@ impl GrantService for WsmClient {
         psbt: &str,
         hw_auth_public_key: PublicKey,
     ) -> Result<TransactionVerificationGrant, Error> {
-        let hw_auth_public_key_wsm = wsm_pubkey_from_bytes(&hw_auth_public_key.serialize())
-            .map_err(|_| {
-                Error::Wsm("Failed to convert public key to WSM public key".to_string())
-            })?;
-
         let request = ApprovePsbtRequest {
             psbt: psbt.to_string(),
-            hw_auth_public_key: hw_auth_public_key_wsm,
+            hw_auth_public_key,
         };
 
         let res = self

@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-gradle-plugin-annotations",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-gradle-plugin-annotations-2.2.20.jar": "4fc32a1be645ca7404e21b24452088f93e8e993eaffd26f36bd35dbf75c60752"
+                        "kotlin-gradle-plugin-annotations-2.4.21.jar": "5c386b0fa287584497b07d62af954e30d05907e6da867221124d0bb936989bbd"
                     }
                 }
             ],

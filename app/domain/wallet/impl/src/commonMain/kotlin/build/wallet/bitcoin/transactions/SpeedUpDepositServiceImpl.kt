@@ -3,11 +3,13 @@ package build.wallet.bitcoin.transactions
 import build.wallet.account.AccountService
 import build.wallet.account.getAccount
 import build.wallet.bdk.bindings.BdkError
+import build.wallet.bdk.bindings.BdkOutPoint
 import build.wallet.bdk.bindings.BdkUtxo
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
 import build.wallet.bitcoin.fees.Fee
 import build.wallet.bitcoin.fees.FeePolicy
 import build.wallet.bitcoin.fees.FeeRate
+import build.wallet.bitcoin.metadata.FrozenOutPointsReader
 import build.wallet.bitcoin.transactions.BitcoinTransaction.ConfirmationStatus.Pending
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.Incoming
 import build.wallet.bitcoin.transactions.BitcoinTransaction.TransactionType.UtxoConsolidation
@@ -32,6 +34,7 @@ class SpeedUpDepositServiceImpl(
   private val feeRateEstimator: BitcoinFeeRateEstimator,
   private val bitcoinWalletService: BitcoinWalletService,
   private val accountService: AccountService,
+  private val frozenOutPointsReader: FrozenOutPointsReader,
 ) : SpeedUpDepositService {
   override suspend fun prepareSpeedUpDepositTransaction(
     transaction: BitcoinTransaction,
@@ -63,7 +66,9 @@ class SpeedUpDepositServiceImpl(
       // Follow the CPFP chain to find the tip UTXO and accumulated fees/weights.
       // If no CPFP child exists yet, this returns the parent's UTXO directly.
       // If a CPFP child already exists, this returns the tip and the sum of all fees and weights.
-      val chainInfo = ensureNotNull(findCpfpChainTip(transaction.id)) {
+      // Frozen outputs can't be spent by the child, so leave them out before choosing the tip.
+      val frozenOutPoints = frozenOutPointsReader.frozenOutPoints().bind()
+      val chainInfo = ensureNotNull(findCpfpChainTip(transaction.id, frozenOutPoints)) {
         Error("CPFP failed: no spendable UTXO found in CPFP chain for parent tx")
       }
 
@@ -166,6 +171,7 @@ class SpeedUpDepositServiceImpl(
    * weights of any intermediate CPFP children along the way.
    *
    * @param txId The txid to inspect at this step (starts as the original parent txid).
+   * @param frozenOutPoints Frozen outpoints, which can't be the tip.
    * @param depth Current recursion depth; stops at 10 to guard against unexpected cycles.
    * @param accFeeSats Accumulated fees of intermediate CPFP children so far (sats).
    * @param accWeight Accumulated weight of intermediate CPFP children so far (WU).
@@ -174,6 +180,7 @@ class SpeedUpDepositServiceImpl(
    */
   private fun findCpfpChainTip(
     txId: String,
+    frozenOutPoints: Set<BdkOutPoint>,
     depth: Int = 0,
     accFeeSats: Long = 0L,
     accWeight: ULong = 0uL,
@@ -181,7 +188,7 @@ class SpeedUpDepositServiceImpl(
     val transactionsData = bitcoinWalletService.transactionsData().value ?: return null
     val unconfirmedUtxos = transactionsData.utxos.unconfirmed
     val directCandidate = unconfirmedUtxos
-      .filter { it.outPoint.txid == txId }
+      .filter { it.outPoint.txid == txId && it.outPoint !in frozenOutPoints }
       .maxByOrNull { it.txOut.value }
       ?.let { utxo ->
         CpfpChainInfo(
@@ -220,6 +227,7 @@ class SpeedUpDepositServiceImpl(
 
         findCpfpChainTip(
           txId = childTx.id,
+          frozenOutPoints = frozenOutPoints,
           depth = depth + 1,
           accFeeSats = accFeeSats + childFeeSats,
           accWeight = accWeight + childWeight

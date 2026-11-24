@@ -1,7 +1,10 @@
 package build.wallet.bitcoin.fees
 
+import build.wallet.bdk.bindings.BdkOutPoint
+import build.wallet.bdk.bindings.BdkTxIn
 import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
+import build.wallet.bitcoin.transactions.BitcoinWalletService
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.money.Money
@@ -17,6 +20,13 @@ interface BitcoinTransactionFeeEstimator {
    * @param priorities - the potential priorities for the transaction
    * @param recipientAddress - the potential recipient of the transaction
    * @param amount - the potential amount of the transaction
+   * @param selectedOutPoints - UTXOs the customer manually selected. When non-empty, fees are
+   * estimated for a transaction spending exactly these inputs, matching the PSBTs that
+   * [BitcoinWalletService.createPsbtsForSendAmount] builds for the same selection.
+   * @param preselectedInputs - under automatic selection, inputs the send will spend, with BDK
+   * adding more if needed. Fees are estimated for a transaction that spends them, so a fee doesn't
+   * fall short when they outnumber the inputs BDK would otherwise choose. Ignored when
+   * [selectedOutPoints] is non-empty.
    * @return a map of  the estimated fees with the key being a given priority and the value [Money].
    * In the event a fee can't be found, it will be omitted from the map. For any other errors, this
    * will return an empty map
@@ -26,6 +36,8 @@ interface BitcoinTransactionFeeEstimator {
     account: FullAccount,
     recipientAddress: BitcoinAddress,
     amount: BitcoinTransactionSendAmount,
+    selectedOutPoints: Set<BdkOutPoint> = emptySet(),
+    preselectedInputs: Set<BdkTxIn> = emptySet(),
   ): Result<Map<EstimatedTransactionPriority, Fee>, FeeEstimationError>
 
   /**

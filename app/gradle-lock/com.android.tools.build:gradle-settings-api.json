@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.build:gradle-settings-api",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "gradle-settings-api-8.10.1.jar": "324226a42e6802566a3a00d02353a06cf77b1d34d55f90532fa664db95be7af7"
+                        "gradle-settings-api-9.5.1.jar": "22847e89f125294c301d51ee5b601bf541a4e0c53830cdcfea830046cdc62267"
                     }
                 }
             ],

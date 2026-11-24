@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-test-junit",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-test-junit-2.2.20.jar": "6842753b11a1544198f4a14b0f8820728327939b859c23c50b5fd4179c693900"
+                        "kotlin-test-junit-2.4.21.jar": "ed178dcb76ea94acc8e9317178213a65092f4ecd0133ba748b23c40a11865ebd"
                     }
                 }
             ],

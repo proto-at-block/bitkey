@@ -51,6 +51,10 @@ kotlin {
     }
     val commonTest by getting {
       dependencies {
+        implementation(projects.domain.mobilePayImpl)
+        implementation(projects.domain.privilegedActionsPublic)
+        implementation(projects.domain.analyticsFake)
+        implementation(projects.libs.datadogFake)
         implementation(projects.domain.accountFake)
         implementation(projects.domain.bitkeyPrimitivesFake)
         implementation(projects.domain.cloudBackupFake)

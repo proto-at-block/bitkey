@@ -15,8 +15,9 @@
 //! - **Credentials** (`Authorization`): Client-provided elements including JWT, signatures,
 //!   nonce, and public keys. Clients provide proof they're authorized.
 //!
-//! `execute()` is the only way to use authorization. It verifies credentials, handles
-//! anti-replay (for Action Proof flows), and runs the caller's closure.
+//! The execution methods verify credentials and handle anti-replay for Action
+//! Proof flows. `execute()` runs a closure; `execute_with_account_update()` commits
+//! an account replacement and its replay receipt atomically.
 //!
 //! # Usage
 //!
@@ -191,8 +192,9 @@ where
 /// Server-authoritative authorization requirements.
 ///
 /// Defines the policy for what authorization is required for an action.
-/// The only terminal method is `execute()`, which verifies credentials,
-/// handles anti-replay, and runs the caller's closure.
+/// The execution methods verify credentials and handle anti-replay. Use
+/// `execute_with_account_update()` when the account and replay receipt must
+/// commit atomically, or `execute()` to run a closure.
 ///
 /// # Example
 ///
@@ -244,7 +246,7 @@ impl AuthorizationRequirements {
     ///
     /// TODO: Migrate callers to `new(action, hardware_type)` with proper `Action` variants as
     /// W3 Action Proof support is added per-route. Anti-replay is automatically
-    /// handled by `execute()` when an action is bound.
+    /// handled by the execution methods when an action is bound.
     pub fn keyclaims_only() -> Self {
         Self {
             action: None,
@@ -382,9 +384,89 @@ impl AuthorizationRequirements {
             .await
     }
 
+    /// Authorize a prepared account replacement and commit its replay receipt in
+    /// the same DynamoDB transaction. Unlike `execute`, this is safe when a
+    /// delayed retry would undo a subsequent account update.
+    ///
+    /// The account must come from a consistent repository read. A competing
+    /// update returns 409; callers must refetch before retrying. An already
+    /// committed proof returns its original response without reapplying state.
+    pub async fn execute_with_account_update<T>(
+        self,
+        auth: &Authorization,
+        anti_replay_repository: &repository::anti_replay::AntiReplayRepository,
+        account_repository: &repository::account::AccountRepository,
+        account: types::account::entities::Account,
+        response: T,
+    ) -> Result<T, ApiError>
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned,
+    {
+        use crate::anti_replay::{content_hash_to_hex, ANTI_REPLAY_TTL_BUFFER_SECS};
+        let authorized = self.check(auth)?;
+        if account.get_id() != authorized.account_id() {
+            return Err(ApiError::GenericForbidden(
+                "account does not match authorization".to_owned(),
+            ));
+        }
+        let content_hash = authorized
+            .content_hash
+            .map(|hash| content_hash_to_hex(&hash));
+        let decode = |json: &str| {
+            serde_json::from_str(json).map_err(|_| {
+                ApiError::GenericInternalApplicationError("invalid cached response".to_owned())
+            })
+        };
+        if let Some(hash) = content_hash.as_ref() {
+            if let Some(cached) = anti_replay_repository.exists(hash).await? {
+                return decode(&cached);
+            }
+        }
+        let response_json = serde_json::to_string(&response).map_err(|_| {
+            ApiError::GenericInternalApplicationError("could not serialize response".to_owned())
+        })?;
+        let receipt = if let Some(hash) = content_hash.as_ref() {
+            let now = time::OffsetDateTime::now_utc()
+                .format(&time::format_description::well_known::Rfc3339)
+                .map_err(|_| {
+                    ApiError::GenericInternalApplicationError("invalid current time".to_owned())
+                })?;
+            Some(
+                anti_replay_repository
+                    .receipt_write(
+                        hash,
+                        auth.token_exp
+                            .saturating_add(ANTI_REPLAY_TTL_BUFFER_SECS)
+                            .min(i64::MAX as u64) as i64,
+                        &now,
+                        &response_json,
+                    )
+                    .await?,
+            )
+        } else {
+            None
+        };
+        if account_repository
+            .persist_with_replay_receipt(&account, receipt)
+            .await?
+        {
+            return Ok(response);
+        }
+        // A concurrent copy of this proof may have committed first. Its receipt
+        // wins even when another registration has subsequently replaced the root.
+        if let Some(hash) = content_hash.as_ref() {
+            if let Some(cached) = anti_replay_repository.exists(hash).await? {
+                return decode(&cached);
+            }
+        }
+        Err(ApiError::GenericConflict(
+            "account changed concurrently; retry the request".to_owned(),
+        ))
+    }
+
     /// Verify client-provided authorization meets these requirements.
     ///
-    /// Private — callers must use `execute()` which calls this internally.
+    /// Private — callers must use an execution method, which calls this internally.
     fn check(self, auth: &Authorization) -> Result<AuthorizedContext, ApiError> {
         // W1 can never use ActionProof
         if self.hardware_type == HardwareType::W1 && auth.is_action_proof() {

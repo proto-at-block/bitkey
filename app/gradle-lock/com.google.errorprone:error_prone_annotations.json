@@ -15,19 +15,6 @@
             ]
         },
         {
-            "version": "2.30.0",
-            "variants": [
-                {
-                    "artifacts": {
-                        "error_prone_annotations-2.30.0.jar": "144f3aefbd6e27daec55d3753b2c6b13c1afdaf0cf04816cdb564588ed92f1bd"
-                    }
-                }
-            ],
-            "dependency-locking-groups": [
-                "gradle-plugins[bitkey]"
-            ]
-        },
-        {
             "version": "2.36.0",
             "variants": [
                 {
@@ -37,7 +24,8 @@
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath"
+                "build-classpath",
+                "gradle-plugins[bitkey]"
             ]
         }
     ]

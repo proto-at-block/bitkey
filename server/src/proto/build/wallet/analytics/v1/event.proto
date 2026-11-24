@@ -34,6 +34,9 @@ message Event {
 
     /** Optional information for the ACTION_HW_FINGERPRINT_SCAN_STATS event */
     FingerprintScanStats fingerprint_scan_stats = 17;
+
+    /** Optional information for the ACTION_HW_BATTERY_INFO event */
+    HardwareBatteryInfo hardware_battery_info = 19;
 }
 
 enum Action {
@@ -336,7 +339,13 @@ enum Action {
     /** [App] Customer has seen the W3 upgrade blocker coachmark */
     ACTION_APP_COACHMARK_VIEWED_W3_UPGRADE_BLOCKER = 96;
 
-    // Next tag is 97
+    /**
+     * [Hw] Battery readings reported by the hardware at the end of an authenticated tap.
+     * See [HardwareBatteryInfo].
+     */
+    ACTION_HW_BATTERY_INFO = 100;
+
+    // Next tag is 101. 97-99 are used on main; keep tags in sync with main.
 }
 
 message PlatformInfo {
@@ -413,6 +422,41 @@ message TemplateMatchStats {
 message FingerprintScanStats {
     repeated TemplateMatchStats pass_counts = 1;
     uint32 fail_count = 2;
+}
+
+/**
+ * Battery readings from the hardware's fuel gauge, read at the end of an authenticated tap. Used
+ * to investigate battery drain reports on devices in the field.
+ */
+message HardwareBatteryInfo {
+    /**
+     * State of charge, in percent (0-100). Always a whole number today: the app's Rust layer
+     * truncates the firmware's millipercent value. This is the raw fuel-gauge value, and W1
+     * firmware 1.0.65 and below under-reports it (the app UI scales those readings up).
+     */
+    double battery_level = 1;
+    /** Cell voltage, in millivolts. */
+    uint32 voltage_mv = 2;
+    /**
+     * Average current, in milliamps. Negative while discharging, positive while charging. Read at
+     * the end of an NFC tap, and the gauge averages over several seconds, so this mostly reflects
+     * the tap's own load rather than standby drain.
+     */
+    sint32 current_ma = 3;
+    /**
+     * Charge cycles counted by the fuel gauge. Fractional: the gauge counts in hundredths of a
+     * cycle. Not a lifetime count: firmware resets it to 0 whenever the fuel gauge power-on resets
+     * (e.g. after the battery fully drains).
+     */
+    double cycle_count = 4;
+
+    /**
+     * Serial number and firmware version of the device that reported these readings, captured
+     * in the same NFC session. Prefer these over `Event.hw_info`, which reflects the persisted
+     * paired device and can be stale during onboarding or W3 upgrade.
+     */
+    string hw_serial_number = 5;
+    string firmware_version = 6;
 }
 
 message ServerEvent {

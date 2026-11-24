@@ -47,6 +47,7 @@ import build.wallet.statemachine.core.AppUpdateModalBodyModel
 import build.wallet.statemachine.core.LoadingSuccessBodyModel
 import build.wallet.statemachine.core.ScreenModel
 import build.wallet.statemachine.core.ScreenPresentationStyle
+import build.wallet.statemachine.core.SheetModel
 import build.wallet.statemachine.core.SplashBodyModel
 import build.wallet.statemachine.core.test
 import build.wallet.statemachine.fwup.FwupNextComponentReadyModel
@@ -71,7 +72,9 @@ import build.wallet.logging.LogLevel
 import build.wallet.logging.LogWriterMock
 import build.wallet.logging.Logger
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.should
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.DelicateCoroutinesApi
 import build.wallet.ui.theme.Theme
 import build.wallet.ui.theme.ThemePreference
@@ -712,7 +715,7 @@ class AppUiStateMachineImplTests : FunSpec({
     }
   }
 
-  test("fake hardware disables iOS preserve previous screen behavior") {
+  test("iOS keeps previous screen for fake hardware platform NFC models") {
     val deviceInfoProvider = DeviceInfoProviderMock().apply {
       devicePlatformValue = DevicePlatform.IOS
     }
@@ -765,8 +768,77 @@ class AppUiStateMachineImplTests : FunSpec({
 
       fullAccountUiStateMachine.shouldShowPlatformNfcScreen = true
 
-      awaitUntilBody<NfcBodyModel> {
-        text.shouldBe("Hold your Bitkey to the back of your phone")
+      awaitItemMaybe(timeout = 100.milliseconds).shouldBe(null)
+      localEventTracker.eventCalls.cancelAndIgnoreRemainingEvents()
+
+      appWorkerExecutor.executeAllCalls.awaitItem()
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
+
+  test("iOS shows a fake hardware emulated prompt over the previous screen") {
+    val deviceInfoProvider = DeviceInfoProviderMock().apply {
+      devicePlatformValue = DevicePlatform.IOS
+    }
+    val localEventTracker = EventTrackerMock { name ->
+      turbines.create("$name ios fake hw emulated prompt")
+    }
+    val emulatedPromptSheet = SheetModel(
+      onClosed = {},
+      body = BodyModelMock(id = "emulated-prompt", latestProps = Unit)
+    )
+    val fullAccountUiStateMachine = ToggleablePlatformNfcFullAccountUiStateMachine(
+      bottomSheetModel = emulatedPromptSheet
+    )
+    val accountService = AccountServiceFake()
+    accountService.setActiveAccount(FullAccountMock)
+    val accountConfigService = AccountConfigServiceFake()
+    accountConfigService.setActiveConfig(FullAccountConfigMock.copy(isHardwareFake = true))
+    loadAppService.appState.value = AppState.HasActiveFullAccount(
+      account = FullAccountMock,
+      pendingAuthKeyRotation = null
+    )
+
+    stateMachine = AppUiStateMachineImpl(
+      appVariant = AppVariant.Development,
+      navigatorPresenter = navigatorPresenter,
+      eventTracker = localEventTracker,
+      homeUiStateMachine = object : HomeUiStateMachine,
+        ScreenStateMachineMock<HomeUiProps>(id = "home") {},
+      liteHomeUiStateMachine = object : LiteHomeUiStateMachine,
+        ScreenStateMachineMock<LiteHomeUiProps>(id = "lite-home") {},
+      fullAccountUiStateMachine = fullAccountUiStateMachine,
+      createAccountUiStateMachine = createAccountUiStateMachine,
+      noActiveAccountUiStateMachine = noActiveAccountUiStateMachine,
+      loadAppService = loadAppService,
+      createLiteAccountUiStateMachine = createLiteAccountUiStateMachine,
+      liteAccountCloudBackupRestorationUiStateMachine = liteAccountCloudBackupRestorationUiStateMachine,
+      appWorkerExecutor = appWorkerExecutor,
+      accountService = accountService,
+      accountConfigService = accountConfigService,
+      datadogRumMonitor = datadogRumMonitor,
+      splashScreenDelay = SplashScreenDelay(10.milliseconds),
+      welcomeToBitkeyScreenDuration = WelcomeToBitkeyScreenDuration(10.milliseconds),
+      deviceInfoProvider = deviceInfoProvider,
+      appUpdateModalFeatureFlag = appUpdateModalFeatureFlag,
+      appStoreUrlProvider = appStoreUrlProvider,
+      deepLinkHandler = deepLinkHandler
+    )
+
+    stateMachine.test(Unit) {
+      awaitBody<SplashBodyModel>()
+      localEventTracker.awaitSplashScreenEvent()
+
+      awaitBodyMock<FullAccountUiProps> {
+        account.shouldBe(FullAccountMock)
+      }
+
+      fullAccountUiStateMachine.shouldShowPlatformNfcScreen = true
+
+      awaitItem().should { screenModel ->
+        screenModel.body.shouldBeInstanceOf<BodyModelMock<FullAccountUiProps>>()
+          .id.shouldBe("full-account")
+        screenModel.bottomSheetModel.shouldBe(emulatedPromptSheet)
       }
       localEventTracker.eventCalls.cancelAndIgnoreRemainingEvents()
 
@@ -1163,13 +1235,15 @@ private fun platformNfcScreen(showNativeSheetOnIos: Boolean = true) =
     devicePlatform = DevicePlatform.IOS
   )
 
-private class ToggleablePlatformNfcFullAccountUiStateMachine : FullAccountUiStateMachine {
+private class ToggleablePlatformNfcFullAccountUiStateMachine(
+  private val bottomSheetModel: SheetModel? = null,
+) : FullAccountUiStateMachine {
   var shouldShowPlatformNfcScreen by mutableStateOf(false)
 
   @Composable
   override fun model(props: FullAccountUiProps): ScreenModel {
     return when {
-      shouldShowPlatformNfcScreen -> platformNfcScreen()
+      shouldShowPlatformNfcScreen -> platformNfcScreen().copy(bottomSheetModel = bottomSheetModel)
       else -> {
         BodyModelMock(
           id = "full-account",

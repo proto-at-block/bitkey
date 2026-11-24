@@ -15,19 +15,6 @@
             ]
         },
         {
-            "version": "3.2.0",
-            "variants": [
-                {
-                    "artifacts": {
-                        "okio-jvm-3.2.0.jar": "b642baef4c570055de4cb3d1667b2b16dced901ff8066345a063691aa06025a4"
-                    }
-                }
-            ],
-            "dependency-locking-groups": [
-                "gradle-plugins[app]"
-            ]
-        },
-        {
             "version": "3.9.1",
             "variants": [
                 {

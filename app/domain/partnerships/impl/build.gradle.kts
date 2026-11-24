@@ -17,6 +17,8 @@ kotlin {
         implementation(projects.domain.accountPublic)
         implementation(projects.domain.partnershipsPublic)
         implementation(projects.libs.stdlibPublic)
+        implementation(projects.libs.platformPublic)
+        implementation(projects.libs.keyValueStorePublic)
       }
     }
 
@@ -27,6 +29,7 @@ kotlin {
         implementation(projects.domain.featureFlagFake)
         implementation(projects.domain.partnershipsFake)
         implementation(projects.libs.platformFake)
+        implementation(projects.libs.keyValueStoreFake)
         implementation(projects.libs.timeFake)
         implementation(projects.libs.testingPublic)
         implementation(projects.libs.moneyFake)

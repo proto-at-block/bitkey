@@ -92,6 +92,7 @@ echo "starting ${DOCKER_PLATFORM} build of the container"
 echo "**************************************"
 pushd ../..
 docker buildx bake \
+   --allow=fs.read=../app/rust \
    --set '*.platform'=${DOCKER_PLATFORM} \
    --set wsm-enclave.args.BUILD_ON_MAC=true \
    --set wsm-enclave.tags=wsm-enclave:local \

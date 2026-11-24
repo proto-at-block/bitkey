@@ -30,6 +30,9 @@ inputs = {
   api_desired_count       = 2
   job_email_desired_count = 1
 
+  enable_job_analytics_gap_backfill = true
+  analytics_gap_backfill_send       = false
+
   cognito_user_pool_id        = dependency.api_gateway.outputs.cognito_user_pool_id
   cognito_user_pool_arn       = dependency.api_gateway.outputs.cognito_user_pool_arn
   cognito_user_pool_client_id = dependency.api_gateway.outputs.cognito_user_pool_client_id

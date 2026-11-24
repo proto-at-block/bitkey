@@ -7,8 +7,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +41,7 @@ import build.wallet.ui.components.label.LabelTreatment
 import build.wallet.ui.components.label.labelStyle
 import build.wallet.ui.components.label.loadingScrim
 import build.wallet.ui.components.layout.MeasureWithoutPlacement
+import build.wallet.ui.compose.thenIf
 import build.wallet.ui.model.StandardClick
 import build.wallet.ui.model.button.ButtonModel
 import build.wallet.ui.model.icon.IconModel
@@ -56,7 +60,20 @@ import build.wallet.ui.tokens.LabelType.Title2
 @Suppress("MultipleEmitters")
 @Composable
 internal fun BalanceHistoryScreen(model: BitcoinPriceDetailsBodyModel) {
-  val showChart = model.data.isNotEmpty() && (!model.isLoading || model.preservePreviousChartWhileLoading)
+  BalanceHistorySummary(model = model)
+  BalanceHistoryChart(model = model)
+}
+
+/**
+ * The fiat and bitcoin balance for the selected (or latest) point, when there is balance data.
+ * Shown side by side above the chart on compact windows. On expanded windows it's beside the
+ * chart, where [heroLockup] stacks the two and sets them at hero sizes, like the bitcoin price.
+ */
+@Composable
+internal fun BalanceHistorySummary(
+  model: BitcoinPriceDetailsBodyModel,
+  heroLockup: Boolean = false,
+) {
   val showDataRow = model.isLoading || model.data.isNotEmpty()
   if (showDataRow) {
     val dataRowAlpha by animateFloatAsState(
@@ -67,16 +84,47 @@ internal fun BalanceHistoryScreen(model: BitcoinPriceDetailsBodyModel) {
       isLoading = model.isLoading,
       fiatCurrencyCode = model.fiatCurrencyCode,
       data = model.selectedPointData as? SelectedPointData.Balance,
+      heroLockup = heroLockup,
       modifier = Modifier.alpha(dataRowAlpha)
     )
   }
+}
 
+/**
+ * The balance history chart with the selected point's timestamp, or its loading, error and empty
+ * wallet states. Fills the space it's given. [scrollEmptyState] lets the empty wallet message
+ * scroll when it's taller than that space, so its buttons stay reachable with large text.
+ */
+@Composable
+internal fun BalanceHistoryChart(
+  model: BitcoinPriceDetailsBodyModel,
+  scrollEmptyState: Boolean = false,
+) {
+  val showChart = model.data.isNotEmpty() && (!model.isLoading || model.preservePreviousChartWhileLoading)
   val alpha by animateFloatAsState(
     targetValue = if (showChart) 1f else 0f
   )
   when {
     model.failedToLoad -> LoadingErrorMessage()
     !showChart && model.isLoading -> Spacer(modifier = Modifier.fillMaxSize())
+    model.data.isEmpty() && scrollEmptyState -> {
+      BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            // Centered in the space when it fits, like the unscrolled message.
+            .heightIn(min = maxHeight),
+          verticalArrangement = Arrangement.Center,
+          horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+          EmptyWalletMessage(
+            onBuy = model.onBuy,
+            onTransfer = model.onTransfer
+          )
+        }
+      }
+    }
     model.data.isEmpty() -> {
       Box(
         modifier = Modifier.fillMaxSize(),
@@ -185,11 +233,11 @@ private fun SelectedPointDetails(
   isLoading: Boolean,
   fiatCurrencyCode: String?,
   data: SelectedPointData.Balance?,
+  heroLockup: Boolean,
   modifier: Modifier = Modifier,
 ) {
   val shouldAnimateSelectedAmount = data?.isUserSelected != true
   val chartLoadingColor = WalletTheme.colors.subtleBackground
-  val showPrimaryValueLoadingScrim = isLoading
   val primaryFiatMeasurementText = data?.primaryFiatText.takeUnless {
     it.isNullOrBlank()
   } ?: "$ 00000.00"
@@ -197,112 +245,42 @@ private fun SelectedPointDetails(
   val selectedAlpha by animateFloatAsState(
     targetValue = if (data?.isUserSelected == true) 0f else 1f
   )
-  Row(
-    modifier = modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.spacedBy(16.dp)
-  ) {
-    // Left column - Fiat balance
-    Column(
-      modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Top)
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start)
-      ) {
+  val types = if (heroLockup) HeroBalanceTextTypes else PhoneBalanceTextTypes
+
+  val fiatBalance: @Composable (Modifier) -> Unit = { columnModifier ->
+    BalanceLockup(
+      modifier = columnModifier,
+      marker = {
         Spacer(
           modifier = Modifier
             .size(14.dp)
             .background(WalletTheme.colors.yourBalancePrimary, CircleShape)
         )
-        Label(
-          model = StringModel("Value ($fiatCurrencyCode)"),
-          type = Body3Regular,
-          treatment = LabelTreatment.Secondary
-        )
-      }
-      if (showPrimaryValueLoadingScrim) {
-        Box(
-          modifier = Modifier
-            .loadingScrim(
-              isLoading = true,
-              loadingColor = chartLoadingColor
-            ),
-          contentAlignment = Alignment.CenterStart
-        ) {
-          MeasureWithoutPlacement {
-            Label(
-              model = StringModel(primaryFiatMeasurementText),
-              type = LabelType.Title1
-            )
-          }
-          AutoSizingLabel(
-            text = data?.primaryFiatText.orEmpty(),
-            maxType = LabelType.Title1,
-            minType = LabelType.Body2Medium,
-            treatment = LabelTreatment.Primary,
-            animatedAmount = data?.primaryFiatValue
-              ?.let { value ->
-                AnimatedAmount(
-                  text = data.primaryFiatText,
-                  value = value,
-                  animationKey = currencyCodeAnimationKey(fiatCurrencyCode)
-                )
-              },
-            animateValueChanges = shouldAnimateSelectedAmount
+      },
+      title = "Value ($fiatCurrencyCode)",
+      text = data?.primaryFiatText.orEmpty(),
+      animatedAmount = data?.primaryFiatValue
+        ?.let { value ->
+          AnimatedAmount(
+            text = data.primaryFiatText,
+            value = value,
+            animationKey = currencyCodeAnimationKey(fiatCurrencyCode)
           )
-        }
-      } else {
-        AutoSizingLabel(
-          text = data?.primaryFiatText.orEmpty(),
-          maxType = LabelType.Title1,
-          minType = LabelType.Body2Medium,
-          treatment = LabelTreatment.Primary,
-          animatedAmount = data?.primaryFiatValue
-            ?.let { value ->
-                AnimatedAmount(
-                  text = data.primaryFiatText,
-                  value = value,
-                  animationKey = currencyCodeAnimationKey(fiatCurrencyCode)
-                )
-              },
-          animateValueChanges = shouldAnimateSelectedAmount
-        )
-      }
-      Box(
-        contentAlignment = Alignment.CenterStart,
-        modifier = Modifier
-          .loadingScrim(
-            isLoading = isLoading,
-            loadingColor = chartLoadingColor
-          )
-          .alpha(selectedAlpha)
-      ) {
-        MeasureWithoutPlacement {
-          // size the loader based on the expected value size, not displayed to user
-          Label(
-            model = StringModel("+50.00% Past year"),
-            type = Body3Regular
-          )
-        }
-        Label(
-          model = StringModel(data?.secondaryFiatText.orEmpty()),
-          type = LabelType.Body4Regular,
-          treatment = LabelTreatment.Secondary
-        )
-      }
-    }
-
-    // Right column - Bitcoin balance
-    Column(
-      modifier = Modifier.weight(1f),
-      verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Top),
-      horizontalAlignment = Alignment.End
-    ) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
+        },
+      measurementText = primaryFiatMeasurementText,
+      changeText = data?.secondaryFiatText.orEmpty(),
+      alignEnd = false,
+      types = types,
+      isLoading = isLoading,
+      chartLoadingColor = chartLoadingColor,
+      animateValueChanges = shouldAnimateSelectedAmount,
+      changeAlpha = selectedAlpha
+    )
+  }
+  val bitcoinBalance: @Composable (Modifier) -> Unit = { columnModifier ->
+    BalanceLockup(
+      modifier = columnModifier,
+      marker = {
         Spacer(
           modifier = Modifier
             .size(14.dp)
@@ -311,87 +289,161 @@ private fun SelectedPointDetails(
               shape = RoundedCornerShape(4.dp)
             )
         )
-        Label(
-          model = StringModel("Bitcoin balance"),
-          type = Body3Regular,
-          treatment = LabelTreatment.Secondary
-        )
-      }
-      if (showPrimaryValueLoadingScrim) {
-        Box(
-          modifier = Modifier
-            .loadingScrim(
-              isLoading = true,
-              loadingColor = chartLoadingColor
-            ),
-          contentAlignment = Alignment.CenterEnd
-        ) {
-          MeasureWithoutPlacement {
-            Label(
-              model = StringModel(primaryBtcMeasurementText),
-              type = LabelType.Title1,
-              alignment = TextAlign.End
-            )
-          }
-          AutoSizingLabel(
-            text = data?.primaryBtcText.orEmpty(),
-            maxType = LabelType.Title1,
-            minType = LabelType.Body2Medium,
-            treatment = LabelTreatment.Primary,
-            alignment = TextAlign.End,
-            animatedAmount = data?.primaryBtcValue
-              ?.let { value ->
-                AnimatedAmount(
-                  text = data.primaryBtcText,
-                  value = value,
-                  animationKey = currencyCodeAnimationKey(BTC.textCode.code)
-                )
-              },
-            animateValueChanges = shouldAnimateSelectedAmount
+      },
+      title = "Bitcoin balance",
+      text = data?.primaryBtcText.orEmpty(),
+      animatedAmount = data?.primaryBtcValue
+        ?.let { value ->
+          AnimatedAmount(
+            text = data.primaryBtcText,
+            value = value,
+            animationKey = currencyCodeAnimationKey(BTC.textCode.code)
           )
-        }
-      } else {
-        AutoSizingLabel(
-          text = data?.primaryBtcText.orEmpty(),
-          maxType = LabelType.Title1,
-          minType = LabelType.Body2Medium,
-          treatment = LabelTreatment.Primary,
-          alignment = TextAlign.End,
-          animatedAmount = data?.primaryBtcValue
-            ?.let { value ->
-                AnimatedAmount(
-                  text = data.primaryBtcText,
-                  value = value,
-                  animationKey = currencyCodeAnimationKey(BTC.textCode.code)
-                )
-              },
-          animateValueChanges = shouldAnimateSelectedAmount
-        )
-      }
+        },
+      measurementText = primaryBtcMeasurementText,
+      changeText = data?.secondaryBtcText.orEmpty(),
+      // Stacked, both balances line up on the start edge.
+      alignEnd = !heroLockup,
+      types = types,
+      isLoading = isLoading,
+      chartLoadingColor = chartLoadingColor,
+      animateValueChanges = shouldAnimateSelectedAmount,
+      changeAlpha = selectedAlpha
+    )
+  }
+
+  if (heroLockup) {
+    Column(
+      modifier = modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(24.dp)
+    ) {
+      fiatBalance(Modifier)
+      bitcoinBalance(Modifier)
+    }
+  } else {
+    Row(
+      modifier = modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+      fiatBalance(Modifier.weight(1f))
+      bitcoinBalance(Modifier.weight(1f))
+    }
+  }
+}
+
+/** Label types for a balance: the amount, the label above it and the change line below it. */
+private data class BalanceTextTypes(
+  val amount: LabelType,
+  val label: LabelType,
+  val change: LabelType,
+)
+
+private val PhoneBalanceTextTypes = BalanceTextTypes(
+  amount = LabelType.Title1,
+  label = Body3Regular,
+  change = LabelType.Body4Regular
+)
+
+/** Matches the hero bitcoin price beside the chart. */
+private val HeroBalanceTextTypes = BalanceTextTypes(
+  amount = LabelType.Display2,
+  label = LabelType.Body2Regular,
+  change = LabelType.Body2Regular
+)
+
+/**
+ * One balance: its [marker] and [title], the amount, and the change line below it. [alignEnd]
+ * lines it up on the end edge, as the second of two side by side.
+ */
+@Composable
+private fun BalanceLockup(
+  marker: @Composable () -> Unit,
+  title: String,
+  text: String,
+  animatedAmount: AnimatedAmount?,
+  measurementText: String,
+  changeText: String,
+  alignEnd: Boolean,
+  types: BalanceTextTypes,
+  isLoading: Boolean,
+  chartLoadingColor: Color,
+  animateValueChanges: Boolean,
+  changeAlpha: Float,
+  modifier: Modifier = Modifier,
+) {
+  val textAlign = if (alignEnd) TextAlign.End else TextAlign.Start
+  val contentAlignment = if (alignEnd) Alignment.CenterEnd else Alignment.CenterStart
+  Column(
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Top),
+    horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start)
+    ) {
+      marker()
+      Label(
+        model = StringModel(title),
+        type = types.label,
+        treatment = LabelTreatment.Secondary
+      )
+    }
+    val amount: @Composable () -> Unit = {
+      AutoSizingLabel(
+        text = text,
+        maxType = types.amount,
+        minType = LabelType.Body2Medium,
+        treatment = LabelTreatment.Primary,
+        alignment = textAlign,
+        animatedAmount = animatedAmount,
+        animateValueChanges = animateValueChanges
+      )
+    }
+    if (isLoading) {
       Box(
         modifier = Modifier
           .loadingScrim(
-            isLoading = isLoading,
+            isLoading = true,
             loadingColor = chartLoadingColor
-          )
-          .alpha(selectedAlpha)
-          .fillMaxWidth(),
-        contentAlignment = Alignment.CenterEnd
+          ),
+        contentAlignment = contentAlignment
       ) {
         MeasureWithoutPlacement {
-          // size the loader based on the expected value size, not displayed to user
           Label(
-            model = StringModel("+50.00% Past year"),
-            type = Body3Regular
+            model = StringModel(measurementText),
+            type = types.amount,
+            alignment = textAlign
           )
         }
+        amount()
+      }
+    } else {
+      amount()
+    }
+    Box(
+      contentAlignment = contentAlignment,
+      modifier = Modifier
+        .loadingScrim(
+          isLoading = isLoading,
+          loadingColor = chartLoadingColor
+        )
+        .alpha(changeAlpha)
+        .thenIf(alignEnd) { Modifier.fillMaxWidth() }
+    ) {
+      MeasureWithoutPlacement {
+        // size the loader based on the expected value size, not displayed to user
         Label(
-          model = StringModel(data?.secondaryBtcText.orEmpty()),
-          type = LabelType.Body4Regular,
-          treatment = LabelTreatment.Secondary,
-          alignment = TextAlign.End
+          model = StringModel("+50.00% Past year"),
+          type = types.label
         )
       }
+      Label(
+        model = StringModel(changeText),
+        type = types.change,
+        treatment = LabelTreatment.Secondary,
+        alignment = textAlign
+      )
     }
   }
 }

@@ -45,6 +45,8 @@ messages:
         - char labels[3][32]         # Labels for enrolled fingerprints
     - name: auth_cancel_fingerprint_enrollment_internal_t
       # No fields needed - just a request to cancel in-progress enrollment
+    - name: auth_locked_t
+      # No fields needed - sent by on_lock when an unlocked session ends
     - name: auth_delete_fingerprint_internal_t
       fields:
         - uint8_t index             # Fingerprint slot to delete (0-2)

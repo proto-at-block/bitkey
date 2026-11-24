@@ -36,7 +36,7 @@ internal fun TxBuilder.sendTo(
  */
 internal fun TxBuilder.coinSelectionStrategy(strategy: CoinSelectionStrategy): TxBuilder =
   when (strategy) {
-    CoinSelectionStrategy.Default -> this
+    CoinSelectionStrategy.Default, CoinSelectionStrategy.IncludeFrozen -> this
     is CoinSelectionStrategy.Preselected ->
       strategy.inputs.fold(this) { builder, txIn ->
         builder.addUtxo(txIn.outpoint.toOutPoint())
@@ -44,6 +44,10 @@ internal fun TxBuilder.coinSelectionStrategy(strategy: CoinSelectionStrategy): T
     is CoinSelectionStrategy.Strict ->
       strategy.inputs.fold(this) { builder, txIn ->
         builder.addUtxo(txIn.outpoint.toOutPoint())
+      }.manuallySelectedOnly()
+    is CoinSelectionStrategy.ManuallySelected ->
+      strategy.outPoints.fold(this) { builder, outPoint ->
+        builder.addUtxo(outPoint.toOutPoint())
       }.manuallySelectedOnly()
   }
 

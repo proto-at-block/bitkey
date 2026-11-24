@@ -17,6 +17,7 @@ import bitkey.f8e.error.code.CancelDelayNotifyRecoveryErrorCode
 import bitkey.recovery.DelayNotifyServiceFake
 import bitkey.recovery.DescriptorBackupError
 import bitkey.recovery.DescriptorBackupPreparedData
+import bitkey.recovery.WalletMetadataServerBackupServiceFake
 import build.wallet.auth.AuthNetworkError
 import build.wallet.auth.AuthSignatureMismatch
 import build.wallet.auth.AuthTokensServiceFake
@@ -81,11 +82,11 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeTypeOf
 import io.ktor.util.encodeBase64
 import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.delay
-import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.decodeHex
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -118,6 +119,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   )
   val authTokensService = AuthTokensServiceFake()
   val lostAppAndCloudRecoveryService = LostAppAndCloudRecoveryServiceFake()
+  val walletMetadataServerBackupService = WalletMetadataServerBackupServiceFake()
   val actionProofService = bitkey.privilegedactions.ActionProofServiceFake()
 
   // Restore relationshipsKeysRepository so it is still passed and used
@@ -129,7 +131,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   val stateMachine = RecoveryInProgressDataStateMachineImpl(
     actionProofService = actionProofService,
     delayNotifyService = delayNotifyService,
-    clock = Clock.System,
+    clock = clock,
     sekGenerator = sekGenerator,
     csekDao = csekDao,
     ssekDao = ssekDao,
@@ -145,10 +147,12 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
     firmwareDataService = firmwareDataService,
     minFirmwareVersionFeatureFlag = fingerprintResetMinFirmwareVersionFeatureFlag,
     authTokensService = authTokensService,
-    lostAppAndCloudRecoveryService = lostAppAndCloudRecoveryService
+    lostAppAndCloudRecoveryService = lostAppAndCloudRecoveryService,
+    walletMetadataServerBackupService = walletMetadataServerBackupService
   )
 
   beforeTest {
+    clock.reset()
     csekDao.reset()
     ssekDao.reset()
     nfcCommandsMock.reset()
@@ -161,6 +165,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
     firmwareDataService.reset()
     authTokensService.reset()
     lostAppAndCloudRecoveryService.reset()
+    walletMetadataServerBackupService.reset()
     actionProofService.reset()
     delegatedDecryptionKeyService.reset()
     // Set up tokens so PreparingProofAndKeyTransferState can refresh
@@ -176,19 +181,27 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
     )
   }
 
+  // The state machine checks the delay period against [clock] and then waits out the remaining
+  // time with a real coroutine delay. Tests advance [clock] to start with an elapsed delay period,
+  // or wait for this short period to end.
   val delayDuration = 100.milliseconds
 
-  fun recovery(delayStartTime: Instant = Clock.System.now()) =
-    StillRecoveringInitiatedRecoveryMock.copy(
-      factorToRecover = App,
-      serverRecovery =
-        StillRecoveringInitiatedRecoveryMock.serverRecovery.copy(
-          delayStartTime = delayStartTime,
-          delayEndTime = delayStartTime + delayDuration
-        )
-    )
+  // A delay period that doesn't end during a test.
+  val pendingDelayDuration = 1.hours
 
-  fun hardwareRecovery(delayStartTime: Instant = Clock.System.now()) =
+  fun recovery(
+    delayStartTime: Instant = clock.now(),
+    delayPeriod: Duration = delayDuration,
+  ) = StillRecoveringInitiatedRecoveryMock.copy(
+    factorToRecover = App,
+    serverRecovery =
+      StillRecoveringInitiatedRecoveryMock.serverRecovery.copy(
+        delayStartTime = delayStartTime,
+        delayEndTime = delayStartTime + delayPeriod
+      )
+  )
+
+  fun hardwareRecovery(delayStartTime: Instant = clock.now()) =
     StillRecoveringInitiatedRecoveryMock.copy(
       factorToRecover = Hardware,
       serverRecovery =
@@ -207,7 +220,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("recovery is ready to complete") {
     val recovery = recovery()
     // Move clock ahead of delay period
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(
       props = props(recovery),
       testTimeout = 20.seconds,
@@ -218,7 +231,8 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   }
 
   test("delay period is pending, wait for part of the delay duration, still pending") {
-    val recovery = recovery()
+    // Long enough that the 10ms check below can't outlast the real coroutine delay.
+    val recovery = recovery(delayPeriod = 1.seconds)
     stateMachine.test(props(recovery)) {
       awaitItem().let {
         it.shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>()
@@ -250,7 +264,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   }
 
   test("cancel lost app and cloud recovery while delay period is pending") {
-    val recovery = recovery()
+    val recovery = recovery(delayPeriod = pendingDelayDuration)
     stateMachine.test(props(recovery)) {
       awaitItem().let {
         it.shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>()
@@ -271,7 +285,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("lost app cancellation uses cancellation hardware reauthentication context") {
     authTokensService.refreshAccessTokenError = AuthSignatureMismatch
-    val recovery = recovery()
+    val recovery = recovery(delayPeriod = pendingDelayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>().cancel()
@@ -288,7 +302,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
       firmwareUpdateState = FirmwareData.FirmwareUpdateState.UpToDate
     )
     authTokensService.refreshAccessTokenError = AuthSignatureMismatch
-    val recovery = recovery()
+    val recovery = recovery(delayPeriod = pendingDelayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>().cancel()
@@ -306,7 +320,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
     val networkError = HttpError.NetworkError(Error("offline"))
     lostAppAndCloudRecoveryService.reauthenticateWithHardwareResult =
       Err(AuthNetworkError(cause = networkError))
-    val recovery = recovery()
+    val recovery = recovery(delayPeriod = pendingDelayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>().cancel()
@@ -324,7 +338,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("lost app cancellation recomputes recovery state after refresh failure") {
     val networkError = HttpError.NetworkError(Error("offline"))
     authTokensService.refreshAccessTokenError = AuthNetworkError(cause = networkError)
-    val recovery = recovery()
+    val recovery = recovery(delayPeriod = pendingDelayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>().cancel()
@@ -332,7 +346,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
       awaitItem().shouldBeTypeOf<FailedToCancelRecoveryData>().let {
         it.cause.shouldBe(authTokensService.refreshAccessTokenError)
         it.isNetworkError.shouldBe(true)
-        delay(delayDuration)
+        clock.advanceBy(pendingDelayDuration)
         it.onAcknowledge()
       }
       awaitItem().shouldBeTypeOf<ReadyToCompleteRecoveryData>()
@@ -342,7 +356,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("lost app cancellation failure returns to ready state after delay") {
     authTokensService.refreshAccessTokenError = Error("server failure")
     val recovery = recovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().shouldBeTypeOf<ReadyToCompleteRecoveryData>().cancel()
@@ -353,7 +367,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   }
 
   test("cancel lost hw recovery while delay period is pending") {
-    val recovery = recovery().copy(factorToRecover = Hardware)
+    val recovery = recovery(delayPeriod = pendingDelayDuration).copy(factorToRecover = Hardware)
     stateMachine.test(
       props(recovery)
     ) {
@@ -371,7 +385,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("cancel lost hw recovery when it is ready to be completed") {
     val recovery = recovery().copy(factorToRecover = Hardware)
     // Move clock ahead of delay period end time
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(
       props(recovery)
     ) {
@@ -387,7 +401,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("attempt to cancel lost app and cloud recovery but it fails ") {
     val recovery = recovery()
     // Move clock ahead of delay period end time
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     delayNotifyService.cancelResult =
       Err(
         F8eCancelDelayNotifyError(F8eError.UnhandledException(HttpError.UnhandledException(Throwable())))
@@ -418,7 +432,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("cancel lost app and cloud recovery when it is ready to be completed and requires notification comms") {
     val recovery = recovery()
     // Move clock ahead of delay period end time
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     delayNotifyService.cancelResult =
       Err(
         F8eCancelDelayNotifyError(
@@ -456,7 +470,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("cancel lost app recovery with CommsVerificationRequiredError routes to comms verification") {
     val recovery = recovery()
     // Move clock ahead of delay period end time
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     delayNotifyService.cancelResult =
       Err(
         CancelDelayNotifyRecoveryError.CommsVerificationRequiredError(Error("comms required"))
@@ -492,7 +506,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("cancel lost hw recovery when it is ready to be completed and requires notification comms") {
     val recovery = recovery().copy(factorToRecover = Hardware)
     // Move clock ahead of delay period end time
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     delayNotifyService.cancelResult =
       Err(
         F8eCancelDelayNotifyError(
@@ -520,7 +534,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("rollback instead of signing challenge and csek") {
     val recovery = recovery()
     // Move clock ahead of delay period
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(props(recovery)) {
       awaitItem().let {
         it.shouldBeTypeOf<ReadyToCompleteRecoveryData>()
@@ -541,7 +555,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("csekDao set failure") {
     val recovery = recovery()
     // Move clock ahead of delay period
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(props(recovery)) {
       awaitItem().let {
         it.shouldBeTypeOf<ReadyToCompleteRecoveryData>()
@@ -569,7 +583,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("invalid sealed SSEK from hardware tap 1 fails before persisting") {
     val recovery = recovery()
     val invalidSealedSsek = "0a01ff".decodeHex()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().let {
@@ -598,7 +612,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
     val recovery = recovery()
 
     // Move clock ahead of delay period
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().let {
@@ -680,7 +694,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("DDK unseal failure during tap 2 shows DDK error screen") {
     val recovery = recovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     stateMachine.test(props(recovery)) {
       awaitItem().let {
@@ -727,8 +741,6 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   }
 
   test("lost app completion proceeds without hardware reauthentication when refresh succeeds") {
-    delay(delayDuration)
-
     stateMachine.test(props(recovery())) {
       awaitItem().shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>()
       awaitItem().shouldBeTypeOf<ReadyToCompleteRecoveryData>().startComplete()
@@ -743,8 +755,6 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("lost app completion does not request hardware after transient refresh failure") {
     authTokensService.refreshAccessTokenError = Error("offline")
-    delay(delayDuration)
-
     stateMachine.test(props(recovery())) {
       awaitItem().shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>()
       awaitItem().shouldBeTypeOf<ReadyToCompleteRecoveryData>().startComplete()
@@ -755,8 +765,6 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("lost app completion reauthenticates with hardware after app signature mismatch") {
     authTokensService.refreshAccessTokenError = AuthSignatureMismatch
-    delay(delayDuration)
-
     stateMachine.test(props(recovery())) {
       awaitItem().shouldBeTypeOf<WaitingForRecoveryDelayPeriodData>()
       awaitItem().shouldBeTypeOf<ReadyToCompleteRecoveryData>().startComplete()
@@ -775,7 +783,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("complete recovery") {
     val recovery = recovery()
     // Move clock ahead of delay period
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(props(recovery)) {
       awaitItem().let {
         it.shouldBeTypeOf<ReadyToCompleteRecoveryData>()
@@ -823,6 +831,8 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
       // Activation → provisioning tap → DDK backup
       awaitItem().shouldBeTypeOf<ActivatingSpendingKeysetData>()
+      // Lost App keeps the hardware, and with it the SSEK.
+      walletMetadataServerBackupService.recordSsekRotationCalls.shouldBe(emptyList())
       awaitItem().let {
         it.shouldBeTypeOf<ProvisioningAppAuthKeyToHardwareData>()
         it.nfcTransaction.onSuccess(Unit)
@@ -855,7 +865,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("complete hardware recovery") {
     val recovery = hardwareRecovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(
       props = props(recovery),
       turbineTimeout = 10.seconds
@@ -904,6 +914,10 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
         .spendingKeysets.shouldBe(listOf(SpendingKeysetMock))
 
       awaitItem().shouldBeTypeOf<ActivatingSpendingKeysetData>()
+      // The descriptor backups moved to the new hardware's SSEK, so the metadata backup follows.
+      walletMetadataServerBackupService.recordSsekRotationCalls.shouldBe(
+        listOf(recovery.fullAccountId to SealedSsekFake)
+      )
 
       // CheckingProvisioningAfterActivation → provisioning tap → persist HwDescriptorValidated → DDK backup
       awaitUntil { it is ProvisioningAppAuthKeyToHardwareData }.let {
@@ -939,7 +953,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("exit and restart sweep") {
     val recovery = recovery()
     // Move clock ahead of delay period
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(props(recovery)) {
       awaitItem().let {
         it.shouldBeTypeOf<ReadyToCompleteRecoveryData>()
@@ -1028,7 +1042,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("fail and retry cloud backup") {
     val recovery = recovery()
     // Move clock ahead of delay period
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     stateMachine.test(props(recovery)) {
       awaitItem().let {
         it.shouldBeTypeOf<ReadyToCompleteRecoveryData>()
@@ -1638,7 +1652,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("firmware version check - all token rotation paths go through preparing proof and key transfer") {
     val recovery = recovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     // Regardless of firmware version, after token rotation we now go to PreparingProofAndKeyTransfer
     fingerprintResetMinFirmwareVersionFeatureFlag.setFlagValue(FeatureFlagValue.StringFlag("1.0.98"))
@@ -1703,7 +1717,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("W3 hardware path exercises hardware descriptor validation") {
     val recovery = hardwareRecovery()
     val w3DeviceInfo = createFirmwareDeviceInfo("2.0.0", hwRevision = "w3a-core-evt")
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     // Set up W3 hardware: firmware reports W3 hwRevision + private wallet keyset
     firmwareDataService.firmwareData.value = FirmwareData(
@@ -1780,7 +1794,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("W1 hardware path skips descriptor validation") {
     val recovery = hardwareRecovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     // Set up account config to use W1 hardware
     accountConfigService.setHardwareType(HardwareType.W1)
@@ -1856,7 +1870,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("lost app recovery does not fetch DDK for only endorsed trusted contacts") {
     val recovery = recovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
     delegatedDecryptionKeyService.getSealedDelegatedDecryptionKeyDataResult =
       Err(Error("DDK should not be fetched without protected customers"))
 
@@ -1894,7 +1908,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("lost hardware recovery uses replacement telemetry over configured W3 account") {
     val recovery = hardwareRecovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     accountConfigService.setHardwareType(HardwareType.W3)
     firmwareDataService.firmwareData.value = FirmwareData(
@@ -1921,7 +1935,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
 
   test("lost app recovery uses hardware telemetry over configured W3 default") {
     val recovery = recovery()
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     accountConfigService.setHardwareType(HardwareType.W3)
     firmwareDataService.firmwareData.value = FirmwareData(
@@ -1949,7 +1963,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("hardware descriptor validation fails and retries") {
     val recovery = hardwareRecovery()
     val w3DeviceInfo = createFirmwareDeviceInfo("2.0.0", hwRevision = "w3a-core-evt")
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     // Set up W3 hardware: firmware reports W3 hwRevision + private wallet keyset
     firmwareDataService.firmwareData.value = FirmwareData(
@@ -2026,7 +2040,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("W3 hardware fails when signed keys are missing from activation response") {
     val recovery = hardwareRecovery()
     val w3DeviceInfo = createFirmwareDeviceInfo("2.0.0", hwRevision = "w3a-core-evt")
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     // Set up W3 hardware: firmware reports W3 hwRevision + private wallet keyset
     firmwareDataService.firmwareData.value = FirmwareData(
@@ -2092,7 +2106,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("W3 tap 1 cancel returns to ReadyToCompleteRecoveryData") {
     val recovery = hardwareRecovery()
     val w3DeviceInfo = createFirmwareDeviceInfo("2.0.0", hwRevision = "w3a-core-evt")
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     firmwareDataService.firmwareData.value = FirmwareData(
       firmwareDeviceInfo = w3DeviceInfo,
@@ -2122,7 +2136,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("W3 tap 2 cancel returns to PreparingProofAndKeyTransferData") {
     val recovery = hardwareRecovery()
     val w3DeviceInfo = createFirmwareDeviceInfo("2.0.0", hwRevision = "w3a-core-evt")
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     firmwareDataService.firmwareData.value = FirmwareData(
       firmwareDeviceInfo = w3DeviceInfo,
@@ -2167,7 +2181,7 @@ class RecoveryInProgressDataStateMachineImplTests : FunSpec({
   test("W3 lost app recovery path exercises descriptor backups") {
     val recovery = recovery()
     val w3DeviceInfo = createFirmwareDeviceInfo("2.0.0", hwRevision = "w3a-core-evt")
-    delay(delayDuration)
+    clock.advanceBy(delayDuration)
 
     firmwareDataService.firmwareData.value = FirmwareData(
       firmwareDeviceInfo = w3DeviceInfo,

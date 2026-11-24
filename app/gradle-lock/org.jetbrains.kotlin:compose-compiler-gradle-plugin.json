@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:compose-compiler-gradle-plugin",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "compose-compiler-gradle-plugin-2.2.20-gradle813.jar": "a3385b8a94cf4f00957ea7da0e25ea93053c1acc648e45df168b3d83ffc2d473"
+                        "compose-compiler-gradle-plugin-2.4.21-gradle96.jar": "17b7d35e53e23f4820e0fb9f3ad71f7ab463970d68bcd8ba7f8d71498b50395f"
                     }
                 }
             ],

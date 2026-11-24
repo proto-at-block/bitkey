@@ -33,6 +33,8 @@ pub enum TransactionVerificationError {
     InvalidTokenForCompletion,
     #[error("Account doesn't have requested keyset: {0}")]
     NoSpendKeyset(KeysetId),
+    #[error("Transaction verification requires the active spending keyset")]
+    InactiveSpendingKeyset,
     #[error(transparent)]
     Notification(#[from] notification::NotificationError),
     #[error(transparent)]
@@ -45,8 +47,6 @@ pub enum TransactionVerificationError {
     InvalidWebAuthToken,
     #[error("Invalid keyset type: {0}")]
     InvalidKeysetType(KeysetId),
-    #[error("Invalid transaction verification grant data")]
-    InvalidTransactionVerificationGrantData,
     #[error("One or more script pub keys are invalid. Cannot check transaction.")]
     InvalidScriptPubKeys,
     #[error("One or more inputs/outputs belong to sanctioned individuals.")]
@@ -86,10 +86,10 @@ impl From<TransactionVerificationError> for ApiError {
             | TransactionVerificationError::InvalidVerificationState(_, _)
             | TransactionVerificationError::InvalidTokenForCompletion
             | TransactionVerificationError::NoSpendKeyset(_)
+            | TransactionVerificationError::InactiveSpendingKeyset
             | TransactionVerificationError::PsbtParsingFailed(_)
             | TransactionVerificationError::InvalidWebAuthToken
             | TransactionVerificationError::InvalidKeysetType(_)
-            | TransactionVerificationError::InvalidTransactionVerificationGrantData
             | TransactionVerificationError::InvalidScriptPubKeys
             | TransactionVerificationError::InputsOutputsBelongToSanctionedIndividuals => {
                 ApiError::GenericBadRequest(err_msg)

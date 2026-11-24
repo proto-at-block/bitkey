@@ -223,7 +223,7 @@ class BdkWalletSyncerImplTests : FunSpec({
       )
       electrumServerSettingProvider.setCalls.awaitItem()
 
-      bdkBlockchainProvider.legacyBlockchainResult = BdkResult.Err(BdkError.Generic(null, null))
+      bdkBlockchainProvider.legacyBlockchainResult = BdkResult.Err(BdkError.Electrum(null, null))
       walletSyncer.sync(bdkWallet, BITCOIN)
       // We did not override to use secondary Electrum server
       bdkBlockchainProvider.legacyBlockchainCalls.awaitItem().shouldBeNull()
@@ -234,6 +234,21 @@ class BdkWalletSyncerImplTests : FunSpec({
           connection.shouldBeTypeOf<NetworkConnection.ElectrumSyncerNetworkConnection>()
           reachability.shouldBe(NetworkReachability.UNREACHABLE)
         }
+    }
+
+    test("A sync failure that isn't an Electrum error doesn't report reachability") {
+      electrumServerSettingProvider.setUserDefinedServer(
+        ElectrumServer.Custom(
+          ElectrumServerDetails("chicken.info", "50002")
+        )
+      )
+      electrumServerSettingProvider.setCalls.awaitItem()
+
+      bdkBlockchainProvider.legacyBlockchainResult = BdkResult.Err(BdkError.Generic(null, null))
+      walletSyncer.sync(bdkWallet, BITCOIN)
+      bdkBlockchainProvider.legacyBlockchainCalls.awaitItem().shouldBeNull()
+
+      networkReachabilityProvider.updateNetworkReachabilityForConnectionCalls.expectNoEvents()
     }
   }
 })

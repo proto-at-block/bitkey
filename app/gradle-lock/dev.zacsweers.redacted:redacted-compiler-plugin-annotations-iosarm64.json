@@ -2,16 +2,16 @@
     "module-identifier": "dev.zacsweers.redacted:redacted-compiler-plugin-annotations-iosarm64",
     "components": [
         {
-            "version": "1.15.0",
+            "version": "1.17.0",
             "variants": [
                 {
                     "artifacts": {
-                        "redacted-compiler-plugin-annotations-iosArm64Main-1.15.0.klib": "1ca06bfe4861ce0867699152a09b50745232421682701610f3c6c6e38600ca32"
+                        "redacted-compiler-plugin-annotations-iosArm64Main-1.17.0.klib": "a6ee0b055a9acfff2c9855f59dbbbffaef1c1f78a7c73345ee9f81d30d22f07a"
                     }
                 },
                 {
                     "artifacts": {
-                        "redacted-compiler-plugin-annotations-iosarm64-1.15.0-metadata.jar": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3"
+                        "redacted-compiler-plugin-annotations-iosarm64-1.17.0-metadata.jar": "c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3"
                     }
                 }
             ],

@@ -286,8 +286,10 @@ private func createAndStartSession(
 ) throws {
     if let session = NFCTagReaderSession(pollingOption: .iso14443, delegate: delegate) {
         delegate.setSession(session: session)
-        session.alertMessage = parameters.needsAuthentication ? NFCStrings
-            .tapInstructions : NFCStrings.tapInstructionsNoAuthNeeded
+        session.alertMessage = NFCStrings.tapInstructions(
+            deviceName: parameters.tapPromptDeviceName,
+            needsAuthentication: parameters.needsAuthentication
+        )
         session.begin()
         log(.debug, tag: "NFC") { "Started new NFC session: \(session)" }
     } else {
@@ -303,6 +305,15 @@ private extension Data {
 
 // TODO: foundation-[mobile]-app-localization-4f75ff34e3da
 private enum NFCStrings {
-    static let tapInstructions = "Hold your unlocked Bitkey to the back of your phone"
-    static let tapInstructionsNoAuthNeeded = "Hold your Bitkey to the back of your phone"
+    static func tapInstructions(deviceName: String?, needsAuthentication: Bool) -> String {
+        guard let deviceName else {
+            return needsAuthentication
+                ? "Hold your unlocked Bitkey to the back of your phone"
+                : "Hold your Bitkey to the back of your phone"
+        }
+        // "Hold your unlocked old Bitkey" reads awkwardly, so name the unlock step separately.
+        return needsAuthentication
+            ? "Unlock your \(deviceName) and hold it to the back of your phone"
+            : "Hold your \(deviceName) to the back of your phone"
+    }
 }

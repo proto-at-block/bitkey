@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-assignment",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-assignment-2.2.20-gradle813.jar": "31809cbe5e77d765b2411153ea1bae476710406a177e39a10bf64a6123a045f2"
+                        "kotlin-assignment-2.3.21-gradle813.jar": "0480f31a667739e6d44ad6e1882700392228dd1bb8ceda28d66bd23b2021d0c0"
                     }
                 }
             ],

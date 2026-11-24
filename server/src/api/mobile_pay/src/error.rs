@@ -52,6 +52,17 @@ pub enum SigningError {
     ConflictingKeysetType,
     #[error("Invalid signing method for strategy")]
     InvalidSigningMethodForStrategy,
+    /// A sweep was requested through a signing strategy. Sweeps are signed
+    /// through `prepare_sweep`, then `sign_sweep_for_account` (one PSBT) or
+    /// `sign_page` (a page).
+    #[error("Sweeps must be signed through prepare_sweep, not a signing strategy")]
+    SweepRequiresPrepareSweep,
+    /// The signed sweep cannot be turned into a broadcastable transaction: the
+    /// fee rate is above the limit, an input value is missing, or the outputs
+    /// exceed the inputs. The signature is discarded. The message carries no
+    /// transaction or address.
+    #[error("The signed sweep transaction cannot be extracted from the PSBT")]
+    SweepNotExtractable,
 }
 
 impl From<SigningError> for ApiError {
@@ -74,6 +85,13 @@ impl From<SigningError> for ApiError {
             | SigningError::InvalidKeysetType(_)
             | SigningError::InvalidSigningMethodForStrategy => ApiError::GenericBadRequest(err_msg),
             SigningError::SpendRuleCheckFailed(errors) => {
+                if let Some(error) = errors
+                    .0
+                    .iter()
+                    .find_map(crate::change_commitment::api_error)
+                {
+                    return error;
+                }
                 if errors.has_error(&SpendRuleCheckError::SpendLimitInactive) {
                     ApiError::GenericForbidden(err_msg)
                 } else if errors
@@ -86,6 +104,9 @@ impl From<SigningError> for ApiError {
             }
             SigningError::TransactionVerification(_) => ApiError::GenericBadRequest(err_msg),
             SigningError::ConflictingKeysetType => ApiError::GenericConflict(err_msg),
+            SigningError::SweepRequiresPrepareSweep | SigningError::SweepNotExtractable => {
+                ApiError::GenericInternalApplicationError(err_msg)
+            }
             _ => ApiError::GenericInternalApplicationError(err_msg),
         }
     }

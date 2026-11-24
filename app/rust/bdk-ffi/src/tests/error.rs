@@ -1,7 +1,7 @@
 use crate::error::{
     Bip32Error, Bip39Error, CannotConnectError, DescriptorError, DescriptorKeyError, ElectrumError,
-    EsploraError, ExtractTxError, PsbtError, PsbtParseError, RequestBuilderError, SignerError,
-    TransactionError, TxidParseError,
+    ExtractTxError, PsbtError, PsbtParseError, RequestBuilderError, SignerError, TransactionError,
+    TxidParseError,
 };
 
 #[test]
@@ -277,69 +277,6 @@ fn test_error_electrum_client() {
             },
             "message",
         )
-    ];
-
-    for (error, expected_message) in cases {
-        assert_eq!(error.to_string(), expected_message);
-    }
-}
-
-#[test]
-fn test_error_esplora() {
-    let cases = vec![
-        (
-            EsploraError::Minreq {
-                error_message: "Network error".to_string(),
-            },
-            "minreq error: Network error",
-        ),
-        (
-            EsploraError::HttpResponse {
-                status: 404,
-                error_message: "Not found".to_string(),
-            },
-            "http error with status code 404 and message Not found",
-        ),
-        (
-            EsploraError::StatusCode {
-                error_message: "code 1234567".to_string(),
-            },
-            "invalid status code, unable to convert to u16: code 1234567",
-        ),
-        (
-            EsploraError::Parsing {
-                error_message: "Invalid JSON".to_string(),
-            },
-            "parsing error: Invalid JSON",
-        ),
-        (
-            EsploraError::BitcoinEncoding {
-                error_message: "Bad format".to_string(),
-            },
-            "bitcoin encoding error: Bad format",
-        ),
-        (
-            EsploraError::HexToArray {
-                error_message: "Invalid hex".to_string(),
-            },
-            "invalid hex data returned: Invalid hex",
-        ),
-        (
-            EsploraError::HexToBytes {
-                error_message: "Invalid hex".to_string(),
-            },
-            "invalid hex data returned: Invalid hex",
-        ),
-        (EsploraError::TransactionNotFound, "transaction not found"),
-        (
-            EsploraError::HeaderHeightNotFound { height: 123456 },
-            "header height 123456 not found",
-        ),
-        (EsploraError::HeaderHashNotFound, "header hash not found"),
-        (
-            EsploraError::RequestAlreadyConsumed,
-            "the request has already been consumed",
-        ),
     ];
 
     for (error, expected_message) in cases {

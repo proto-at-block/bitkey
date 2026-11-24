@@ -1506,14 +1506,32 @@ public expect open class ElectrumClient : Disposable, ElectrumClientInterface {
   /**
    * Creates a new bdk client from a electrum_client::ElectrumApi
    * Optional: Set the proxy of the builder
+   *
+   * - `timeout_secs`: per-read/write socket timeout in seconds. `None` keeps the OS default,
+   * which usually means no timeout at all, so a stalled server blocks the caller forever.
+   * - `retry`: number of attempts per request before `electrum_client` gives up. `None` keeps
+   * the `electrum_client` default of a single attempt.
+   * - `validate_domain`: whether to validate the server certificate's domain for `ssl://` urls.
    */
   public constructor(noPointer: NoPointer)
 
   /**
    * Creates a new bdk client from a electrum_client::ElectrumApi
    * Optional: Set the proxy of the builder
+   *
+   * - `timeout_secs`: per-read/write socket timeout in seconds. `None` keeps the OS default,
+   * which usually means no timeout at all, so a stalled server blocks the caller forever.
+   * - `retry`: number of attempts per request before `electrum_client` gives up. `None` keeps
+   * the `electrum_client` default of a single attempt.
+   * - `validate_domain`: whether to validate the server certificate's domain for `ssl://` urls.
    */
-  public constructor(`url`: kotlin.String, `socks5`: kotlin.String? = null)
+  public constructor(
+    `url`: kotlin.String,
+    `socks5`: kotlin.String? = null,
+    `timeoutSecs`: kotlin.UByte? = null,
+    `retry`: kotlin.UByte? = null,
+    `validateDomain`: kotlin.Boolean = true,
+  )
 
   override fun destroy()
 
@@ -1615,187 +1633,6 @@ public expect open class ElectrumClient : Disposable, ElectrumClientInterface {
    */
   @Throws(ElectrumException::class)
   public override fun `transactionGet`(`txid`: Txid): Transaction
-
-  public companion object
-}
-
-/**
- * Wrapper around an esplora_client::BlockingClient which includes an internal in-memory transaction
- * cache to avoid re-fetching already downloaded transactions.
- */
-public interface EsploraClientInterface {
-  /**
-   * Broadcast a [`Transaction`] to Esplora.
-   */
-  @Throws(EsploraException::class)
-  public fun `broadcast`(`transaction`: Transaction)
-
-  /**
-   * Scan keychain scripts for transactions against Esplora, returning an update that can be
-   * applied to the receiving structures.
-   *
-   * `request` provides the data required to perform a script-pubkey-based full scan
-   * (see [`FullScanRequest`]). The full scan for each keychain (`K`) stops after a gap of
-   * `stop_gap` script pubkeys with no associated transactions. `parallel_requests` specifies
-   * the maximum number of HTTP requests to make in parallel.
-   */
-  @Throws(EsploraException::class)
-  public fun `fullScan`(
-    `request`: FullScanRequest,
-    `stopGap`: kotlin.ULong,
-    `parallelRequests`: kotlin.ULong,
-  ): Update
-
-  /**
-   * Get the [`BlockHash`] of a specific block height.
-   */
-  @Throws(EsploraException::class)
-  public fun `getBlockHash`(`blockHeight`: kotlin.UInt): BlockHash
-
-  /**
-   * Get a map where the key is the confirmation target (in number of
-   * blocks) and the value is the estimated feerate (in sat/vB).
-   */
-  @Throws(EsploraException::class)
-  public fun `getFeeEstimates`(): Map<kotlin.UShort, kotlin.Double>
-
-  /**
-   * Get the height of the current blockchain tip.
-   */
-  @Throws(EsploraException::class)
-  public fun `getHeight`(): kotlin.UInt
-
-  /**
-   * Get a [`Transaction`] option given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public fun `getTx`(`txid`: Txid): Transaction?
-
-  /**
-   * Get transaction info given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public fun `getTxInfo`(`txid`: Txid): Tx?
-
-  /**
-   * Get the status of a [`Transaction`] given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public fun `getTxStatus`(`txid`: Txid): TxStatus
-
-  /**
-   * Sync a set of scripts, txids, and/or outpoints against Esplora.
-   *
-   * `request` provides the data required to perform a script-pubkey-based sync (see
-   * [`SyncRequest`]). `parallel_requests` specifies the maximum number of HTTP requests to make
-   * in parallel.
-   */
-  @Throws(EsploraException::class)
-  public fun `sync`(
-    `request`: SyncRequest,
-    `parallelRequests`: kotlin.ULong,
-  ): Update
-
-  public companion object
-}
-
-/**
- * Wrapper around an esplora_client::BlockingClient which includes an internal in-memory transaction
- * cache to avoid re-fetching already downloaded transactions.
- */
-public expect open class EsploraClient : Disposable, EsploraClientInterface {
-  /**
-   * This constructor can be used to instantiate a fake object. Only used for tests. Any
-   * attempt to actually use an object constructed this way will fail as there is no
-   * connected Rust object.
-   */
-  /**
-   * Creates a new bdk client from an esplora_client::BlockingClient.
-   * Optional: Set the proxy of the builder.
-   */
-  public constructor(noPointer: NoPointer)
-
-  /**
-   * Creates a new bdk client from an esplora_client::BlockingClient.
-   * Optional: Set the proxy of the builder.
-   */
-  public constructor(`url`: kotlin.String, `proxy`: kotlin.String? = null)
-
-  override fun destroy()
-
-  override fun close()
-
-  /**
-   * Broadcast a [`Transaction`] to Esplora.
-   */
-  @Throws(EsploraException::class)
-  public override fun `broadcast`(`transaction`: Transaction)
-
-  /**
-   * Scan keychain scripts for transactions against Esplora, returning an update that can be
-   * applied to the receiving structures.
-   *
-   * `request` provides the data required to perform a script-pubkey-based full scan
-   * (see [`FullScanRequest`]). The full scan for each keychain (`K`) stops after a gap of
-   * `stop_gap` script pubkeys with no associated transactions. `parallel_requests` specifies
-   * the maximum number of HTTP requests to make in parallel.
-   */
-  @Throws(EsploraException::class)
-  public override fun `fullScan`(
-    `request`: FullScanRequest,
-    `stopGap`: kotlin.ULong,
-    `parallelRequests`: kotlin.ULong,
-  ): Update
-
-  /**
-   * Get the [`BlockHash`] of a specific block height.
-   */
-  @Throws(EsploraException::class)
-  public override fun `getBlockHash`(`blockHeight`: kotlin.UInt): BlockHash
-
-  /**
-   * Get a map where the key is the confirmation target (in number of
-   * blocks) and the value is the estimated feerate (in sat/vB).
-   */
-  @Throws(EsploraException::class)
-  public override fun `getFeeEstimates`(): Map<kotlin.UShort, kotlin.Double>
-
-  /**
-   * Get the height of the current blockchain tip.
-   */
-  @Throws(EsploraException::class)
-  public override fun `getHeight`(): kotlin.UInt
-
-  /**
-   * Get a [`Transaction`] option given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public override fun `getTx`(`txid`: Txid): Transaction?
-
-  /**
-   * Get transaction info given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public override fun `getTxInfo`(`txid`: Txid): Tx?
-
-  /**
-   * Get the status of a [`Transaction`] given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public override fun `getTxStatus`(`txid`: Txid): TxStatus
-
-  /**
-   * Sync a set of scripts, txids, and/or outpoints against Esplora.
-   *
-   * `request` provides the data required to perform a script-pubkey-based sync (see
-   * [`SyncRequest`]). `parallel_requests` specifies the maximum number of HTTP requests to make
-   * in parallel.
-   */
-  @Throws(EsploraException::class)
-  public override fun `sync`(
-    `request`: SyncRequest,
-    `parallelRequests`: kotlin.ULong,
-  ): Update
 
   public companion object
 }
@@ -2074,9 +1911,10 @@ public expect open class Mnemonic : Disposable, MnemonicInterface {
 
   public companion object {
     /**
-     * Construct a mnemonic given an array of bytes. Note that using weak entropy will result in a loss
-     * of funds. To ensure the entropy is generated properly, read about your operating
-     * system specific ways to generate secure random numbers.
+     * Construct a mnemonic from caller-provided entropy.
+     *
+     * This function does not generate entropy. Callers must provide cryptographically secure
+     * entropy; weak entropy can result in loss of funds.
      */
     @Throws(Bip39Exception::class)
     public fun `fromEntropy`(`entropy`: kotlin.ByteArray): Mnemonic
@@ -2143,6 +1981,17 @@ public expect open class PersistenceImpl : Disposable, Persistence {
  * Wallet backend implementations.
  */
 public interface PersisterInterface {
+  /**
+   * Drop every table that `bdk_wallet`'s sqlite persistence creates, so the next
+   * `Wallet::create` on this connection starts from an empty changeset.
+   *
+   * Tables that belong to anyone else in the same file are left untouched. The `bdk_schemas`
+   * bookkeeping table goes too, so the fresh wallet runs its schema migrations from scratch
+   * instead of finding versions it never wrote. Only sqlite persisters support this.
+   */
+  @Throws(PersistenceException::class)
+  public fun `resetBdkTables`()
+
   public companion object
 }
 
@@ -2161,6 +2010,17 @@ public expect open class Persister : Disposable, PersisterInterface {
   override fun destroy()
 
   override fun close()
+
+  /**
+   * Drop every table that `bdk_wallet`'s sqlite persistence creates, so the next
+   * `Wallet::create` on this connection starts from an empty changeset.
+   *
+   * Tables that belong to anyone else in the same file are left untouched. The `bdk_schemas`
+   * bookkeeping table goes too, so the fresh wallet runs its schema migrations from scratch
+   * instead of finding versions it never wrote. Only sqlite persisters support this.
+   */
+  @Throws(PersistenceException::class)
+  public override fun `resetBdkTables`()
 
   public companion object {
     /**
@@ -3766,6 +3626,21 @@ public interface WalletInterface {
   public fun `startSyncWithRevealedSpks`(): SyncRequestBuilder
 
   /**
+   * Create a partial [`SyncRequest`] for all revealed spks plus the next `lookahead`
+   * unrevealed spks of every keychain.
+   *
+   * This lets an incremental sync find payments to addresses this wallet never revealed, for
+   * example ones handed out by another wallet instance built from the same descriptors. When
+   * the update pays one of these scripts, the wallet's indexer reveals that keychain up to the
+   * paid index on its own, so later syncs and `reveal_next_address` move past it.
+   *
+   * `lookahead` is capped at the wallet's indexer lookahead (see the `lookahead` constructor
+   * argument). The indexer ignores outputs to scripts it has not derived, so scanning further
+   * would fetch transactions that `apply_update` then drops.
+   */
+  public fun `startSyncWithRevealedSpksAndLookahead`(`lookahead`: kotlin.UInt): SyncRequestBuilder
+
+  /**
    * Take the staged [`ChangeSet`] to be persisted now (if any).
    */
   public fun `takeStaged`(): ChangeSet?
@@ -4165,6 +4040,23 @@ public expect open class Wallet : Disposable, WalletInterface {
    * start a blockchain sync with a spk based blockchain client.
    */
   public override fun `startSyncWithRevealedSpks`(): SyncRequestBuilder
+
+  /**
+   * Create a partial [`SyncRequest`] for all revealed spks plus the next `lookahead`
+   * unrevealed spks of every keychain.
+   *
+   * This lets an incremental sync find payments to addresses this wallet never revealed, for
+   * example ones handed out by another wallet instance built from the same descriptors. When
+   * the update pays one of these scripts, the wallet's indexer reveals that keychain up to the
+   * paid index on its own, so later syncs and `reveal_next_address` move past it.
+   *
+   * `lookahead` is capped at the wallet's indexer lookahead (see the `lookahead` constructor
+   * argument). The indexer ignores outputs to scripts it has not derived, so scanning further
+   * would fetch transactions that `apply_update` then drops.
+   */
+  public override fun `startSyncWithRevealedSpksAndLookahead`(
+    `lookahead`: kotlin.UInt,
+  ): SyncRequestBuilder
 
   /**
    * Take the staged [`ChangeSet`] to be persisted now (if any).
@@ -5355,55 +5247,6 @@ public data class TapScriptSigKey(
   public companion object
 }
 
-/**
- * Bitcoin transaction metadata.
- */
-
-public data class Tx(
-  /**
-   * The transaction identifier.
-   */
-  var `txid`: Txid,
-  /**
-   * The transaction version, of which 0, 1, 2 are standard.
-   */
-  var `version`: kotlin.Int,
-  /**
-   * The block height or time restriction on the transaction.
-   */
-  var `locktime`: kotlin.UInt,
-  /**
-   * The size of the transaction in bytes.
-   */
-  var `size`: kotlin.ULong,
-  /**
-   * The weight units of this transaction.
-   */
-  var `weight`: kotlin.ULong,
-  /**
-   * The fee of this transaction in satoshis.
-   */
-  var `fee`: kotlin.ULong,
-  /**
-   * Confirmation status and data.
-   */
-  var `status`: TxStatus,
-) : Disposable {
-  override fun destroy() {
-    Disposable.destroy(
-      this.`txid`,
-      this.`version`,
-      this.`locktime`,
-      this.`size`,
-      this.`weight`,
-      this.`fee`,
-      this.`status`
-    )
-  }
-
-  public companion object
-}
-
 public data class TxDetails(
   var `txid`: Txid,
   var `sent`: Amount,
@@ -5510,40 +5353,6 @@ public data class TxOut(
     Disposable.destroy(
       this.`value`,
       this.`scriptPubkey`
-    )
-  }
-
-  public companion object
-}
-
-/**
- * Transaction confirmation metadata.
- */
-
-public data class TxStatus(
-  /**
-   * Is the transaction in a block.
-   */
-  var `confirmed`: kotlin.Boolean,
-  /**
-   * Height of the block this transaction was included.
-   */
-  var `blockHeight`: kotlin.UInt?,
-  /**
-   * Hash of the block.
-   */
-  var `blockHash`: BlockHash?,
-  /**
-   * The time shown in the block, not necessarily the same time as when the block was found.
-   */
-  var `blockTime`: kotlin.ULong?,
-) : Disposable {
-  override fun destroy() {
-    Disposable.destroy(
-      this.`confirmed`,
-      this.`blockHeight`,
-      this.`blockHash`,
-      this.`blockTime`
     )
   }
 
@@ -6052,6 +5861,27 @@ public sealed class CreateTxException : kotlin.Exception() {
     override val message: String
       get() = "errorMessage=${ `errorMessage` }"
   }
+
+  public class TransactionNotFound(
+    public val `txid`: kotlin.String,
+  ) : CreateTxException() {
+    override val message: String
+      get() = "txid=${ `txid` }"
+  }
+
+  public class TransactionConfirmed(
+    public val `txid`: kotlin.String,
+  ) : CreateTxException() {
+    override val message: String
+      get() = "txid=${ `txid` }"
+  }
+
+  public class IrreplaceableTransaction(
+    public val `txid`: kotlin.String,
+  ) : CreateTxException() {
+    override val message: String
+      get() = "txid=${ `txid` }"
+  }
 }
 
 public sealed class CreateWithPersistException : kotlin.Exception() {
@@ -6346,99 +6176,6 @@ public sealed class ElectrumException : kotlin.Exception() {
   }
 
   public class RequestAlreadyConsumed() : ElectrumException() {
-    override val message: String
-      get() = ""
-  }
-}
-
-public sealed class EsploraException : kotlin.Exception() {
-  public class Minreq(
-    public val `errorMessage`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "errorMessage=${ `errorMessage` }"
-  }
-
-  public class HttpResponse(
-    public val `status`: kotlin.UShort,
-    public val `errorMessage`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "status=${ `status` }, errorMessage=${ `errorMessage` }"
-  }
-
-  public class Parsing(
-    public val `errorMessage`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "errorMessage=${ `errorMessage` }"
-  }
-
-  public class StatusCode(
-    public val `errorMessage`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "errorMessage=${ `errorMessage` }"
-  }
-
-  public class BitcoinEncoding(
-    public val `errorMessage`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "errorMessage=${ `errorMessage` }"
-  }
-
-  public class HexToArray(
-    public val `errorMessage`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "errorMessage=${ `errorMessage` }"
-  }
-
-  public class HexToBytes(
-    public val `errorMessage`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "errorMessage=${ `errorMessage` }"
-  }
-
-  public class TransactionNotFound() : EsploraException() {
-    override val message: String
-      get() = ""
-  }
-
-  public class HeaderHeightNotFound(
-    public val `height`: kotlin.UInt,
-  ) : EsploraException() {
-    override val message: String
-      get() = "height=${ `height` }"
-  }
-
-  public class HeaderHashNotFound() : EsploraException() {
-    override val message: String
-      get() = ""
-  }
-
-  public class InvalidHttpHeaderName(
-    public val `name`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "name=${ `name` }"
-  }
-
-  public class InvalidHttpHeaderValue(
-    public val `value`: kotlin.String,
-  ) : EsploraException() {
-    override val message: String
-      get() = "value=${ `value` }"
-  }
-
-  public class RequestAlreadyConsumed() : EsploraException() {
-    override val message: String
-      get() = ""
-  }
-
-  public class InvalidResponse() : EsploraException() {
     override val message: String
       get() = ""
   }

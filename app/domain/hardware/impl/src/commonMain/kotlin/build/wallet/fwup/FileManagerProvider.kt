@@ -26,7 +26,7 @@ interface FileManagerProvider {
 @BitkeyInject(AppScope::class)
 class FileManagerProviderImpl(
   @Impl private val fileManagerImpl: FileManager,
-  @Fake private val fileManagerFake: FileManager,
+  @Fake fileManagerFake: FileManager,
   accountConfigService: AccountConfigService,
   appCoroutineScope: CoroutineScope,
 ) : FileManagerProvider {

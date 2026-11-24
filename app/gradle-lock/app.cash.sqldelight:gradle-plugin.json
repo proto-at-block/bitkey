@@ -2,11 +2,11 @@
     "module-identifier": "app.cash.sqldelight:gradle-plugin",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "gradle-plugin-2.0.2.jar": "cec39d88c7627ef48e6a5e3171a0d1ede0090d7abb0ce2ba664360fed5e247d5"
+                        "gradle-plugin-2.3.2.jar": "799b685eee7971a88496dfe4bc98c7dd033a375504d42437210fbe1887bb53a1"
                     }
                 }
             ],

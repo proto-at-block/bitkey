@@ -384,7 +384,7 @@ internal class AnimatedAmountTextView(
 
     fun showAllCharactersStatically() {
       val resolvedText = text.orEmpty()
-      animatedCharacters = BooleanArray(resolvedText.length) { false }
+      animatedCharacters = BooleanArray(resolvedText.length)
       drawStaticCharacters = true
     }
 

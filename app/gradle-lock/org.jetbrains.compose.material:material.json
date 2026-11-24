@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.compose.material:material",
     "components": [
         {
-            "version": "1.10.0-rc02",
+            "version": "1.11.1",
             "variants": [
                 {
                     "artifacts": {
-                        "material-1.10.0-rc02.jar": "2d2118f77ba789b8fa179803856a7ae1ec753f9ff9928ef48f2077540ab83205"
+                        "material-1.11.1.jar": "f293241fd5d515799e4f7c1b7ce42b3e085d21a499a195591fb3ead94c995575"
                     }
                 }
             ],

@@ -269,6 +269,22 @@ class NfcCommandsFakeTests : FunSpec({
       signatureUtils = actionProofSignatureUtils
     )
 
+    test("W3 fake rejects generic commitment signing before confirmation") {
+      signedMessages.clear()
+
+      shouldThrow<NfcException.CommandError> {
+        w3Commands.signActionProof(
+          session = sessionFake,
+          version = 1u,
+          action = ActionProofAction.REGISTER_CHANGE_COMMITMENT,
+          value = null,
+          bindings = "eid=keyset,lv=1,n=0f,range=0..1,root=${"ab".repeat(32)},tb=${"cd".repeat(32)}"
+        )
+      }
+
+      signedMessages.shouldBe(emptyList())
+    }
+
     test("W3 fake signs delay notify period with the firmware action and value") {
       signedMessages.clear()
 

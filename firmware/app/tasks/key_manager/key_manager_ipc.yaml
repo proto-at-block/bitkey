@@ -72,9 +72,25 @@ messages:
       auth: always
     - name: fwpb_sweep_sign_stream_start_cmd
       auth: always
+    - name: fwpb_derive_change_commitment_cmd
+      auth: always
+    - name: fwpb_batch_sweep_start_cmd
+      auth: always
+    - name: fwpb_batch_sweep_transfer_cmd
+      auth: always
+    - name: fwpb_batch_sweep_finalize_cmd
+      auth: always
+    - name: fwpb_batch_sweep_sign_cmd
+      auth: always
+    - name: fwpb_batch_sweep_get_signatures_cmd
+      auth: always
+    - name: fwpb_batch_sweep_status_cmd
+      auth: always
   structs:
     - name: key_manager_remove_wallet_state_t
     - name: key_manager_clear_derived_key_cache_t
     - name: key_manager_sign_deferred_t
     - name: key_manager_uxc_session_init_t
     - name: key_manager_uxc_session_response_t
+    # Carries the original encoded, pool-owned result request forwarded by sysinfo.
+    - name: key_manager_change_commitment_result_t

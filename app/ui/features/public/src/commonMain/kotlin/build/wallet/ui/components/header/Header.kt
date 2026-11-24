@@ -33,6 +33,7 @@ fun Header(
   headlineLabelType: LabelType = LabelType.Title1,
   sublineLabelTreatment: LabelTreatment = Secondary,
   theme: Theme = LocalTheme.current,
+  headlineTopSpacing: Dp = 16.dp,
 ) {
   val resolvedIconModel =
     resolveLegacyHeaderWarningIconModel(
@@ -87,6 +88,7 @@ fun Header(
           else -> sublineLabelTreatment
         }
       },
+    headlineTopSpacing = headlineTopSpacing,
     bottomContent = model.bottomContent
   )
 }

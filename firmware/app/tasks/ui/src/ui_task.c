@@ -52,6 +52,14 @@ static void service_ipc(void) {
       }
     } break;
 
+    case IPC_UI_COMMITMENT_APPROVAL: {
+      ui_commitment_approval_t* msg = (ui_commitment_approval_t*)message.object;
+      if (msg && message.length == sizeof(*msg) && ui_priv.backend->show_event_with_data) {
+        ui_priv.backend->show_event_with_data(UI_EVENT_APPROVE_CHANGE_COMMITMENT, msg->token,
+                                              sizeof(msg->token));
+      }
+    } break;
+
     case IPC_UI_SET_IDLE_STATE: {
       ui_set_idle_state_t* msg = (ui_set_idle_state_t*)message.object;
       if (msg && ui_priv.backend->set_idle_state) {

@@ -48,6 +48,7 @@ data class DeviceSettingsFormBodyModel(
   val hardwareType: HardwareType = HardwareType.W1,
   val replacementPending: String?,
   val replaceDeviceEnabled: Boolean,
+  val upgradeDeviceEnabled: Boolean = true,
   val showFingerprintsRow: Boolean = hardwareType != HardwareType.W3,
   val onUpdateVersion: (() -> Unit)?,
   val onSyncDeviceInfo: () -> Unit,
@@ -151,22 +152,23 @@ data class DeviceSettingsFormBodyModel(
           } else {
             null
           },
+          // Upgrade sits above Replace device so the two are harder to mix up.
+          if (onUpgradeDevice != null && replacementPending == null) {
+            SettingsList.SettingsListItem(
+              title = "Upgrade device",
+              icon = Icon.BitkeySend,
+              isEnabled = !emptyState && upgradeDeviceEnabled,
+              onClick = onUpgradeDevice
+            )
+          } else {
+            null
+          },
           if (replacementPending == null) {
             SettingsList.SettingsListItem(
               title = "Replace device",
               icon = Icon.BitkeyWallet,
               isEnabled = replaceDeviceEnabled,
               onClick = onReplaceDevice
-            )
-          } else {
-            null
-          },
-          if (onUpgradeDevice != null && replacementPending == null) {
-            SettingsList.SettingsListItem(
-              title = "Upgrade device",
-              icon = Icon.Bitkey,
-              isEnabled = !emptyState,
-              onClick = onUpgradeDevice
             )
           } else {
             null

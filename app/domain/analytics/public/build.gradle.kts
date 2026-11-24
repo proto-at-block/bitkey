@@ -24,6 +24,7 @@ kotlin {
     commonMain {
       dependencies {
         api(libs.kmp.big.number)
+        api(libs.kmp.kotlin.datetime)
         api(libs.kmp.wire.runtime)
         api(projects.libs.moneyPublic)
         api(projects.libs.platformPublic)

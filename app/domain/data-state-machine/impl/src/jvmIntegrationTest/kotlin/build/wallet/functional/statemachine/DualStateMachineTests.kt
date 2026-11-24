@@ -19,7 +19,7 @@ class DualStateMachineTests : FunSpec({
   class CountingStateMachine : StateMachine<Unit, CountingData> {
     @Composable
     override fun model(props: Unit): CountingData {
-      var count by remember { mutableStateOf(0) }
+      var count by remember { mutableIntStateOf(0) }
 
       return CountingData(count) { count++ }
     }

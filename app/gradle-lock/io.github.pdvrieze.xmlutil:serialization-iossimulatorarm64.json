@@ -1,0 +1,23 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:serialization-iossimulatorarm64",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "serialization-iosSimulatorArm64Main-0.91.3.klib": "cd2cc137157ef5d5d0362202bdb93aa7ffe122dc223a85369ec8c1cb22623dc0"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "serialization-iossimulatorarm64-0.91.3-metadata.jar": "321705b172bd1e11ab76ca5b348049998a76fd371aef29986bb576fb1758ddd5"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

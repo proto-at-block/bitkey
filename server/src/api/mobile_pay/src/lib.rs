@@ -6,18 +6,23 @@ use exchange_rate::currency_conversion::sats_for;
 use exchange_rate::error::ExchangeRateError;
 use exchange_rate::service::Service as ExchangeRateService;
 use exchange_rate::{select_exchange_rate_provider, ExchangeRateConfig};
-use feature_flags::flag::Flag;
+use feature_flags::flag::{evaluate_flag_value, Flag};
+use feature_flags::service::Service as FeatureFlagsService;
 use time::{Duration, OffsetDateTime};
+use tracing::error;
+use transaction_verification::gating::account_context_key;
 use types::account::identifiers::AccountId;
 use types::account::money::Money;
 use types::account::spend_limit::SpendingLimit;
 use types::exchange_rate::RateProvider;
 
+pub mod change_commitment;
 pub mod daily_spend_record;
 pub mod entities;
 pub mod error;
 pub(crate) mod metrics;
 pub mod routes;
+pub mod sign_transactions;
 pub mod signed_psbt_cache;
 pub mod signing_processor;
 pub mod signing_strategies;
@@ -25,6 +30,26 @@ pub mod spend_rules;
 pub(crate) mod util;
 
 pub(crate) const SERVER_SIGNING_ENABLED: Flag<bool> = Flag::new("f8e-mobile-pay-enabled");
+
+/// Enable only after every fee-exclusive writer has drained for at least 24 hours.
+/// Recording and new-transaction fee accounting are always enabled.
+pub(crate) const REQUIRE_FEE_INCLUSIVE_HISTORY: Flag<bool> =
+    Flag::new("f8e-mobile-pay-require-fee-inclusive-history");
+
+fn require_fee_inclusive_history(service: &FeatureFlagsService, account_id: &AccountId) -> bool {
+    evaluate_flag_value::<bool>(
+        service,
+        REQUIRE_FEE_INCLUSIVE_HISTORY.key,
+        &account_context_key(account_id),
+    )
+    .unwrap_or_else(|error| {
+        error!(
+            "Failed to evaluate {}: {error}; using transition mode",
+            REQUIRE_FEE_INCLUSIVE_HISTORY.key
+        );
+        false
+    })
+}
 
 /// Kill switch for the daily change cap on private (chaincode-delegation)
 /// keysets. Account-keyed so rollout can be staged per account. Only an
@@ -131,12 +156,44 @@ mod tests {
 
     use crate::routes::Config;
 
+    #[tokio::test]
+    async fn history_enforcement_requires_explicit_true() {
+        for (value, expected) in [
+            (None, false),
+            (Some("false"), false),
+            (Some("true"), true),
+            (Some("invalid"), false),
+        ] {
+            let overrides = value
+                .map(|value| {
+                    std::collections::HashMap::from([(
+                        super::REQUIRE_FEE_INCLUSIVE_HISTORY.key.to_string(),
+                        value.to_string(),
+                    )])
+                })
+                .unwrap_or_default();
+            let service = feature_flags::config::Config::new_with_overrides(overrides)
+                .to_service()
+                .await
+                .unwrap();
+            assert_eq!(
+                super::require_fee_inclusive_history(
+                    &service,
+                    &types::account::identifiers::AccountId::gen().unwrap()
+                ),
+                expected,
+                "flag value: {value:?}"
+            );
+        }
+    }
+
     #[test]
     fn test_select_exchange_rate_provider() {
         env::set_var("COINGECKO_API_KEY", "");
         // Return LocalRateProvider
         match select_exchange_rate_provider(&Config {
             use_local_currency_exchange: true,
+            change_commitment_enforcement: Default::default(),
             wik_pub_key: PublicKey::from_str(
                 "03078451e0c1e12743d2fdd93ae7d03d5cf7813d2f612de10904e1c6a0b87f7071",
             )
@@ -149,6 +206,7 @@ mod tests {
         // Return CoingeckoRatePRovider
         match select_exchange_rate_provider(&Config {
             use_local_currency_exchange: false,
+            change_commitment_enforcement: Default::default(),
             wik_pub_key: PublicKey::from_str(
                 "03078451e0c1e12743d2fdd93ae7d03d5cf7813d2f612de10904e1c6a0b87f7071",
             )

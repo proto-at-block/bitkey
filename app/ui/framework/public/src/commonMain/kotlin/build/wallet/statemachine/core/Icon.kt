@@ -32,6 +32,7 @@ enum class Icon {
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
+  ArrowsUpDown,
   BitcoinStroked,
   Bitkey,
   BitkeyReset,
@@ -130,4 +131,5 @@ enum class Icon {
   EllipsisHorizontal,
   FileUpload,
   XCircleFill,
+  Globe,
 }

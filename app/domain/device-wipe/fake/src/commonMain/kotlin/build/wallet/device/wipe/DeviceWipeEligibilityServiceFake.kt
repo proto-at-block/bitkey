@@ -6,8 +6,11 @@ import build.wallet.nfc.NfcSession
 import build.wallet.nfc.platform.NfcCommands
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import kotlin.time.TimeSource
 
-class DeviceWipeEligibilityServiceFake : DeviceWipeEligibilityService {
+class DeviceWipeEligibilityServiceFake(
+  private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+) : DeviceWipeEligibilityService {
   var evaluateLoggedInDeviceResult: Result<DeviceWipeEligibility, DeviceWipeEligibilityError> =
     Ok(DeviceWipeEligibility.ActiveReady)
 
@@ -32,10 +35,14 @@ class DeviceWipeEligibilityServiceFake : DeviceWipeEligibilityService {
   val recordW3UpgradeOldW1WipedIfApplicableCalls =
     mutableListOf<RecordW3UpgradeOldW1WipedIfApplicableCall>()
 
-  var validateInactiveDeviceForWipeResult: Result<Unit, InactiveDeviceWipeValidationError> =
-    Ok(Unit)
+  var prepareInactiveDeviceForWipeResult: Result<PreparedInactiveDeviceWipe, InactiveDeviceWipeValidationError>? =
+    null
+  val prepareInactiveDeviceForWipeCalls = mutableListOf<PrepareInactiveDeviceForWipeCall>()
 
-  val validateInactiveDeviceForWipeCalls = mutableListOf<ValidateInactiveDeviceForWipeCall>()
+  var validatePreparedInactiveDeviceForWipeResult: Result<Unit, InactiveDeviceWipeValidationError> =
+    Ok(Unit)
+  val validatePreparedInactiveDeviceForWipeCalls =
+    mutableListOf<ValidatePreparedInactiveDeviceForWipeCall>()
 
   override suspend fun evaluateLoggedInDevice(
     account: FullAccount,
@@ -89,23 +96,40 @@ class DeviceWipeEligibilityServiceFake : DeviceWipeEligibilityService {
     return recordW3UpgradeOldW1WipedIfApplicableResult
   }
 
-  override suspend fun validateInactiveDeviceForWipe(
+  override suspend fun prepareInactiveDeviceForWipe(
     account: FullAccount?,
-    session: NfcSession,
-    commands: NfcCommands,
     expectedDevice: InactiveHardwareDevice,
     bitcoinNetworkType: BitcoinNetworkType?,
-  ): Result<Unit, InactiveDeviceWipeValidationError> {
-    validateInactiveDeviceForWipeCalls.add(
-      ValidateInactiveDeviceForWipeCall(
+  ): Result<PreparedInactiveDeviceWipe, InactiveDeviceWipeValidationError> {
+    prepareInactiveDeviceForWipeCalls.add(
+      PrepareInactiveDeviceForWipeCall(
         account = account,
-        session = session,
-        commands = commands,
         expectedDevice = expectedDevice,
         bitcoinNetworkType = bitcoinNetworkType
       )
     )
-    return validateInactiveDeviceForWipeResult
+    return prepareInactiveDeviceForWipeResult ?: Ok(
+      PreparedInactiveDeviceWipe(
+        expectedDevice = expectedDevice,
+        bitcoinNetworkType = requireNotNull(bitcoinNetworkType),
+        preparedAt = timeSource.markNow()
+      )
+    )
+  }
+
+  override suspend fun validatePreparedInactiveDeviceForWipe(
+    preparation: PreparedInactiveDeviceWipe,
+    session: NfcSession,
+    commands: NfcCommands,
+  ): Result<Unit, InactiveDeviceWipeValidationError> {
+    validatePreparedInactiveDeviceForWipeCalls.add(
+      ValidatePreparedInactiveDeviceForWipeCall(
+        preparation = preparation,
+        session = session,
+        commands = commands
+      )
+    )
+    return validatePreparedInactiveDeviceForWipeResult
   }
 
   fun reset() {
@@ -122,8 +146,10 @@ class DeviceWipeEligibilityServiceFake : DeviceWipeEligibilityService {
     markOldW1WipeReminderDismissedCalls = 0
     recordW3UpgradeOldW1WipedIfApplicableResult = Ok(Unit)
     recordW3UpgradeOldW1WipedIfApplicableCalls.clear()
-    validateInactiveDeviceForWipeResult = Ok(Unit)
-    validateInactiveDeviceForWipeCalls.clear()
+    prepareInactiveDeviceForWipeResult = null
+    prepareInactiveDeviceForWipeCalls.clear()
+    validatePreparedInactiveDeviceForWipeResult = Ok(Unit)
+    validatePreparedInactiveDeviceForWipeCalls.clear()
   }
 
   data class EvaluateLoggedInDeviceCall(
@@ -131,12 +157,16 @@ class DeviceWipeEligibilityServiceFake : DeviceWipeEligibilityService {
     val tappedDevice: TappedDeviceIdentity,
   )
 
-  data class ValidateInactiveDeviceForWipeCall(
+  data class PrepareInactiveDeviceForWipeCall(
     val account: FullAccount?,
-    val session: NfcSession,
-    val commands: NfcCommands,
     val expectedDevice: InactiveHardwareDevice,
     val bitcoinNetworkType: BitcoinNetworkType?,
+  )
+
+  data class ValidatePreparedInactiveDeviceForWipeCall(
+    val preparation: PreparedInactiveDeviceWipe,
+    val session: NfcSession,
+    val commands: NfcCommands,
   )
 
   data class RecordW3UpgradeOldW1WipedIfApplicableCall(

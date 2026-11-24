@@ -1,6 +1,6 @@
 use crate::bitcoin::{Amount, Network, Script};
 use crate::descriptor::Descriptor;
-use crate::esplora::EsploraClient;
+use crate::electrum::ElectrumClient;
 use crate::store::Persister;
 use crate::tx_builder::TxBuilder;
 use crate::types::FullScanScriptInspector;
@@ -74,14 +74,21 @@ fn create_and_sync_wallet() -> Wallet {
         25,
     )
     .unwrap();
-    let client = EsploraClient::new("https://bitkey.mempool.space/signet/api/".to_string(), None);
+    let client = ElectrumClient::new(
+        "ssl://bitkey.mempool.space:60602".to_string(),
+        None,
+        None,
+        None,
+        true,
+    )
+    .unwrap();
     let full_scan_builder = wallet.start_full_scan();
     let full_scan_request = full_scan_builder
         .inspect_spks_for_all_keychains(Arc::new(FullScanInspector))
         .unwrap()
         .build()
         .unwrap();
-    let update = client.full_scan(full_scan_request, 10, 10).unwrap();
+    let update = client.full_scan(full_scan_request, 10, 10, false).unwrap();
     wallet.apply_update(update).unwrap();
     println!("Wallet balance: {:?}", wallet.balance().total.to_sat());
     wallet

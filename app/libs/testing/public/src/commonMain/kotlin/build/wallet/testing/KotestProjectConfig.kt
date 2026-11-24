@@ -35,7 +35,7 @@ internal object KotestProjectConfig : AbstractProjectConfig() {
     )
   }
 
-  override fun extensions(): List<Extension> =
+  override val extensions: List<Extension> =
     listOf(
       SensitiveDataLogListener(),
       RetryFlakyTestsExtension(attempts = 3, timeout = 10.minutes, delay = 10.seconds)

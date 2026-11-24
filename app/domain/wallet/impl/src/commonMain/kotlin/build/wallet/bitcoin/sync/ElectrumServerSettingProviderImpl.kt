@@ -6,6 +6,7 @@ import build.wallet.bitcoin.sync.ElectrumServerPreferenceValue.Off
 import build.wallet.bitcoin.sync.ElectrumServerPreferenceValue.On
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
+import com.github.michaelbull.result.Result
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transform
@@ -49,8 +50,8 @@ class ElectrumServerSettingProviderImpl(
       }
   }
 
-  override suspend fun setUserDefinedServer(server: ElectrumServer) {
-    electrumServerConfigRepository.storeUserPreference(
+  override suspend fun setUserDefinedServer(server: ElectrumServer): Result<Unit, Error> {
+    return electrumServerConfigRepository.storeUserPreference(
       preference = On(server)
     )
   }

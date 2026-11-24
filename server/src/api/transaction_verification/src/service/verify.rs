@@ -2,6 +2,7 @@ use tracing::instrument;
 
 use super::Service;
 use crate::error::TransactionVerificationError;
+use types::transaction_verification::service::TransactionVerificationWallet;
 use types::transaction_verification::TransactionVerificationId;
 use types::{
     transaction_verification::entities::{
@@ -9,7 +10,6 @@ use types::{
     },
     transaction_verification::router::TransactionVerificationGrantView,
 };
-use wsm_compat::{bdk_pubkey_from_wsm, bdk_signature_from_wsm};
 
 impl Service {
     #[instrument(skip(self, token))]
@@ -41,6 +41,11 @@ impl Service {
             })
             .await?;
 
+        TransactionVerificationWallet::verified_for_account(
+            &account,
+            &pending_verification.common_fields.psbt,
+        )?;
+
         // Use grant service to approve the PSBT
         let hardware_auth_pubkey = account.hardware_auth_pubkey;
         let psbt_str = pending_verification.common_fields.psbt.to_string();
@@ -51,18 +56,13 @@ impl Service {
             .await
             .map_err(TransactionVerificationError::from)?;
 
-        let hw_auth_public_key = bdk_pubkey_from_wsm(&grant.hw_auth_public_key)
-            .map_err(|_| TransactionVerificationError::InvalidTransactionVerificationGrantData)?;
-        let signature = bdk_signature_from_wsm(&grant.signature)
-            .map_err(|_| TransactionVerificationError::InvalidTransactionVerificationGrantData)?;
-
         // Create the signed hardware grant view
         let signed_hw_grant = TransactionVerificationGrantView {
             version: grant.version,
-            hw_auth_public_key,
+            hw_auth_public_key: grant.hw_auth_public_key,
             reverse_hash_chain: grant.reverse_hash_chain,
             commitment: grant.commitment,
-            signature,
+            signature: grant.signature,
         };
 
         // Update the transaction verification status to success with the signed grant

@@ -35,8 +35,6 @@ use std::convert::TryFrom;
 use std::sync::{Arc, Mutex};
 
 use crate::{impl_from_core_type, impl_into_core_type};
-use bdk_esplora::esplora_client::api::Tx as BdkTx;
-use bdk_esplora::esplora_client::api::TxStatus as BdkTxStatus;
 
 type KeychainKind = bdk_wallet::KeychainKind;
 
@@ -711,63 +709,6 @@ impl From<SignOptions> for BdkSignOptions {
             tap_leaves_options: TapLeavesOptions::default(),
             sign_with_tap_internal_key: options.sign_with_tap_internal_key,
             allow_grinding: options.allow_grinding,
-        }
-    }
-}
-
-/// Transaction confirmation metadata.
-#[derive(uniffi::Record, Debug)]
-pub struct TxStatus {
-    /// Is the transaction in a block.
-    pub confirmed: bool,
-    /// Height of the block this transaction was included.
-    pub block_height: Option<u32>,
-    /// Hash of the block.
-    pub block_hash: Option<Arc<BlockHash>>,
-    /// The time shown in the block, not necessarily the same time as when the block was found.
-    pub block_time: Option<u64>,
-}
-
-impl From<BdkTxStatus> for TxStatus {
-    fn from(status: BdkTxStatus) -> Self {
-        TxStatus {
-            confirmed: status.confirmed,
-            block_height: status.block_height,
-            block_hash: status.block_hash.map(|h| Arc::new(BlockHash(h))),
-            block_time: status.block_time,
-        }
-    }
-}
-
-/// Bitcoin transaction metadata.
-#[derive(Debug, uniffi::Record)]
-pub struct Tx {
-    /// The transaction identifier.
-    pub txid: Arc<Txid>,
-    /// The transaction version, of which 0, 1, 2 are standard.
-    pub version: i32,
-    /// The block height or time restriction on the transaction.
-    pub locktime: u32,
-    /// The size of the transaction in bytes.
-    pub size: u64,
-    /// The weight units of this transaction.
-    pub weight: u64,
-    /// The fee of this transaction in satoshis.
-    pub fee: u64,
-    /// Confirmation status and data.
-    pub status: TxStatus,
-}
-
-impl From<BdkTx> for Tx {
-    fn from(tx: BdkTx) -> Self {
-        Self {
-            txid: Arc::new(Txid(tx.txid)),
-            version: tx.version,
-            locktime: tx.locktime,
-            size: tx.size as u64,
-            weight: tx.weight,
-            fee: tx.fee,
-            status: tx.status.into(),
         }
     }
 }

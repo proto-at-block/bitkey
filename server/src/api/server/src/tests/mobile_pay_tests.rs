@@ -304,12 +304,15 @@ mod get_mobile_pay_tests {
     use bdk_utils::bdk::bitcoin::absolute::LockTime;
     use bdk_utils::bdk::bitcoin::psbt::Psbt;
     use bdk_utils::bdk::bitcoin::transaction::Version;
-    use bdk_utils::bdk::bitcoin::{Address, Amount, ScriptBuf, Transaction, TxOut};
+    use bdk_utils::bdk::bitcoin::{
+        Address, Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Witness,
+    };
     use bdk_utils::constants::ONE_BTC_IN_SATOSHIS;
     use bdk_utils::error::BdkUtilError;
     use bdk_utils::{AttributableWallet, SpkWithDerivationPaths};
     use http::StatusCode;
     use mobile_pay::daily_spend_record::entities::DailySpendingRecord;
+    use mobile_pay::entities::MobilePayTransaction;
     use mobile_pay::routes::MobilePaySetupResponse;
     use time::{OffsetDateTime, UtcOffset};
     use types::account::money::Money;
@@ -339,12 +342,38 @@ mod get_mobile_pay_tests {
         }
 
         fn all_inputs_are_from_self(&self, _psbt: &Psbt) -> Result<bool, BdkUtilError> {
-            panic!("not implemented for dummy wallet in tests");
+            Ok(true)
         }
 
         fn is_my_psbt_address(&self, spk: &SpkWithDerivationPaths) -> Result<bool, BdkUtilError> {
             Ok(self.is_mine_pubkeys.contains(&spk.script_pubkey))
         }
+    }
+
+    fn psbt_with_outputs(outputs: Vec<TxOut>) -> Psbt {
+        let input_value = outputs
+            .iter()
+            .try_fold(Amount::ZERO, |total, output| {
+                total.checked_add(output.value)
+            })
+            .unwrap();
+        let transaction = Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn {
+                previous_output: OutPoint::default(),
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::MAX,
+                witness: Witness::new(),
+            }],
+            output: outputs,
+        };
+        let mut psbt = Psbt::from_unsigned_tx(transaction).unwrap();
+        psbt.inputs[0].witness_utxo = Some(TxOut {
+            value: input_value,
+            script_pubkey: ScriptBuf::new(),
+        });
+        psbt
     }
 
     // Let o = 10_000_000 (number of sats in 1 BTC)
@@ -366,9 +395,16 @@ mod get_mobile_pay_tests {
     };
 
     #[rstest]
-    #[case::get_mobile_pay_balance_with_fiat_spending_limit(USD_SPENDING_LIMIT)]
+    #[case::current_history_during_transition(USD_SPENDING_LIMIT, false, false)]
+    #[case::current_history_when_enforced(USD_SPENDING_LIMIT, true, false)]
+    #[case::legacy_history_during_transition(USD_SPENDING_LIMIT, false, true)]
+    #[case::legacy_history_when_enforced(USD_SPENDING_LIMIT, true, true)]
     #[tokio::test]
-    async fn test_get_mobile_pay_balance(#[case] spending_limit: SpendingLimit) {
+    async fn test_get_mobile_pay_balance(
+        #[case] spending_limit: SpendingLimit,
+        #[case] require_fee_inclusive_history: bool,
+        #[case] legacy_history: bool,
+    ) {
         use bdk_utils::bdk::bitcoin::Amount;
 
         let payee_script_pubkey = Address::from_str("bc1qvh30c5k24q4z2h6e88tvsv7x3xyj7m4g37e498")
@@ -381,7 +417,12 @@ mod get_mobile_pay_tests {
                 .assume_checked()
                 .script_pubkey();
 
-        let (mut context, bootstrap) = gen_services().await;
+        let overrides =
+            crate::GenServiceOverrides::new().feature_flags(std::collections::HashMap::from([(
+                "f8e-mobile-pay-require-fee-inclusive-history".to_owned(),
+                require_fee_inclusive_history.to_string(),
+            )]));
+        let (mut context, bootstrap) = crate::tests::gen_services_with_overrides(overrides).await;
         let client = TestClient::new(bootstrap.router).await;
         let (account, _) = create_default_account_with_predefined_wallet(
             &mut context,
@@ -406,27 +447,33 @@ mod get_mobile_pay_tests {
         let payee_amount_sats: u64 = 860_000;
         let change_amount_sats: u64 = 306_249;
 
-        let psbt = Psbt::from_unsigned_tx(Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: Vec::new(),
-            output: vec![
-                // payee output
-                TxOut {
-                    value: Amount::from_sat(payee_amount_sats),
-                    script_pubkey: payee_script_pubkey,
-                },
-                // change output
-                TxOut {
-                    value: Amount::from_sat(change_amount_sats),
-                    script_pubkey: change_script_pubkey.clone(),
-                },
-            ],
-        })
-        .unwrap();
+        let psbt = psbt_with_outputs(vec![
+            // payee output
+            TxOut {
+                value: Amount::from_sat(payee_amount_sats),
+                script_pubkey: payee_script_pubkey,
+            },
+            // change output
+            TxOut {
+                value: Amount::from_sat(change_amount_sats),
+                script_pubkey: change_script_pubkey.clone(),
+            },
+        ]);
 
         spending_record
-            .update_with_psbt(&DummyWallet::new(vec![change_script_pubkey.clone()]), &psbt);
+            .update_with_transaction(&MobilePayTransaction::new(
+                &DummyWallet::new(vec![change_script_pubkey.clone()]),
+                &psbt,
+            ))
+            .unwrap();
+        if legacy_history {
+            let mut stored = serde_json::to_value(&spending_record).unwrap();
+            stored["spending_entries"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("debit_includes_fees");
+            spending_record = serde_json::from_value(stored).unwrap();
+        }
         let _ = bootstrap
             .services
             .daily_spend_record_service
@@ -434,6 +481,11 @@ mod get_mobile_pay_tests {
             .await;
 
         let get_mobile_pay_response = client.get_mobile_pay(&account.id, &keys).await;
+        if require_fee_inclusive_history && legacy_history {
+            assert_eq!(get_mobile_pay_response.status_code, StatusCode::BAD_REQUEST);
+            return;
+        }
+        assert_eq!(get_mobile_pay_response.status_code, StatusCode::OK);
         let resp_body = get_mobile_pay_response.body.unwrap();
         let mobile_pay_config = resp_body.mobile_pay().unwrap();
         assert!(mobile_pay_config.limit.active);
@@ -472,27 +524,25 @@ mod get_mobile_pay_tests {
         // Fake spending 1000 sats cosigned transaction
         let mut spending_record =
             DailySpendingRecord::try_new(&account.id, OffsetDateTime::now_utc().date()).unwrap();
-        let psbt = Psbt::from_unsigned_tx(Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: Vec::new(),
-            output: vec![
-                // payee output
-                TxOut {
-                    value: Amount::from_sat(50000),
-                    script_pubkey: payee_script_pubkey,
-                },
-                // change output
-                TxOut {
-                    value: Amount::from_sat(0),
-                    script_pubkey: change_script_pubkey.clone(),
-                },
-            ],
-        })
-        .unwrap();
+        let psbt = psbt_with_outputs(vec![
+            // payee output
+            TxOut {
+                value: Amount::from_sat(50000),
+                script_pubkey: payee_script_pubkey,
+            },
+            // change output
+            TxOut {
+                value: Amount::from_sat(0),
+                script_pubkey: change_script_pubkey.clone(),
+            },
+        ]);
 
         spending_record
-            .update_with_psbt(&DummyWallet::new(vec![change_script_pubkey.clone()]), &psbt);
+            .update_with_transaction(&MobilePayTransaction::new(
+                &DummyWallet::new(vec![change_script_pubkey.clone()]),
+                &psbt,
+            ))
+            .unwrap();
         let _ = bootstrap
             .services
             .daily_spend_record_service
@@ -550,26 +600,24 @@ mod get_mobile_pay_tests {
         // Fake spending 1000 sats cosigned transaction
         let mut spending_record =
             DailySpendingRecord::try_new(&account.id, OffsetDateTime::now_utc().date()).unwrap();
-        let psbt = Psbt::from_unsigned_tx(Transaction {
-            version: Version::TWO,
-            lock_time: LockTime::ZERO,
-            input: Vec::new(),
-            output: vec![
-                // payee output
-                TxOut {
-                    value: Amount::from_sat(1_100),
-                    script_pubkey: payee_script_pubkey,
-                },
-                // change output
-                TxOut {
-                    value: Amount::from_sat(100),
-                    script_pubkey: change_script_pubkey.clone(),
-                },
-            ],
-        })
-        .unwrap();
+        let psbt = psbt_with_outputs(vec![
+            // payee output
+            TxOut {
+                value: Amount::from_sat(1_100),
+                script_pubkey: payee_script_pubkey,
+            },
+            // change output
+            TxOut {
+                value: Amount::from_sat(100),
+                script_pubkey: change_script_pubkey.clone(),
+            },
+        ]);
         spending_record
-            .update_with_psbt(&DummyWallet::new(vec![change_script_pubkey.clone()]), &psbt);
+            .update_with_transaction(&MobilePayTransaction::new(
+                &DummyWallet::new(vec![change_script_pubkey.clone()]),
+                &psbt,
+            ))
+            .unwrap();
 
         let _ = bootstrap
             .services

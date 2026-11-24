@@ -6,6 +6,10 @@ data class NetworkingDebugConfig(
    * when Block is down. Requests are intercepted and failed by [FailF8eRequestsPlugin].
    */
   val failF8eRequests: Boolean,
+  /**
+   * If `true`, every Electrum connection fails, to test an unreachable Bitcoin network.
+   */
+  val failElectrumConnections: Boolean = false,
 ) {
   companion object
 }

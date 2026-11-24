@@ -259,7 +259,10 @@ impl VsockStream {
         socket
             .set_nonblocking(true)
             .map_err(|e| io::Error::other(e))?;
-        let async_fd = AsyncFd::new(socket)?;
+        // SAFETY: `VsockSocket` exclusively owns its fd: it is never duplicated or handed out, and
+        // is only closed when the socket drops. The `AsyncFd` owns the socket, so the fd stays open
+        // and unchanged for as long as it is registered.
+        let async_fd = unsafe { AsyncFd::register(socket) }?;
 
         Ok(Self { async_fd })
     }

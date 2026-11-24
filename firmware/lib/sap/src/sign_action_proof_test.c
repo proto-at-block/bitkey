@@ -57,6 +57,7 @@ Test(sap_parse, parse_action_valid) {
   cr_assert_eq(sap_parse_action("KeysetRepairUnseal"), SAP_ACTION_KEYSET_REPAIR_UNSEAL);
   cr_assert_eq(sap_parse_action("KeysetRepairRotate"), SAP_ACTION_KEYSET_REPAIR_ROTATE);
   cr_assert_eq(sap_parse_action("SetDelayNotifyPeriod"), SAP_ACTION_SET_DELAY_NOTIFY_PERIOD);
+  cr_assert_eq(sap_parse_action("RegisterChangeCommitment"), SAP_ACTION_REGISTER_CHANGE_COMMITMENT);
 }
 
 Test(sap_parse, parse_action_unknown) {
@@ -87,7 +88,8 @@ Test(sap_parse, parse_action_null) {
 // ---------------------------------------------------------------------------
 
 Test(sap_validation, enum_counts) {
-  cr_assert_eq(SAP_ACTION_COUNT, 35, "Expected 35 combined actions");
+  cr_assert_eq(SAP_ACTION_COUNT, 36, "Expected 36 combined actions");
+  cr_assert_eq(SAP_ACTION_REGISTER_CHANGE_COMMITMENT, 35, "New SAP actions must append at the end");
   cr_assert_eq(SAP_ACTION_KEYSET_REPAIR_UNSEAL, 32, "New SAP actions must append at the end");
   cr_assert_eq(SAP_ACTION_KEYSET_REPAIR_ROTATE, 33, "New SAP actions must append at the end");
   cr_assert_eq(SAP_ACTION_EEK_RESTORATION, 21, "Existing IPC-carried SAP IDs must remain stable");
@@ -237,4 +239,44 @@ Test(sap_payload, reject_separator_in_bindings) {
   uint8_t buf[SAP_PAYLOAD_MAX_SIZE] = {0};
   int len = sap_build_payload(&data, buf, sizeof(buf));
   cr_assert_eq(len, -1, "Should reject bindings containing unit separator");
+}
+
+Test(sap_payload, register_change_commitment_maximum_fields) {
+  sap_pending_data_t data = {
+    .valid = true,
+    .version = 1,
+    .action = "RegisterChangeCommitment",
+    .value = "",
+    .bindings =
+      "eid=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      ",lv=1,n=0f,range=2147483647..2147483648"
+      ",root=abababababababababababababababababababababababababababababababab"
+      ",tb=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+  };
+  const uint8_t expected[] =
+    "ACTIONPROOF\x1f"
+    "1\x1f"
+    "RegisterChangeCommitment\x1f\x1f"
+    "eid=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ",lv=1,n=0f,range=2147483647..2147483648"
+    ",root=abababababababababababababababababababababababababababababababab"
+    ",tb=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+  uint8_t buf[SAP_PAYLOAD_MAX_SIZE] = {0};
+  int len = sap_build_payload(&data, buf, sizeof(buf));
+  cr_assert_eq(strlen(data.bindings), 245);
+  cr_assert_eq(len, 285);
+  cr_assert_eq(len, sizeof(expected) - 1);
+  cr_assert_arr_eq(buf, expected, sizeof(expected) - 1);
+}
+
+Test(sap_validation, generic_signing_rejects_change_commitments) {
+  cr_assert_not(sap_action_supports_generic_signing(sap_parse_action("RegisterChangeCommitment")));
+  cr_assert_not(sap_action_supports_generic_signing(sap_parse_action("Unknown")));
+  cr_assert_not(sap_action_supports_generic_signing(SAP_ACTION_COUNT));
+  cr_assert_not(sap_action_supports_generic_signing((sap_action_t)-1));
+  for (sap_action_t action = 0; action < SAP_ACTION_COUNT; action++) {
+    if (action != SAP_ACTION_REGISTER_CHANGE_COMMITMENT) {
+      cr_assert(sap_action_supports_generic_signing(action));
+    }
+  }
 }

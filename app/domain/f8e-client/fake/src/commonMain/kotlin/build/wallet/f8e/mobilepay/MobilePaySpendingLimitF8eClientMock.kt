@@ -5,21 +5,26 @@ import bitkey.f8e.error.code.MobilePayErrorCode
 import build.wallet.bitkey.f8e.FullAccountId
 import build.wallet.f8e.F8eEnvironment
 import build.wallet.f8e.auth.PrivilegedActionProof
-import build.wallet.ktor.result.NetworkingError
 import build.wallet.limit.SpendingLimit
 import build.wallet.platform.settings.Locale
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 
 class MobilePaySpendingLimitF8eClientMock : MobilePaySpendingLimitF8eClient {
+  var setSpendingLimitResult: Result<Unit, Error> = Ok(Unit)
+
+  fun reset() {
+    setSpendingLimitResult = Ok(Unit)
+  }
+
   override suspend fun setSpendingLimit(
     f8eEnvironment: F8eEnvironment,
     fullAccountId: FullAccountId,
     limit: SpendingLimit,
     proof: PrivilegedActionProof,
     locale: Locale,
-  ): Result<Unit, NetworkingError> {
-    return Ok(Unit)
+  ): Result<Unit, Error> {
+    return setSpendingLimitResult
   }
 
   override suspend fun disableMobilePay(

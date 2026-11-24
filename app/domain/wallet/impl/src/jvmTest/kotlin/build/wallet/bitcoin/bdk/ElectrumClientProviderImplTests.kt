@@ -1,6 +1,7 @@
 package build.wallet.bitcoin.bdk
 
 import build.wallet.coroutines.createBackgroundScope
+import build.wallet.f8e.debug.NetworkingDebugServiceFake
 import build.wallet.platform.app.AppSessionManagerFake
 import build.wallet.platform.app.AppSessionState
 import io.kotest.assertions.throwables.shouldThrow
@@ -12,18 +13,32 @@ import uniffi.bdk.ElectrumException
 
 class ElectrumClientProviderImplTests : FunSpec({
   val appSessionManager = AppSessionManagerFake()
+  val networkingDebugService = NetworkingDebugServiceFake()
 
   fun TestScope.createProvider() =
     ElectrumClientProviderImpl(
       appCoroutineScope = createBackgroundScope(),
-      appSessionManager = appSessionManager
+      appSessionManager = appSessionManager,
+      networkingDebugService = networkingDebugService
     )
 
   beforeTest {
     appSessionManager.reset()
+    networkingDebugService.reset()
   }
 
   context("withClient") {
+    test("throws without running the block when the debug toggle is on") {
+      val provider = createProvider()
+      networkingDebugService.setFailElectrumConnections(true)
+      var blockRan = false
+
+      shouldThrow<ElectrumConnectionsDisabledException> {
+        provider.withClient("tcp://127.0.0.1:1") { blockRan = true }
+      }
+      blockRan.shouldBe(false)
+    }
+
     test("propagates ElectrumException for invalid URL") {
       val provider = createProvider()
       shouldThrow<ElectrumException> {

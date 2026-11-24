@@ -2,11 +2,11 @@
     "module-identifier": "commons-codec:commons-codec",
     "components": [
         {
-            "version": "1.11",
+            "version": "1.17.1",
             "variants": [
                 {
                     "artifacts": {
-                        "commons-codec-1.11.jar": "e599d5318e97aa48f42136a2927e6dfa4e8881dff0e6c8e3109ddbbff51d7b7d"
+                        "commons-codec-1.17.1.jar": "f9f6cb103f2ddc3c99a9d80ada2ae7bf0685111fd6bffccb72033d1da4e6ff23"
                     }
                 }
             ],

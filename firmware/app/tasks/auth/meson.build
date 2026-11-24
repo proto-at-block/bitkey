@@ -51,3 +51,18 @@ foreach platform : auth_task_platform_configs.keys()
     )
   }
 endforeach
+
+# Headers only: the test fakes everything outside the auth task and lib/auth.
+auth_task_test_deps = [test_deps]
+foreach dep : auth_task_platform_configs['w1']['deps']
+  auth_task_test_deps += dep.partial_dependency(includes : true)
+endforeach
+
+auth_task_test = executable('auth-task-test',
+  ['src/auth_task_test.c', 'src/auth_task.c'],
+  include_directories : incs,
+  c_args : ['-DPLATFORM_CFG_AUTH_EXPIRY_MS=60000'],
+  link_with : auth_lib,
+  dependencies : auth_task_test_deps,
+)
+test('auth task test', auth_task_test)

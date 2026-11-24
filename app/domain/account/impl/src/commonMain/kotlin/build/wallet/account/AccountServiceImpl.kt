@@ -4,6 +4,7 @@ import build.wallet.account.AccountStatus.*
 import build.wallet.bitkey.account.Account
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.bitkey.account.LiteAccount
+import build.wallet.chaincode.delegation.ChangeCommitmentService
 import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import com.github.michaelbull.result.Result
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.mapLatest
 @BitkeyInject(AppScope::class)
 class AccountServiceImpl(
   private val accountDao: AccountDao,
+  private val changeCommitmentService: ChangeCommitmentService,
 ) : AccountService {
   override fun accountStatus(): Flow<Result<AccountStatus, Error>> {
     return combine(
@@ -65,14 +67,17 @@ class AccountServiceImpl(
   }
 
   override suspend fun clear(): Result<Unit, Error> {
+    changeCommitmentService.clearChangeCommitmentCache()
     return accountDao.clear()
   }
 
   override suspend fun setActiveAccount(account: Account): Result<Unit, Error> {
+    changeCommitmentService.clearChangeCommitmentCache()
     return accountDao.setActiveAccount(account)
   }
 
   override suspend fun saveAccountAndBeginOnboarding(account: Account): Result<Unit, Error> {
+    changeCommitmentService.clearChangeCommitmentCache()
     return accountDao.saveAccountAndBeginOnboarding(account)
   }
 }

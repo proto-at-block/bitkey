@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.runtime:runtime-annotation",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "runtime-annotation-metadata-1.10.0.jar": "5d4ce82699f501a0c8e1e672658f1f8089534e06989bf253bdfab11e2c730595"
+                        "runtime-annotation-metadata-1.11.2.jar": "190e363a7f2951794f5b4f0986da454f39a425b87799b2d592c2a78972d175df"
                     }
                 }
             ],

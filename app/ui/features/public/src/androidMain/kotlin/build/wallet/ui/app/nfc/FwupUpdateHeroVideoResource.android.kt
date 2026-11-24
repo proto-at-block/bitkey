@@ -3,6 +3,7 @@ package build.wallet.ui.app.nfc
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +18,7 @@ import build.wallet.ui.tooling.LocalIsPreviewTheme
 import org.jetbrains.compose.resources.painterResource as composePainterResource
 
 @Composable
+@ReadOnlyComposable
 internal actual fun fwupUpdateHeroVideoResource(
   hardwareType: HardwareType,
   theme: Theme,

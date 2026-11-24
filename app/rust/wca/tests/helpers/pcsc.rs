@@ -1,6 +1,6 @@
 use wca::pcsc::{NullTransactor, PCSCTransactor, Transactor, TransactorError};
 
-use super::expectations::Expectations;
+use super::{core_sim::CoreSimTransactor, expectations::Expectations};
 
 pub struct RecordingTransactor<'a> {
     expectations: &'a Expectations,
@@ -12,7 +12,11 @@ impl<'a> RecordingTransactor<'a> {
         Ok(Self {
             expectations,
             real_transactor: match expectations.is_recording() {
-                true => Box::new(PCSCTransactor::new()?),
+                // Record against core-sim when CORE_SIM_BIN is set, else a card reader.
+                true => match CoreSimTransactor::from_env() {
+                    Some(core_sim) => Box::new(core_sim.expect("start core-sim")),
+                    None => Box::new(PCSCTransactor::new()?),
+                },
                 false => Box::new(NullTransactor),
             },
         })

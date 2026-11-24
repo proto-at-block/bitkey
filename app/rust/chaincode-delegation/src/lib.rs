@@ -1,3 +1,5 @@
+pub mod change_commitment;
+
 use bitcoin::{
     bip32::{
         ChainCode, ChildNumber, DerivationPath, Xpriv as ExtendedPrivKey, Xpub as ExtendedPubKey,
@@ -32,7 +34,7 @@ pub fn psbt_with_tweaks(
         hw_dpub,
     )?;
 
-    UntweakedPsbt::new(psbt)
+    UntweakedPsbt::new(change_commitment::without_change_proofs(psbt))
         .with_source_wallet_tweaks(&keyset.into())
         .map(|p| p.into_psbt())
 }
@@ -58,7 +60,7 @@ pub fn sweep_psbt_with_tweaks(
         target_hw_dpub,
     )?;
 
-    UntweakedPsbt::new(psbt)
+    UntweakedPsbt::new(change_commitment::without_change_proofs(psbt))
         .with_source_wallet_tweaks(&source_keyset.into())
         .and_then(|p| p.with_sweep_prepared_tweaks(&target_keyset.into()))
         .map(|p| p.into_psbt())
@@ -77,7 +79,7 @@ pub fn migration_sweep_psbt_with_tweaks(
         target_hw_dpub,
     )?;
 
-    UntweakedPsbt::new(psbt)
+    UntweakedPsbt::new(change_commitment::without_change_proofs(psbt))
         .with_migration_sweep_prepared_tweaks(&target_keyset.into())
         .map(|p| p.into_psbt())
 }

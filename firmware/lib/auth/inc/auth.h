@@ -22,7 +22,8 @@ typedef enum {
  * @brief Callbacks for auth state changes.
  */
 typedef struct {
-  void (*on_lock)(bool show_animation);
+  /** Called on every deauthentication. `was_authenticated` is true if the device was unlocked. */
+  void (*on_lock)(bool show_animation, bool was_authenticated);
 } auth_callbacks_t;
 
 /**
@@ -78,6 +79,41 @@ void deauthenticate_without_animation(void);
  * @return Current auth status (SECURE_TRUE if authenticated).
  */
 secure_bool_t refresh_auth(void);
+
+/**
+ * @brief How an enrollment treats a lock, as decided when it starts.
+ */
+typedef struct {
+  secure_bool_t runs_while_locked;
+  uint32_t completions; /**< Enrollments completed before it started. */
+} auth_enrollment_policy_t;
+
+/**
+ * @brief Decide, when an enrollment starts, whether it runs while locked.
+ *
+ * Only an enrollment before onboarding, or a fingerprint reset with an unused grant, runs while
+ * locked. Every other enrollment is bound to the unlocked session, and so is a corrupted input.
+ * The exemption ends when any enrollment completes.
+ * @param is_onboarded Returns the onboarding status, as onboarding_complete() does.
+ */
+auth_enrollment_policy_t auth_enrollment_policy(secure_bool_t (*is_onboarded)(void));
+
+/**
+ * @brief Check whether an enrollment may start or continue now.
+ * @param policy Result of auth_enrollment_policy() for this enrollment.
+ * @return SECURE_TRUE if the enrollment runs while locked or the device is authenticated.
+ */
+secure_bool_t auth_enrollment_may_continue(auth_enrollment_policy_t policy);
+
+/**
+ * @brief Apply a successful enrollment to the auth state.
+ *
+ * Consumes the fingerprint-reset grant. Unlocks the device only if the enrollment runs while
+ * locked. Otherwise it only refreshes an unlocked session, so a lock during the save stays.
+ * @param policy Result of auth_enrollment_policy() for this enrollment.
+ * @param fingerprint_index Index of the enrolled fingerprint template.
+ */
+void auth_complete_enrollment(auth_enrollment_policy_t policy, uint8_t fingerprint_index);
 
 /**
  * @brief Grant temporary permission for fingerprint enrollment.

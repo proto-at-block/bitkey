@@ -1,0 +1,18 @@
+{
+    "module-identifier": "org.jetbrains.kotlin:kotlin-build-tools-cri-impl",
+    "components": [
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-build-tools-cri-impl-2.4.21.jar": "d1849f9b98033f5333905409074ca90e6a0e17258cd0eb8befa47d795e695841"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "kotlin-compiler"
+            ]
+        }
+    ]
+}

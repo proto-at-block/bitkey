@@ -12,6 +12,7 @@ import build.wallet.analytics.v1.Action.ACTION_APP_CLOUD_RECOVERY_KEY_RECOVERED
 import build.wallet.auth.AccountAuthenticatorMock
 import build.wallet.auth.AppAuthKeyMessageSignerMock
 import build.wallet.auth.AuthSignatureMismatch
+import build.wallet.auth.AuthNetworkError
 import build.wallet.auth.AuthTokensServiceFake
 import build.wallet.auth.FullAccountAuthKeyRotationServiceMock
 import build.wallet.bitcoin.AppPrivateKeyDaoFake
@@ -147,6 +148,7 @@ class FullAccountCloudBackupRestorationUiStateMachineImplTests : FunSpec({
         val eventTracker = EventTrackerMock { name -> turbines.create("$backupVersion-$name") }
         val onExitCalls = turbines.create<Unit>("$backupVersion-on exit calls")
         val onRecoverAppKeyCalls = turbines.create<Unit>("$backupVersion-on recover app key calls")
+        val onImportEmergencyExitKitCalls = turbines.create<Unit>("$backupVersion-on import EEK calls")
 
         val postSocRecTaskRepository = PostSocRecTaskRepositoryMock()
         val socRecPendingChallengeDao = SocRecStartedChallengeDaoFake()
@@ -220,6 +222,7 @@ class FullAccountCloudBackupRestorationUiStateMachineImplTests : FunSpec({
         val props = FullAccountCloudBackupRestorationUiProps(
           backups = listOf(backup as CloudBackup),
           onRecoverAppKey = { onRecoverAppKeyCalls.add(Unit) },
+          onImportEmergencyExitKit = { onImportEmergencyExitKitCalls.add(Unit) },
           onExit = { onExitCalls.add(Unit) },
           goToLiteAccountCreation = {}
         )
@@ -541,6 +544,38 @@ class FullAccountCloudBackupRestorationUiStateMachineImplTests : FunSpec({
           }
         }
 
+        test("EEK import is offered when server authentication fails during cloud restore") {
+          accountAuthorizer.authResults = mutableListOf(
+            Err(AuthNetworkError("F8e unavailable", HttpError.NetworkError(Error("offline"))))
+          )
+
+          stateMachineActiveDeviceFlagOn.testWithVirtualTime(props) {
+            awaitBody<FormBodyModel> {
+              clickPrimaryButton()
+            }
+            awaitBodyMock<NfcConfirmableSessionUIStateMachineProps<Pair<Csek, CloudBackup>>>(
+              id = nfcConfirmableSessionUiStateMachine.id
+            ) {
+              onSuccess(Pair(CsekFake, backup as CloudBackup))
+            }
+            awaitBody<LoadingSuccessBodyModel>()
+            eventTracker.eventCalls.awaitItem().shouldBe(
+              TrackedAction(ACTION_APP_CLOUD_RECOVERY_KEY_RECOVERED)
+            )
+            accountAuthorizer.authCalls.awaitItem()
+
+            awaitBody<ProblemWithCloudBackupModel> {
+              failure.shouldBe(CloudBackupFailure.AppCantPerformPostRestorationSteps)
+              mainContentList.filterIsInstance<FormMainContentModel.ListGroup>()
+                .flatMap { it.listGroupModel.items }
+                .single { it.title == "Leave Bitkey Wallet" }
+                .onClick.shouldNotBeNull().invoke()
+            }
+            onImportEmergencyExitKitCalls.awaitItem()
+            keyboxDao.activeKeybox.value.shouldBeOk(null)
+          }
+        }
+
         test("restore from cloud backup still fails when recovery auth fails outside W3 upgrade") {
           stateMachineActiveDeviceFlagOn.testWithVirtualTime(props) {
             accountAuthorizer.authResults =
@@ -687,6 +722,7 @@ class FullAccountCloudBackupRestorationUiStateMachineImplTests : FunSpec({
 
             awaitBody<ProblemWithCloudBackupModel> {
               val listGroup = mainContentList.first() as FormMainContentModel.ListGroup
+              listGroup.listGroupModel.items[1].title.shouldBe("Leave Bitkey Wallet")
               listGroup.listGroupModel.items[0].title.shouldBe("Recover your wallet")
               listGroup.listGroupModel.items[0].onClick.shouldNotBeNull().invoke()
             }
@@ -731,6 +767,7 @@ class FullAccountCloudBackupRestorationUiStateMachineImplTests : FunSpec({
           val propsWithMultipleBackups = FullAccountCloudBackupRestorationUiProps(
             backups = listOf(backup1, backup2, backup3),
             onRecoverAppKey = { onRecoverAppKeyCalls.add(Unit) },
+            onImportEmergencyExitKit = { onImportEmergencyExitKitCalls.add(Unit) },
             onExit = { onExitCalls.add(Unit) },
             goToLiteAccountCreation = {}
           )
@@ -1120,6 +1157,7 @@ class FullAccountCloudBackupRestorationUiStateMachineImplTests : FunSpec({
           val propsWithMultipleBackups = FullAccountCloudBackupRestorationUiProps(
             backups = listOf(backup1, backup2),
             onRecoverAppKey = { },
+            onImportEmergencyExitKit = null,
             onExit = { },
             goToLiteAccountCreation = {}
           )

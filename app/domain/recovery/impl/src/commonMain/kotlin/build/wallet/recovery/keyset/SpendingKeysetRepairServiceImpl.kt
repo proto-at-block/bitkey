@@ -645,7 +645,8 @@ class SpendingKeysetRepairServiceImpl(
       when (remoteKeyset) {
         is LegacyRemoteKeyset -> remoteKeyset.toSpendingKeyset(uuidGenerator)
         is PrivateMultisigRemoteKeyset ->
-          unsealedById[remoteKeyset.keysetId] ?: localById[remoteKeyset.keysetId]
+          (unsealedById[remoteKeyset.keysetId] ?: localById[remoteKeyset.keysetId])
+            ?.let(remoteKeyset::updateMetadata)
       }
     }
   }
@@ -732,7 +733,7 @@ class SpendingKeysetRepairServiceImpl(
               ).bind()
             }
 
-            activePrivateKeyset
+            remoteKeyset.updateMetadata(activePrivateKeyset)
           }
         }
       }

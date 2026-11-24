@@ -11,7 +11,10 @@ import build.wallet.di.BitkeyInject
 import build.wallet.statemachine.core.BodyModel
 import build.wallet.statemachine.settings.full.electrum.CustomElectrumServerUiStateMachineImpl.State.CustomElectrumServerDisabledUiState
 import build.wallet.statemachine.settings.full.electrum.CustomElectrumServerUiStateMachineImpl.State.CustomElectrumServerEnabledUiState
+import build.wallet.ui.model.alert.ButtonAlertModel
 import build.wallet.ui.model.switch.SwitchCardModel.ActionRow
+import com.github.michaelbull.result.onFailure
+import com.github.michaelbull.result.onSuccess
 
 @BitkeyInject(ActivityScope::class)
 class CustomElectrumServerUiStateMachineImpl(
@@ -41,8 +44,16 @@ class CustomElectrumServerUiStateMachineImpl(
       is CustomElectrumServerEnabledUiState -> {
         if (currentState.isDisablingCustomElectrumServer) {
           LaunchedEffect("clear-custom-electrum-server") {
+            // The repository already logs persistence failures, so only update UI state here.
             electrumConfigService.disableCustomElectrumServer()
-            state = CustomElectrumServerDisabledUiState
+              .onSuccess { state = CustomElectrumServerDisabledUiState }
+              .onFailure {
+                // Keep showing the server as enabled, since that's still what the wallet uses.
+                state = currentState.copy(
+                  isDisablingCustomElectrumServer = false,
+                  showingDisableFailure = true
+                )
+              }
           }
         }
 
@@ -62,6 +73,13 @@ class CustomElectrumServerUiStateMachineImpl(
           },
           disableAlertModel =
             when {
+              currentState.showingDisableFailure -> ButtonAlertModel(
+                title = "Unable to disable custom Electrum server",
+                subline = "Your wallet is still using ${currentState.electrumServer.electrumServerDetails.url()}. Please try again.",
+                primaryButtonText = "OK",
+                onPrimaryButtonClick = { state = currentState.copy(showingDisableFailure = false) },
+                onDismiss = { state = currentState.copy(showingDisableFailure = false) }
+              )
               currentState.confirmingCancellation -> {
                 disableCustomElectrumServerAlertModel(
                   onConfirm = {
@@ -90,11 +108,13 @@ class CustomElectrumServerUiStateMachineImpl(
      *
      * @param electrumServer Electrum server the customer is connected to.
      * @param confirmingCancellation whether or not we show a confirmation alert when turning custom electrum servers off
+   * @param showingDisableFailure whether or not we show an alert that disabling the custom server failed
      */
     data class CustomElectrumServerEnabledUiState(
       val electrumServer: ElectrumServer,
       val confirmingCancellation: Boolean,
       val isDisablingCustomElectrumServer: Boolean,
+      val showingDisableFailure: Boolean = false,
     ) : State
 
     /**

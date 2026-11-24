@@ -188,3 +188,19 @@ variable "enable_job_user_balance_histogram" {
   description = "Whether or not to create the container, roles and security group for the user balance histogram job"
   default     = true
 }
+
+################################################
+# Analytics Gap Backfill
+################################################
+
+variable "enable_job_analytics_gap_backfill" {
+  type        = bool
+  description = "Whether or not to create the container, roles and security group for the one-time analytics gap backfill job"
+  default     = false
+}
+
+variable "analytics_gap_backfill_send" {
+  type        = bool
+  description = "Whether the analytics gap backfill job sends events to Segment (--send). When false, the job only logs counts."
+  default     = false
+}

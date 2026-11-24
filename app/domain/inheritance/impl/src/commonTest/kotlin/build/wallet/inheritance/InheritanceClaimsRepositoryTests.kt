@@ -16,7 +16,7 @@ import build.wallet.testing.shouldBeOk
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.get
 import io.kotest.assertions.withClue
-import io.kotest.core.coroutines.backgroundScope
+import io.kotest.engine.coroutines.backgroundScope
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly

@@ -1,6 +1,7 @@
 package build.wallet.ui.components.icon
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ fun WalletTheme.iconStyle(
 }
 
 @Composable
+@ReadOnlyComposable
 private fun WalletTheme.applyTint(
   color: Color,
   tint: IconTint?,

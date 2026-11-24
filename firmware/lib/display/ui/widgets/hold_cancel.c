@@ -93,6 +93,7 @@ void hold_cancel_show_with_options(hold_cancel_t* modal, hold_cancel_complete_cb
   }
 
   modal->complete_cb = complete_cb;
+  modal->hold_completed_cb = options ? options->hold_completed_cb : NULL;
   modal->dismiss_cb = dismiss_cb;
   modal->user_data = user_data;
   modal->initial_text = options ? options->initial_text : NULL;
@@ -516,6 +517,9 @@ static void on_hold_complete(void* user_data) {
 
   // Mark hold as completed
   modal->hold_completed = true;
+  if (modal->hold_completed_cb) {
+    modal->hold_completed_cb(modal->user_data);
+  }
 
   // Keep the ring visible at 100% - don't destroy it
   // The ring will be cleaned up when the modal is hidden/destroyed

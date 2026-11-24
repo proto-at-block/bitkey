@@ -2,17 +2,30 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-tooling-core",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-tooling-core-2.2.20.jar": "74014ec4f3ef78ce7da7e3e6964f2c526a3121d5c58fef8ca2979e5f344582f4"
+                        "kotlin-tooling-core-2.3.21.jar": "367142781299bc0f9120c1deec0e62934a1af9ea7f01aaa9c5a5354dc5d8d7d9"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "gradle-plugins[build-logic]"
+                "gradle-plugins[build-logic]",
+                "kotlin-compiler"
+            ]
+        },
+        {
+            "version": "2.4.21",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-tooling-core-2.4.21.jar": "5fc5db083803232857408ed5c25bcc307c703b04bdef6cb2c34ebf4db611a622"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
             ]
         }
     ]

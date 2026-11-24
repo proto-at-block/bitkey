@@ -10,7 +10,8 @@ from zipfile import ZipFile
 from invoke import task
 from tqdm.auto import tqdm
 
-from .lib.paths import CONFIG_DIR
+from .lib.paths import CONFIG_DIR, BUILD_ROOT_DIR
+from .lib.config import get_defaults
 
 
 SILABS_DFP_VERSION = "4.1.1"
@@ -46,6 +47,28 @@ def jlink(c):
     if "darwin" in sys.platform:
         c.run(f"brew update")
         c.run(f"brew install segger-jlink")
+
+
+@task
+def cmsis_packs(c):
+    """Installs the verified CMSIS packs used by W3 CMSIS-DAP flashing."""
+    directory = BUILD_ROOT_DIR.joinpath('cmsis-packs')
+    directory.mkdir(parents=True, exist_ok=True)
+    for config in get_defaults().values():
+        if 'pyocd' not in config:
+            continue
+        pack = config['pyocd']['pack']
+        destination = directory.joinpath(pack['filename'])
+        if destination.exists():
+            try:
+                _verify_sha256(destination, pack['sha256'])
+                continue
+            except RuntimeError:
+                pass
+        with tempfile.NamedTemporaryFile(dir=directory, suffix='.pack') as file:
+            _download(pack['url'], file.name)
+            _verify_sha256(file.name, pack['sha256'])
+            shutil.copyfile(file.name, destination)
 
 
 @task

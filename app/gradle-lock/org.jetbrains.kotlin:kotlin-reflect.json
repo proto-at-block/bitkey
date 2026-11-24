@@ -15,30 +15,29 @@
             ]
         },
         {
-            "version": "1.9.22",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-reflect-1.9.22.jar": "77f311ca1384811d519fda389fcb1268bdaa058d605046e0ede76c03b0df3e97"
+                        "kotlin-reflect-2.3.21.jar": "33e37d9dfa86c7a29ab34e975b5f4a1287b458878611051f3485652220c1a2cb"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "SQLDelight-DialectClasspath"
+                "gradle-plugins[bitkey]"
             ]
         },
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-reflect-2.2.20.jar": "8209083a4a7c4e476d9842b078308fa96a96f07a6bd99f05f3586ee13289ab26"
+                        "kotlin-reflect-2.4.21.jar": "7c9e8bda3cafa85b65692065acd22578b2843292b4e4baa8361bdc9175746e88"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
-                "gradle-plugins[bitkey]"
+                "build-classpath"
             ]
         }
     ]

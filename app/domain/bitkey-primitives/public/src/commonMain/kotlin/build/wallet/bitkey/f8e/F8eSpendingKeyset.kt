@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 /**
  * Represents f8e (server) spending keyset.
  *
- * ⚠️⚠️⚠️ ---- DO NOT ADD DEFAULT VALUES ----- ⚠️⚠️⚠️
+ * Nullable metadata may default to null for backward compatibility. Never add non-null defaults.
  *
  * See F8eSpendingKeysetColumnAdapter.kt for more
  *
@@ -20,6 +20,8 @@ data class F8eSpendingKeyset(
   val spendingPublicKey: F8eSpendingPublicKey,
   @Redacted
   val privateWalletRootXpub: String?,
+  /** Null for keysets that have not registered a commitment. */
+  val changeCommitment: ChangeCommitment? = null,
 )
 
 val F8eSpendingKeyset.isPrivateWallet: Boolean

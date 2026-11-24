@@ -1,5 +1,8 @@
 package build.wallet.ui.app.qrcode
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+
 internal expect val usesDynamicIslandQrScannerPortal: Boolean
 
 internal fun isKnownDynamicIslandIPhoneModel(modelIdentifier: String): Boolean {
@@ -29,3 +32,26 @@ private val knownDynamicIslandIPhoneModelIdentifiers =
     "iPhone18,3",
     "iPhone18,4"
   )
+
+/** Where Send's QR scanner portal grows out of, and shrinks back into. */
+enum class QrScannerPortalOrigin {
+  /** The Dynamic Island, on iPhones that have one. */
+  DynamicIsland,
+
+  /**
+   * The scan button in the system's vertical bar, on the iPhone Duo. That button becomes the
+   * scanner's close button while the scanner is up.
+   */
+  VerticalBarButton,
+}
+
+/** Whether the system asks apps to reduce motion, so the portal fades in place instead. */
+internal expect fun isReduceMotionEnabled(): Boolean
+
+/**
+ * Told where a form's address field is, in px from the root, while it's composed. Send's QR scanner
+ * provides it around the recipient screen, so that on the iPhone Duo the viewfinder can open over
+ * the field it fills in.
+ */
+@Suppress("CompositionLocalAllowlist")
+internal val LocalQrScannerAnchor = staticCompositionLocalOf<((Rect) -> Unit)?> { null }

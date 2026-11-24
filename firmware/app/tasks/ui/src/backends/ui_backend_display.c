@@ -91,6 +91,17 @@ static void handle_display_action(void* proto, void* UNUSED(context)) {
 
   fwpb_display_action* action = &msg->msg.display_action;
 
+  if (action->action == fwpb_display_action_display_action_type_DISPLAY_ACTION_APPROVE &&
+      action->confirmation_token.size != 0) {
+    if (action->confirmation_token.size == 16) {
+      static SHARED_TASK_BSS ui_commitment_approval_t approval;
+      memcpy(approval.token, action->confirmation_token.bytes, sizeof(approval.token));
+      ipc_send(ui_port, &approval, sizeof(approval), IPC_UI_COMMITMENT_APPROVAL);
+    }
+    uc_free_recv_proto(proto);
+    return;
+  }
+
   // Send IPC message to UI task
   static SHARED_TASK_BSS ui_display_action_t action_msg;
   action_msg.action = (uint32_t)action->action;

@@ -16,6 +16,9 @@ enum class SendEventTrackerScreenId : EventTrackerScreenId {
   /** Bottom sheet shown in the send flow showing info about fees */
   SEND_NETWORK_FEES_INFO_SHEET,
 
+  /** Bottom sheet shown from the amount screen explaining that some of the balance is locked */
+  SEND_LOCKED_BALANCE_INFO_SHEET,
+
   /** Confirmation screen shown in the send flow */
   SEND_CONFIRMATION,
 

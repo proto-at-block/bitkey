@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -152,6 +153,7 @@ internal fun DataRowRegular(
 }
 
 @Composable
+@ReadOnlyComposable
 private fun Data.endIconColor(): Color {
   return if (endIcon == Icon.Copy) {
     WalletTheme.colors.foreground
@@ -181,11 +183,13 @@ private fun Data.trailingAccessoryOpticalOffset(): Dp {
 }
 
 @Composable
+@ReadOnlyComposable
 private fun helperBackgroundColor(): Color {
   return WalletTheme.colors.secondary
 }
 
 @Composable
+@ReadOnlyComposable
 private fun dividerColor(): Color {
   return if (LocalTheme.current == Theme.DARK) {
     WalletTheme.colors.foreground30

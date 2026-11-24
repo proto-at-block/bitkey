@@ -1,0 +1,18 @@
+{
+    "module-identifier": "com.datadoghq:dd-sdk-android-gradle-plugin",
+    "components": [
+        {
+            "version": "1.31.0",
+            "variants": [
+                {
+                    "artifacts": {
+                        "dd-sdk-android-gradle-plugin-1.31.0.jar": "87f184aab902c6b2c3e796ebaac727358cb1306fe6369a68f36628b78196e8c9"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

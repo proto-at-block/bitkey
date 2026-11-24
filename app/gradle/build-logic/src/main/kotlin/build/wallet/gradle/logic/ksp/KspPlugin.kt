@@ -89,15 +89,15 @@ internal class KspPlugin : Plugin<Project> {
 
         if (hasAndroidSources) {
           findByName("androidMain")?.apply {
-            // Add appropriate source directory based on Android build type (release or debug)
-            project.android {
-              sourceSets {
-                getByName("debug").apply {
-                  kotlin.srcDir("$kspGeneratedDir/android/androidDebug/kotlin")
-                }
-                getByName("release").apply {
-                  kotlin.srcDir("$kspGeneratedDir/android/androidRelease/kotlin")
-                }
+            if (usesKmpAndroidLibrary) {
+              kotlin.srcDir("$kspGeneratedDir/android/androidMain/kotlin")
+            } else {
+              // Add appropriate source directory based on Android build type (release or debug)
+              project.android {
+                // Not `sourceSets {}`: AGP 9 removed that overload, so the block would bind to the
+                // enclosing Kotlin source sets.
+                sourceSets.getByName("debug").kotlin.srcDir("$kspGeneratedDir/android/androidDebug/kotlin")
+                sourceSets.getByName("release").kotlin.srcDir("$kspGeneratedDir/android/androidRelease/kotlin")
               }
             }
           }
@@ -109,9 +109,6 @@ internal class KspPlugin : Plugin<Project> {
           }
           findByName("iosArm64Main")?.apply {
             kotlin.srcDir("$kspGeneratedDir/iosArm64/iosArm64Main/kotlin")
-          }
-          findByName("iosX64Main")?.apply {
-            kotlin.srcDir("$kspGeneratedDir/iosX64/iosX64Main/kotlin")
           }
           findByName("iosSimulatorArm64Main")?.apply {
             kotlin.srcDir("$kspGeneratedDir/iosSimulatorArm64/iosSimulatorArm64Main/kotlin")
@@ -140,11 +137,16 @@ internal class KspPlugin : Plugin<Project> {
 
             if (processor.targets.android && findByName("androidMain") != null) {
               androidMain {
-                if (configurations.findByName("kspAndroidRelease") != null) {
-                  add("kspAndroidRelease")
+                val configurationNames = if (usesKmpAndroidLibrary) {
+                  listOf("kspAndroid")
+                } else {
+                  listOf("kspAndroidRelease", "kspAndroidDebug")
                 }
-                if (configurations.findByName("kspAndroidDebug") != null) {
-                  add("kspAndroidDebug")
+                configurationNames.forEach { name ->
+                  checkNotNull(configurations.findByName(name)) {
+                    "KSP configuration '$name' is missing in $path, so Android code generation would be skipped."
+                  }
+                  add(name)
                 }
               }
             }
@@ -159,9 +161,6 @@ internal class KspPlugin : Plugin<Project> {
               if (findByName("iosSimulatorArm64Main") != null) {
                 add("kspIosSimulatorArm64")
               }
-              if (findByName("iosX64Main") != null) {
-                add("kspIosX64")
-              }
             }
           }
         }
@@ -175,7 +174,34 @@ internal class KspPlugin : Plugin<Project> {
             }
           }
         }
+
+        if (usesKmpAndroidLibrary) {
+          kspTargets.forEach { kspTarget -> addToProcessorClasspath(kspTarget) }
+        }
       }
     }
   }
 }
+
+/**
+ * KSP builds each compilation's processor classpath from the `ksp<Target>` configurations that
+ * have dependencies when it configures the compilation. With `com.android.kotlin.multiplatform.library`
+ * applied, that happens before [KspPlugin] adds processors in `afterEvaluate`, so every KSP task
+ * would run without processors and generate nothing (google/ksp#2476).
+ */
+private fun Project.addToProcessorClasspath(kspConfiguration: String) {
+  val classpath = when (kspConfiguration) {
+    "kspAndroid" -> "kspAndroidMainProcessorClasspath"
+    else -> "kspKotlin${kspConfiguration.removePrefix("ksp")}ProcessorClasspath"
+  }
+  configurations.named(classpath) {
+    extendsFrom(configurations.getByName(kspConfiguration))
+  }
+}
+
+/**
+ * `com.android.kotlin.multiplatform.library` has a single Android variant, so KSP uses one
+ * `kspAndroid` configuration instead of one per build type.
+ */
+private val Project.usesKmpAndroidLibrary: Boolean
+  get() = pluginManager.hasPlugin("com.android.kotlin.multiplatform.library")

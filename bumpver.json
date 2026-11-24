@@ -1,14 +1,13 @@
 {
-  "current_version": "2026.17.0-b3-sqb1325",
+  "current_version": "2026.19.0-b4-sqb1330",
   "version_pattern": "YYYY.VERSION0.PATCH-bBUILD-sqbSQB",
   "commit_message": "release: {new_version}",
   "commit": false,
   "tag": false,
   "push": false,
   "file_patterns": {
-    ".sqiosbuild.json": [
-      "\"product_version\": \"YYYY.VERSION0.PATCH\"",
-      "\"build_version_prefix\": \"SQB\""
+    ".buildkite/mobuild/pipeline.main.scheduled.yml": [
+      "version: \"YYYY.VERSION0.PATCH\""
     ],
     "app/android/app/build.gradle.kts": [
       "yyyy = YYYY",

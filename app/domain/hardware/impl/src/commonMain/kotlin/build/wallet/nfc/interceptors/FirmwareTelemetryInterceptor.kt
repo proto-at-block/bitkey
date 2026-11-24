@@ -1,5 +1,6 @@
 package build.wallet.nfc.interceptors
 
+import build.wallet.analytics.events.EventTracker
 import build.wallet.catchingResult
 import build.wallet.feature.FeatureFlag
 import build.wallet.feature.FeatureFlagValue.BooleanFlag
@@ -14,13 +15,15 @@ import build.wallet.toByteString
 import okio.ByteString
 
 /**
- * Collects firmware telemetry and (1) persists it locally and (2) uploads it to Memfault.
+ * Collects firmware telemetry and (1) persists it locally, (2) reports the battery readings as an
+ * analytics event, and (3) uploads it to Memfault.
  */
 internal fun collectFirmwareTelemetry(
   firmwareDeviceInfoDao: FirmwareDeviceInfoDao,
   firmwareTelemetryUploader: FirmwareTelemetryUploader,
   firmwareCommsLogBuffer: FirmwareCommsLogBuffer,
   firmwareCommsLoggingFeatureFlag: FeatureFlag<BooleanFlag>,
+  eventTracker: EventTracker,
 ) = NfcTransactionInterceptor { next ->
   val interceptor = FirmwareTelemetryInterceptor(firmwareDeviceInfoDao, firmwareTelemetryUploader)
 
@@ -36,6 +39,7 @@ internal fun collectFirmwareTelemetry(
         if (!session.parameters.skipFirmwareTelemetry && commands.queryAuthentication(session)) {
           val deviceInfo = commands.getDeviceInfo(session)
           interceptor.persistDeviceInfo(deviceInfo)
+          eventTracker.track(deviceInfo.toHardwareBatteryEventInfo())
           interceptor.uploadTelemetry(deviceInfo, commands, session)
         }
       }.logFailure(logLevel = LogLevel.Warn) { "Failed to collect firmware telemetry" }

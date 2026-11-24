@@ -12,9 +12,6 @@ use crypto::chaincode_delegation::{
 };
 use mobile_pay::routes::SignTransactionResponse;
 use types::account::{entities::FullAccount, identifiers::KeysetId, spending::SpendingKeyset};
-use wsm_compat::{
-    fingerprint_0_32_to_0_30, psbt_0_30_to_0_32, psbt_0_32_to_0_30, xpub_0_32_to_0_30,
-};
 
 use crate::tests::requests::axum::TestClient;
 use crate::tests::TestContext;
@@ -111,10 +108,7 @@ pub fn build_app_signed_psbt_for_protocol(
                     origin: Some((fp, _path)),
                     xkey,
                     ..
-                }) => HwAccountLevelDescriptorPublicKeys::new(
-                    fingerprint_0_32_to_0_30(*fp).expect("Unable to convert fingerprint to 0.30"),
-                    xpub_0_32_to_0_30(*xkey).expect("Unable to convert XPub to 0.30"),
-                ),
+                }) => HwAccountLevelDescriptorPublicKeys::new(*fp, *xkey),
                 _ => panic!("Unsupported hardware descriptor public key"),
             };
 
@@ -136,28 +130,20 @@ pub fn build_app_signed_psbt_for_protocol(
             // At this part of the fixture construction, we use code from the `core` create to
             // populate the PSBT with tweaks. This keeps us aligned with the code we expect the App
             // to run.
-            let psbt = UntweakedPsbt::new(
-                psbt_0_32_to_0_30(&psbt).expect("Unable to convert PSBT to 0.30"),
-            )
-            .with_source_wallet_tweaks(&CcdKeyset {
-                hw_descriptor_public_keys,
-                server_root_xpub: xpub_0_32_to_0_30(super::predefined_server_root_xpub(
-                    private_keyset.network,
-                    private_keyset.server_pub,
-                ))
-                .expect("Unable to convert XPub to 0.30"),
-                app_account_xpub_with_origin: XpubWithOrigin {
-                    fingerprint: fingerprint_0_32_to_0_30(
-                        predefined.app_root_xprv.fingerprint(&Secp256k1::new()),
-                    )
-                    .expect("Unable to convert fingerprint to 0.30"),
-                    xpub: xpub_0_32_to_0_30(app_account_xpub)
-                        .expect("Unable to convert XPub to 0.30"),
-                },
-            })
-            .expect("Failed to apply tweaks")
-            .into_psbt();
-            let mut psbt = psbt_0_30_to_0_32(&psbt).expect("Unable to convert PSBT to 0.32");
+            let mut psbt = UntweakedPsbt::new(psbt)
+                .with_source_wallet_tweaks(&CcdKeyset {
+                    hw_descriptor_public_keys,
+                    server_root_xpub: super::predefined_server_root_xpub(
+                        private_keyset.network,
+                        private_keyset.server_pub,
+                    ),
+                    app_account_xpub_with_origin: XpubWithOrigin {
+                        fingerprint: predefined.app_root_xprv.fingerprint(&Secp256k1::new()),
+                        xpub: app_account_xpub,
+                    },
+                })
+                .expect("Failed to apply tweaks")
+                .into_psbt();
             fixture
                 .wallet
                 .sign(&mut psbt, SignOptions::default())
@@ -187,16 +173,13 @@ pub fn sweep_destination_for_ccd(
 
     let target_keyset = CcdKeyset {
         hw_descriptor_public_keys: HwAccountLevelDescriptorPublicKeys::new(
-            fingerprint_0_32_to_0_30(hw_fingerprint)
-                .expect("Unable to convert fingerprint to 0.30"),
-            xpub_0_32_to_0_30(new_hw_account_xpub).expect("Unable to convert XPub to 0.30"),
+            hw_fingerprint,
+            new_hw_account_xpub,
         ),
-        server_root_xpub: xpub_0_32_to_0_30(server_root_xpub)
-            .expect("Unable to convert XPub to 0.30"),
+        server_root_xpub,
         app_account_xpub_with_origin: XpubWithOrigin {
-            fingerprint: fingerprint_0_32_to_0_30(app_fingerprint)
-                .expect("Unable to convert fingerprint to 0.30"),
-            xpub: xpub_0_32_to_0_30(new_app_account_xpub).expect("Unable to convert XPub to 0.30"),
+            fingerprint: app_fingerprint,
+            xpub: new_app_account_xpub,
         },
     };
 
@@ -210,14 +193,36 @@ pub fn build_sweep_psbt_for_protocol(
     source_fixture: &mut WalletFixture,
     destination: SweepDestination,
 ) -> PartiallySignedTransaction {
+    build_sweep_psbt_for_protocol_with_fee_overstating_inputs(source_fixture, destination, 5, 0)
+}
+
+/// Like [`build_sweep_psbt_for_protocol`], with the fee rate in sat/vB (a
+/// different fee rate gives a different transaction, so a test can build
+/// several distinct sweeps from one fixture) and the first input's previous
+/// output value raised by `extra_input_sats` before the app signs (zero leaves
+/// it alone). With a raised input the PSBT claims a fee that is
+/// `extra_input_sats` larger than the fixture can pay, so a test can build a
+/// sweep above the 25,000 sat/vB limit. The fixture holds a few hundred
+/// thousand sats, which a real fee rate cannot push that high. The server does
+/// not check input values against the chain.
+pub fn build_sweep_psbt_for_protocol_with_fee_overstating_inputs(
+    source_fixture: &mut WalletFixture,
+    destination: SweepDestination,
+    sat_per_vb: u64,
+    extra_input_sats: u64,
+) -> PartiallySignedTransaction {
     let destination_address = destination.address();
     let psbt = {
         let mut builder = source_fixture.wallet.build_tx();
         builder
             .drain_wallet()
             .drain_to(destination_address.script_pubkey())
-            .fee_rate(FeeRate::from_sat_per_vb(5).expect("Invalid feerate"));
-        builder.finish().expect("Failed to build sweep transaction")
+            .fee_rate(FeeRate::from_sat_per_vb(sat_per_vb).expect("Invalid feerate"));
+        let mut psbt = builder.finish().expect("Failed to build sweep transaction");
+        if extra_input_sats > 0 {
+            overstate_first_input(&mut psbt, Amount::from_sat(extra_input_sats));
+        }
+        psbt
     };
 
     match source_fixture.protocol {
@@ -231,14 +236,10 @@ pub fn build_sweep_psbt_for_protocol(
                 psbt
             }
             SweepDestination::Internal { target_keyset, .. } => {
-                let psbt = UntweakedPsbt::new(
-                    psbt_0_32_to_0_30(&psbt).expect("Unable to convert PSBT to 0.30"),
-                )
-                .with_migration_sweep_prepared_tweaks(&target_keyset)
-                .expect("Failed to apply sweep tweaks")
-                .into_psbt();
-
-                let mut psbt = psbt_0_30_to_0_32(&psbt).expect("Unable to convert PSBT to 0.32");
+                let mut psbt = UntweakedPsbt::new(psbt)
+                    .with_migration_sweep_prepared_tweaks(&target_keyset)
+                    .expect("Failed to apply sweep tweaks")
+                    .into_psbt();
                 source_fixture
                     .wallet
                     .sign(&mut psbt, SignOptions::default())
@@ -253,10 +254,7 @@ pub fn build_sweep_psbt_for_protocol(
                     origin: Some((fp, _path)),
                     xkey,
                     ..
-                }) => HwAccountLevelDescriptorPublicKeys::new(
-                    fingerprint_0_32_to_0_30(*fp).expect("Unable to convert fingerprint to 0.30"),
-                    xpub_0_32_to_0_30(*xkey).expect("Unable to convert XPub to 0.30"),
-                ),
+                }) => HwAccountLevelDescriptorPublicKeys::new(*fp, *xkey),
                 _ => panic!("Unsupported hardware descriptor public key"),
             };
 
@@ -277,38 +275,27 @@ pub fn build_sweep_psbt_for_protocol(
 
             let ccd_origin_keyset = CcdKeyset {
                 hw_descriptor_public_keys,
-                server_root_xpub: xpub_0_32_to_0_30(super::predefined_server_root_xpub(
+                server_root_xpub: super::predefined_server_root_xpub(
                     private_keyset.network,
                     private_keyset.server_pub,
-                ))
-                .expect("Unable to convert XPub to 0.30"),
+                ),
                 app_account_xpub_with_origin: XpubWithOrigin {
-                    fingerprint: fingerprint_0_32_to_0_30(
-                        predefined.app_root_xprv.fingerprint(&Secp256k1::new()),
-                    )
-                    .expect("Unable to convert fingerprint to 0.30"),
-                    xpub: xpub_0_32_to_0_30(app_account_xpub)
-                        .expect("Unable to convert XPub to 0.30"),
+                    fingerprint: predefined.app_root_xprv.fingerprint(&Secp256k1::new()),
+                    xpub: app_account_xpub,
                 },
             };
 
-            let psbt = match &destination {
-                SweepDestination::Internal { target_keyset, .. } => UntweakedPsbt::new(
-                    psbt_0_32_to_0_30(&psbt).expect("Unable to convert PSBT to 0.30"),
-                )
-                .with_source_wallet_tweaks(&ccd_origin_keyset)
-                .and_then(|p| p.with_sweep_prepared_tweaks(target_keyset))
-                .expect("Failed to apply sweep tweaks")
-                .into_psbt(),
-                SweepDestination::External(_) => UntweakedPsbt::new(
-                    psbt_0_32_to_0_30(&psbt).expect("Unable to convert PSBT to 0.30"),
-                )
-                .with_source_wallet_tweaks(&ccd_origin_keyset)
-                .expect("Failed to apply tweaks")
-                .into_psbt(),
+            let mut psbt = match &destination {
+                SweepDestination::Internal { target_keyset, .. } => UntweakedPsbt::new(psbt)
+                    .with_source_wallet_tweaks(&ccd_origin_keyset)
+                    .and_then(|p| p.with_sweep_prepared_tweaks(target_keyset))
+                    .expect("Failed to apply sweep tweaks")
+                    .into_psbt(),
+                SweepDestination::External(_) => UntweakedPsbt::new(psbt)
+                    .with_source_wallet_tweaks(&ccd_origin_keyset)
+                    .expect("Failed to apply tweaks")
+                    .into_psbt(),
             };
-
-            let mut psbt = psbt_0_30_to_0_32(&psbt).expect("Unable to convert PSBT to 0.32");
             source_fixture
                 .wallet
                 .sign(&mut psbt, SignOptions::default())
@@ -316,6 +303,28 @@ pub fn build_sweep_psbt_for_protocol(
             psbt
         }
     }
+}
+
+/// Raise the value of the first input's previous output by `extra`, keeping
+/// the PSBT consistent: the funding transaction gets the larger output, so it
+/// has a new txid, and the input spends that txid. `witness_utxo` matches.
+fn overstate_first_input(psbt: &mut PartiallySignedTransaction, extra: Amount) {
+    let vout = psbt.unsigned_tx.input[0].previous_output.vout;
+    let input = &mut psbt.inputs[0];
+
+    let mut funding_tx = input
+        .non_witness_utxo
+        .take()
+        .expect("sweep input has its funding transaction");
+    funding_tx.output[vout as usize].value += extra;
+    psbt.unsigned_tx.input[0].previous_output = OutPoint::new(funding_tx.compute_txid(), vout);
+    input.non_witness_utxo = Some(funding_tx);
+
+    let utxo = input
+        .witness_utxo
+        .as_mut()
+        .expect("sweep input has a witness utxo");
+    utxo.value += extra;
 }
 
 pub fn check_finalized_psbt(response_body: Option<SignTransactionResponse>, wallet: &Wallet) {

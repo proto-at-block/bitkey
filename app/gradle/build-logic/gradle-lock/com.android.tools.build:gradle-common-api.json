@@ -1,0 +1,18 @@
+{
+    "module-identifier": "com.android.tools.build:gradle-common-api",
+    "components": [
+        {
+            "version": "9.5.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "gradle-common-api-9.5.1.jar": "4d0ba07b257875ca6381316ff463a76feeaad6fb39d810ba27db6dfe890667a3"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

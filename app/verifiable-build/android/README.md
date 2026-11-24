@@ -7,6 +7,27 @@ The `release` directory contains scripts primarily used in CI for producing rele
 The `verification` directory contains `verify-android-apk` which automates the full verification process - from downloading the APK from the phone, building the local version, to comparing the results.
 The directory also contains `steps` directory which holds scripts for each of the verification steps.
 
+## Ubuntu build dependencies
+
+The `Dockerfile` uses a fixed Ubuntu base image and a dated Ubuntu APT archive snapshot
+(`UBUNTU_APT_SNAPSHOT`). Both are part of the build inputs for a release tag. Ubuntu
+removes superseded package versions from its live repositories, so do not change the
+Dockerfile to use live repositories or unpinned packages to resolve an install failure:
+that would make an older tagged release difficult to verify later.
+
+A [monthly workflow](../../../.github/workflows/refresh-android-ubuntu-apt-snapshot.yml)
+opens a review PR to advance the snapshot date. Each snapshot date uses its own branch;
+reruns leave an existing review branch untouched so package-pin edits are preserved.
+If a run pushes the branch but fails before opening the PR, the next run creates
+one from that branch without resetting it. A closed PR for the date requires manual
+inspection rather than an automatic replacement.
+Review available security updates and update package pins *in the same PR* as
+needed; the snapshot update alone does not
+install newer security fixes. Require the full **Tests verifiability of Android release
+builds** PR check to pass before merging. Existing release tags retain their original
+snapshot; never rewrite tags to refresh their dependencies. The snapshot endpoint is
+Ubuntu's [snapshot service](https://documentation.ubuntu.com/server/how-to/software/snapshot-service/).
+
 > [!NOTE]
 > To run the verification build,
 > you need either an x86_64 machine.

@@ -2,11 +2,11 @@
     "module-identifier": "io.kotest:kotest-runner-junit5-jvm",
     "components": [
         {
-            "version": "6.0.0.M1",
+            "version": "6.2.6",
             "variants": [
                 {
                     "artifacts": {
-                        "kotest-runner-junit5-jvm-6.0.0.M1.jar": "753212b71853d55ee50e66998725f2e9156f5135f27844b87f1633e39da4935b"
+                        "kotest-runner-junit5-jvm-6.2.6.jar": "7d0a6cb0dee0c8186860154240911fcde3a1d00158ab0dea9a7c14570f7e5c64"
                     }
                 }
             ],

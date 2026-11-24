@@ -20,7 +20,7 @@ use bdk_utils::bdk::miniscript::DescriptorPublicKey;
 use bdk_utils::signature::message_to_digest;
 use bdk_utils::{
     bdk::{bitcoin::Amount, wallet_name_from_descriptor, KeychainKind, Wallet},
-    generate_rpc_client, treasury_fund_address,
+    generate_rpc_client, regtest_lock, treasury_fund_address,
 };
 use comms_verification::TEST_CODE;
 use crypto::ssb::server::SelfSovereignBackup;
@@ -2149,6 +2149,8 @@ async fn software_onboarding_keygen_activation_test() {
 
 #[test]
 fn test_create_bdk_wallet() {
+    // A block mined by another test would move the funding out of the mempool before it is read.
+    let _lock = regtest_lock();
     let (_, mut wallet) =
         create_legacy_spend_keyset(types::account::bitcoin::Network::BitcoinRegtest);
 

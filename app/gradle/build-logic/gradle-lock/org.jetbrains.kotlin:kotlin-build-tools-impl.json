@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-build-tools-impl",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-build-tools-impl-2.2.20.jar": "64789a7f00565927f2f3f2d109f230574d3d9308ed5d6e86bfca843da6487cf7"
+                        "kotlin-build-tools-impl-2.3.21.jar": "2cd70396404a0e43c05aaf79a8b35ff3a8ff2e296aedf770f6e5923fbfacae3b"
                     }
                 }
             ],

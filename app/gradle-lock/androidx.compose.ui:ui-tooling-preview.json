@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.ui:ui-tooling-preview",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-tooling-preview-metadata-1.10.0.jar": "fafcf1088d2f65b51f65a9806a79b6ec97289dcb3938c34211d13599e5dd0d10"
+                        "ui-tooling-preview-metadata-1.11.2.jar": "b665eb681eb3a5fede77931bb8e51d7e75c6f5187387af56f8912c63b404f6a3"
                     }
                 }
             ],

@@ -1,12 +1,9 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.CodeSmell
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.api.Debt
-import io.gitlab.arturbosch.detekt.api.Entity
-import io.gitlab.arturbosch.detekt.api.Issue
-import io.gitlab.arturbosch.detekt.api.Rule
-import io.gitlab.arturbosch.detekt.api.Severity
+import dev.detekt.api.Config
+import dev.detekt.api.Entity
+import dev.detekt.api.Finding
+import dev.detekt.api.Rule
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtProperty
@@ -39,15 +36,12 @@ import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
  * )
  * </compliant>
  */
-class RedundantStartupWithForegroundEvent(config: Config = Config.empty) : Rule(config) {
-  override val issue = Issue(
-    id = javaClass.simpleName,
-    severity = Severity.Defect,
-    description = "runStrategy combines Startup() with an OnEvent(FOREGROUND) observer. " +
-      "This causes executeWork() to fire twice on app launch. " +
-      "Remove Startup() — the OnEvent(FOREGROUND) already handles the initial run.",
-    debt = Debt.TEN_MINS
-  )
+class RedundantStartupWithForegroundEvent(config: Config = Config.empty) : Rule(
+  config,
+  "runStrategy combines Startup() with an OnEvent(FOREGROUND) observer. " +
+    "This causes executeWork() to fire twice on app launch. Remove Startup() - " +
+    "the OnEvent(FOREGROUND) already handles the initial run."
+) {
 
   override fun visitProperty(property: KtProperty) {
     super.visitProperty(property)
@@ -79,8 +73,7 @@ class RedundantStartupWithForegroundEvent(config: Config = Config.empty) : Rule(
 
     if (hasStartup && hasOnEventWithForeground) {
       report(
-        CodeSmell(
-          issue = issue,
+        Finding(
           entity = Entity.from(property),
           message = "runStrategy combines Startup() with an OnEvent(FOREGROUND) observer, " +
             "causing executeWork() to fire twice on app launch. Remove Startup()."

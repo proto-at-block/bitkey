@@ -1,5 +1,7 @@
 package build.wallet.bitcoin.fees
 
+import build.wallet.bdk.bindings.BdkOutPoint
+import build.wallet.bdk.bindings.BdkTxIn
 import build.wallet.bitcoin.address.BitcoinAddress
 import build.wallet.bitcoin.fees.BitcoinTransactionFeeEstimator.FeeEstimationError
 import build.wallet.bitcoin.transactions.BitcoinTransactionSendAmount
@@ -23,12 +25,19 @@ class BitcoinTransactionFeeEstimatorMock(
       )
     ),
 ) : BitcoinTransactionFeeEstimator {
+  var latestSelectedOutPoints: Set<BdkOutPoint>? = null
+  var latestPreselectedInputs: Set<BdkTxIn>? = null
+
   override suspend fun getFeesForTransaction(
     priorities: List<EstimatedTransactionPriority>,
     account: FullAccount,
     recipientAddress: BitcoinAddress,
     amount: BitcoinTransactionSendAmount,
+    selectedOutPoints: Set<BdkOutPoint>,
+    preselectedInputs: Set<BdkTxIn>,
   ): Result<Map<EstimatedTransactionPriority, Fee>, FeeEstimationError> {
+    latestSelectedOutPoints = selectedOutPoints
+    latestPreselectedInputs = preselectedInputs
     return feesResult
   }
 }

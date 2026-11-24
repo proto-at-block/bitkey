@@ -73,3 +73,34 @@ impl AntiReplayRepository {
         }
     }
 }
+
+impl AntiReplayRepository {
+    /// Build the same conditional receipt write as `burn`, for use in the
+    /// transaction that performs the authorized state change.
+    pub async fn receipt_write(
+        &self,
+        content_hash_hex: &str,
+        expiring_at_epoch_secs: i64,
+        created_at: &str,
+        response_json: &str,
+    ) -> Result<database::aws_sdk_dynamodb::types::TransactWriteItem, DatabaseError> {
+        use database::aws_sdk_dynamodb::types::{Put, TransactWriteItem};
+        let entry = AntiReplayEntry {
+            content_hash: content_hash_hex.to_owned(),
+            expiring_at: expiring_at_epoch_secs,
+            created_at: created_at.to_owned(),
+            cached_response: response_json.to_owned(),
+        };
+        let item = serde_dynamo::to_item(&entry)
+            .map_err(|_| DatabaseError::PersistenceError(self.get_database_object()))?;
+        Ok(TransactWriteItem::builder()
+            .put(
+                Put::builder()
+                    .table_name(self.get_table_name().await?)
+                    .set_item(Some(item))
+                    .condition_expression("attribute_not_exists(content_hash)")
+                    .build()?,
+            )
+            .build())
+    }
+}

@@ -42,6 +42,13 @@ sealed interface ConfirmationResult {
    */
   data class SignActionProof(val signature: String) : ConfirmationResult
 
+  data class DeriveChangeCommitment(
+    val root: List<UByte>,
+    val rangeStart: UInt,
+    val rangeEnd: UInt,
+    val signature: List<UByte>,
+  ) : ConfirmationResult
+
   /**
    * Per-input signature produced by the hardware for a non-PSBT signing flow.
    */
@@ -166,6 +173,16 @@ sealed interface ConfirmationResult {
    * The session is now ready for continuation commands with sealed CSEKs.
    */
   data object FullAccountCloudBackupRestoration : ConfirmationResult
+
+  /**
+   * W3 only. User approved a batch sweep round on the device and the device has signed it. While
+   * the device rechecks the stored round's hash and signs every transaction, getConfirmationResult
+   * throws [build.wallet.nfc.NfcException.ConfirmationPending]; this result means the
+   * signatures are ready. The app then fetches them
+   * with `batch_sweep_get_signatures_cmd` (at most 10 per page) for transaction indexes
+   * 0..numTransactions-1.
+   */
+  data class BatchSweepApproved(val numTransactions: UInt) : ConfirmationResult
 
   /**
    * User has not yet approved or denied the confirmation on the device.
@@ -841,6 +858,18 @@ interface NfcCommands {
  */
 @Suppress("TooManyFunctions")
 interface W3NfcCommands : NfcCommands {
+  /** Device-authored commitment. Never fall back to generic action-proof signing. */
+  suspend fun deriveChangeCommitment(
+    session: NfcSession,
+    version: UInt,
+    rangeStart: UInt,
+    rangeCount: UInt,
+    leafVersion: UInt,
+    entityId: String,
+    nonce: String,
+    tokenBinding: String,
+  ): HardwareInteraction<ConfirmationResult.DeriveChangeCommitment> = throw NfcException.FeatureNotSupported()
+
   /**
    * Sign an action proof for privileged operations using the Two-Tap Hardware Confirmation Protocol.
    *
@@ -1046,6 +1075,136 @@ interface W3NfcCommands : NfcCommands {
     sealedCseks: List<SealedData>,
     onCsekUnsealed: suspend (CsekUnsealResult) -> T,
   ): HardwareInteraction<T>
+
+  /*
+   * Batch sweep signing: one method per firmware command. A round signs many single-input,
+   * single-output sweep transactions from an OLD account after one approval on the device. The
+   * device signs the whole round as soon as the user approves it, so there is no separate sign
+   * command. These commands are W3 only: on a W1 they throw [NfcException.WrongHardwareType].
+   *
+   *   batchSweepGetStatus
+   *   batchSweepStart
+   *   batchSweepTransfer (once per payload chunk)
+   *   batchSweepFinalize, then getConfirmationResult with the returned handles, which throws
+   *     NfcException.ConfirmationPending while the device signs, returns
+   *     ConfirmationResult.BatchSweepApproved once the signatures are ready, and throws
+   *     NfcException.CommandErrorConfirmationMismatch if the stored round no longer matches the
+   *     approved hash
+   *   batchSweepGetSignatures (once per page)
+   *
+   * Device errors reach the caller as typed [NfcException]s, the same on Android and iOS, so
+   * shared code never has to read message text: [NfcException.CommandErrorInvalidState],
+   * [NfcException.CommandErrorInvalidArguments] and [NfcException.CommandErrorConfirmationMismatch].
+   * All three are also [NfcException.CommandError]s. A command's KDoc says which of them it can
+   * throw and what the caller does about it.
+   */
+
+  /**
+   * Reports whether the firmware runs a batch sweep protocol version this app knows, and the
+   * progress of the round stored on the device.
+   *
+   * W3 only: on a W1 this throws [NfcException.WrongHardwareType]. W3 firmware without the batch
+   * sweep commands answers [BatchSweepStatus.Unsupported]. Every other failure, including a
+   * locked device, is thrown.
+   */
+  suspend fun batchSweepGetStatus(session: NfcSession): BatchSweepStatus
+
+  /**
+   * Starts a batch sweep round and clears any round stored on the device.
+   *
+   * @param sweepContext the OLD account index and the OLD app and server xpubs.
+   * @param numTransactions number of transactions in the round.
+   * @param payloadSize total size in bytes of the payload sent with [batchSweepTransfer].
+   * @param displayPreference display unit for the approval screen; satoshi when null.
+   * @throws NfcException.CommandErrorInvalidArguments if the device rejects the round, for example
+   *   a [numTransactions] above [BatchSweepRoundStatus.maxTransactions], or the bindings reject an
+   *   argument before anything is sent. The two cannot be told apart.
+   */
+  suspend fun batchSweepStart(
+    session: NfcSession,
+    sweepContext: SweepSigningContext,
+    numTransactions: UInt,
+    payloadSize: UInt,
+    displayPreference: HwDisplayPreference?,
+  )
+
+  /**
+   * Sends one chunk (1 to 452 bytes) of the round payload. An empty chunk or one over 452 bytes
+   * is rejected before anything is sent to the device.
+   *
+   * @param sequenceId the sequence id the device expects, starting at 0.
+   * @return [BatchSweepTransferResult.TransactionRejected] when the device names the transaction
+   *   that failed its shape check.
+   * @throws NfcException.CommandErrorInvalidState if the command is out of order or [sequenceId]
+   *   is not the one the device expects. Call [batchSweepGetStatus]. If it still reports this
+   *   round's upload ([BatchSweepRoundStatus.numTransactions] is the number sent in
+   *   [batchSweepStart] and [BatchSweepRoundStatus.batchStored] is false), continue from
+   *   [BatchSweepRoundStatus.nextSequenceId]; otherwise start the round again.
+   * @throws NfcException.CommandErrorInvalidArguments if the device rejects the chunk without
+   *   naming a transaction, or the bindings reject the chunk size before anything is sent. The
+   *   two cannot be told apart.
+   */
+  suspend fun batchSweepTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    chunkData: ByteString,
+  ): BatchSweepTransferResult
+
+  /**
+   * Asks the user to approve the stored round on the device.
+   *
+   * Finalize is safe to send again, for example when the response with the handles was lost.
+   * The device drops the previous approval and any signatures, keeps the stored round, checks
+   * [commitmentHash] against it again and asks for a new approval with new handles, so nothing
+   * is signed without a fresh approval. [batchSweepGetStatus] does not return the handles, so a
+   * lost response can be recovered only this way. A wrong [commitmentHash], or a stored round that
+   * fails the device's checks again, makes the device drop the round, and the app has to start it
+   * again.
+   *
+   * @param commitmentHash SHA256 of the whole round payload (32 bytes).
+   * @throws NfcException.CommandErrorConfirmationMismatch if the stored round does not match
+   *   [commitmentHash]. The round is dropped; start it again.
+   * @throws NfcException.CommandErrorInvalidState if the command is out of order, for example when
+   *   no complete round is stored.
+   * @return handles for [getConfirmationResult]. After the user approves the round, the device
+   *   rechecks the stored round's hash and signs every transaction. Meanwhile
+   *   [getConfirmationResult] throws [build.wallet.nfc.NfcException.ConfirmationPending]. Once
+   *   the signatures are ready it returns [ConfirmationResult.BatchSweepApproved] with the number
+   *   of signed transactions.
+   */
+  suspend fun batchSweepFinalize(
+    session: NfcSession,
+    commitmentHash: ByteString,
+  ): ConfirmationHandles
+
+  /**
+   * Returns the signatures for transactions [startIndex] until [startIndex] + [count] of the
+   * signed round, once [getConfirmationResult] has returned
+   * [ConfirmationResult.BatchSweepApproved].
+   *
+   * The firmware bindings check each page: it is not empty, has at most [count] entries, is
+   * indexed [startIndex], [startIndex] + 1, ... in order, and each entry has a compressed public
+   * key and a signature of a plausible size. A malformed page throws [NfcException.CommandError].
+   * They do not know the size of the round, so a short page is legal and nothing checks that the
+   * round is complete. The caller does, with n the number of transactions of the round
+   * ([ConfirmationResult.BatchSweepApproved.numTransactions], which must equal the number the app
+   * built and sent in [batchSweepStart]):
+   * - request `min(pageSize, n - start)` signatures for each page, starting at 0 and stopping at n;
+   * - require exactly that many entries in each page; a short page before the end of the round is
+   *   an error;
+   * - collect exactly the indexes 0 until n, and use no signature before all of them are present.
+   *
+   * @param count number of signatures to return, from 1 to 10. A count of 0 or above 10 is
+   *   rejected before anything is sent to the device with
+   *   [NfcException.CommandErrorInvalidArguments]. A page of 10 signatures is larger than one NFC
+   *   frame, so the reply is read in several frames; a page of 4 fits in one, the page size the
+   *   stream signing path uses (`SIGNATURE_BATCH_SIZE`).
+   */
+  suspend fun batchSweepGetSignatures(
+    session: NfcSession,
+    startIndex: UInt,
+    count: UInt,
+  ): List<BatchSweepSignature>
 
   /**
    * Generate and display a bitcoin address on the hardware device.

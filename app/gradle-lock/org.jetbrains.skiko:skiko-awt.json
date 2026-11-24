@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.skiko:skiko-awt",
     "components": [
         {
-            "version": "0.9.37.3",
+            "version": "0.144.6",
             "variants": [
                 {
                     "artifacts": {
-                        "skiko-awt-0.9.37.3.jar": "cdfe998711c8f0fa84f21745ebcfe6d840d307c4ceea7f0dda3158be2bb2193d"
+                        "skiko-awt-0.144.6.jar": "57420122ed01fef05cdb4941576c98ea6225c525f37380c216a3c046b2b5529d"
                     }
                 }
             ],

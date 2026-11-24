@@ -13,19 +13,6 @@
             "dependency-locking-groups": [
                 "build-classpath"
             ]
-        },
-        {
-            "version": "1.69.1",
-            "variants": [
-                {
-                    "artifacts": {
-                        "grpc-api-1.69.1.jar": "a8d3d6dcc71f3ab613d668842282b488bdd93d3e99a0ef5dca7eee6fa734c283"
-                    }
-                }
-            ],
-            "dependency-locking-groups": [
-                "gradle-plugins[bitkey]"
-            ]
         }
     ]
 }

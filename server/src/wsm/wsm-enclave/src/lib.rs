@@ -493,6 +493,19 @@ async fn get_integrity_key(
         })
 }
 
+/// Parses a PSBT supplied by the caller. A malformed PSBT is a bad request, not a reason to panic.
+fn parse_request_psbt(
+    psbt: &str,
+    log_buffer: &LogBuffer,
+) -> Result<PartiallySignedTransaction, WsmError> {
+    PartiallySignedTransaction::from_str(psbt).map_err(|e| {
+        let mut log_buffer = log_buffer.clone();
+        let message = format!("Could not parse PSBT: {e}");
+        wsm_log!(log_buffer, &message);
+        WsmError::BadRequest(message, log_buffer)
+    })
+}
+
 async fn sign_psbt(
     State(keystore): State<KeyStore>,
     Json(request): Json<EnclaveSignRequest>,
@@ -580,8 +593,7 @@ async fn sign_psbt(
         internal_signer,
     );
 
-    let mut psbt =
-        PartiallySignedTransaction::from_str(request.psbt.as_str()).expect("Could not parse PSBT");
+    let mut psbt = parse_request_psbt(&request.psbt, &log_buffer)?;
 
     // Check inputs have only one signature.
     try_with_log_and_error!(
@@ -687,8 +699,7 @@ async fn sign_psbt_v2(
         request.hardware_pub,
     );
 
-    let mut psbt =
-        PartiallySignedTransaction::from_str(request.psbt.as_str()).expect("Could not parse PSBT");
+    let mut psbt = parse_request_psbt(&request.psbt, &log_buffer)?;
 
     try_with_log_and_error!(
         log_buffer,
@@ -1829,11 +1840,13 @@ mod tests {
     use wsm_common::derivation::{CoinType, WSMSupportedDomain};
     use wsm_common::enclave_log::LogBuffer;
     use wsm_common::messages::enclave::{
-        CreatedKey, DerivedKey, EnclaveCreateKeyRequest, EnclaveDeriveKeyRequest, KmsRequest,
-        LoadIntegrityKeyRequest, LoadSecretRequest,
+        CreatedKey, DerivedKey, EnclaveCreateKeyRequest, EnclaveDeriveKeyRequest,
+        EnclaveSignRequest, EnclaveSignRequestV2, KmsRequest, LoadIntegrityKeyRequest,
+        LoadSecretRequest,
     };
     use wsm_common::messages::{
         TEST_CMK_ID, TEST_DEK_ID, TEST_DPUB_SPEND, TEST_KEY_ID, TEST_XPUB_SPEND,
+        TEST_XPUB_SPEND_ORIGIN,
     };
     use wsm_common::wsm_log;
 
@@ -2230,5 +2243,119 @@ mod tests {
 
         // Should return PRECONDITION_REQUIRED because integrity key is not loaded
         assert_eq!(response.status(), StatusCode::PRECONDITION_REQUIRED);
+    }
+
+    async fn create_test_key(client: Router) -> CreatedKey {
+        load_empty_secret(client.clone()).await;
+        load_test_integrity_key(client.clone()).await;
+        let response = client
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/create-key")
+                    .header(http::header::CONTENT_TYPE, mime::APPLICATION_JSON.as_ref())
+                    .body(Body::from(
+                        serde_json::to_vec(&EnclaveCreateKeyRequest {
+                            root_key_id: TEST_KEY_ID.to_string(),
+                            dek_id: TEST_DEK_ID.to_string(),
+                            network: Signet,
+                        })
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    async fn assert_bad_request_with_message(response: Response) {
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(response.headers().contains_key("X-WSM-Logs"));
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let message = body["message"].as_str().unwrap();
+        assert!(!message.is_empty());
+        assert!(message.contains("PSBT"), "unexpected message: {message}");
+    }
+
+    #[tokio::test]
+    async fn test_sign_psbt_malformed_psbt_returns_bad_request() {
+        let client = get_client();
+        let created_key = create_test_key(client.clone()).await;
+
+        let external_descriptor =
+            format!("wpkh({}{}/0/*)", TEST_XPUB_SPEND_ORIGIN, TEST_XPUB_SPEND);
+        let internal_descriptor =
+            format!("wpkh({}{}/1/*)", TEST_XPUB_SPEND_ORIGIN, TEST_XPUB_SPEND);
+
+        let response = client
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/sign-psbt")
+                    .header(http::header::CONTENT_TYPE, mime::APPLICATION_JSON.as_ref())
+                    .body(Body::from(
+                        serde_json::to_vec(&EnclaveSignRequest {
+                            root_key_id: TEST_KEY_ID.to_string(),
+                            wrapped_xprv: created_key.wrapped_xprv.to_string(),
+                            dek_id: TEST_DEK_ID.to_string(),
+                            key_nonce: created_key.wrapped_xprv_nonce.to_string(),
+                            descriptor: external_descriptor,
+                            change_descriptor: internal_descriptor,
+                            psbt: "this is not a psbt".to_string(),
+                            network: Some(Signet),
+                        })
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_bad_request_with_message(response).await;
+    }
+
+    #[tokio::test]
+    async fn test_sign_psbt_v2_malformed_psbt_returns_bad_request() {
+        let client = get_client();
+        let created_key = create_test_key(client.clone()).await;
+
+        let app_pub = bdk_wallet::bitcoin::secp256k1::PublicKey::from_str(
+            "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        )
+        .unwrap();
+        let hardware_pub = bdk_wallet::bitcoin::secp256k1::PublicKey::from_str(
+            "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
+        )
+        .unwrap();
+
+        let response = client
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v2/sign-psbt")
+                    .header(http::header::CONTENT_TYPE, mime::APPLICATION_JSON.as_ref())
+                    .body(Body::from(
+                        serde_json::to_vec(&EnclaveSignRequestV2 {
+                            root_key_id: TEST_KEY_ID.to_string(),
+                            wrapped_xprv: created_key.wrapped_xprv.to_string(),
+                            dek_id: TEST_DEK_ID.to_string(),
+                            key_nonce: created_key.wrapped_xprv_nonce.to_string(),
+                            app_pub,
+                            hardware_pub,
+                            psbt: "this is not a psbt".to_string(),
+                            network: Some(Signet),
+                        })
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_bad_request_with_message(response).await;
     }
 }

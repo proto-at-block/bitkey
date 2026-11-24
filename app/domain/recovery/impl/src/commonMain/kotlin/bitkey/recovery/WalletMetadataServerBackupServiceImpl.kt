@@ -6,10 +6,15 @@ import bitkey.f8e.account.WalletMetadataBackupF8eClient
 import build.wallet.account.AccountService
 import build.wallet.account.getAccountOrNull
 import build.wallet.bitcoin.metadata.TransactionNote
+import build.wallet.bitcoin.metadata.UtxoFreezeState
+import build.wallet.bitcoin.metadata.UtxoLabel
+import build.wallet.bitcoin.metadata.UtxoLabelAssignment
+import build.wallet.bitcoin.metadata.UtxoLabelId
 import build.wallet.bitcoin.metadata.WalletMetadataAccountId
 import build.wallet.bitcoin.metadata.WalletMetadataDao
 import build.wallet.bitcoin.metadata.WalletMetadataSnapshot
 import build.wallet.bitcoin.metadata.WalletMetadataTombstone
+import build.wallet.bitcoin.metadata.WalletUtxoOutPoint
 import build.wallet.bitcoin.metadata.mergeWalletMetadataSnapshots
 import build.wallet.bitcoin.metadata.walletMetadataUpdatedAt
 import build.wallet.bitcoin.transactions.BitcoinTransactionId
@@ -23,6 +28,7 @@ import build.wallet.di.AppScope
 import build.wallet.di.BitkeyInject
 import build.wallet.encrypt.SymmetricKeyEncryptor
 import build.wallet.encrypt.XCiphertext
+import build.wallet.feature.flags.CoinControlFeatureFlag
 import build.wallet.feature.flags.TransactionNotesFeatureFlag
 import build.wallet.feature.flags.TransactionNotesSyncFrequencySecondsFeatureFlag
 import build.wallet.feature.intValue
@@ -53,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
@@ -67,6 +74,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okio.ByteString.Companion.decodeHex
@@ -86,7 +96,8 @@ class WalletMetadataServerBackupServiceImpl(
   private val symmetricKeyEncryptor: SymmetricKeyEncryptor,
   private val encryptedKeyValueStoreFactory: EncryptedKeyValueStoreFactory,
   private val transactionNotesFeatureFlag: TransactionNotesFeatureFlag,
-  private val transactionNotesSyncFrequencySecondsFeatureFlag:
+  private val coinControlFeatureFlag: CoinControlFeatureFlag,
+  transactionNotesSyncFrequencySecondsFeatureFlag:
     TransactionNotesSyncFrequencySecondsFeatureFlag,
 ) : WalletMetadataServerBackupService, WalletMetadataServerBackupSyncWorker {
   private companion object {
@@ -95,6 +106,24 @@ class WalletMetadataServerBackupServiceImpl(
     const val SEALED_SSEK_PREFIX = "sealed-ssek-"
     const val PENDING_TARGET_SSEK_PREFIX = "pending-target-ssek-"
     const val GENERATION_PREFIX = "backup-generation-"
+
+    /** Notes-only wire format. Still written whenever a snapshot has no coin control records. */
+    const val VERSION_1: UInt = 1u
+
+    /** Adds coin control records (labels, label tombstones, assignments, freeze states). */
+    const val VERSION_2: UInt = 2u
+
+    /** Newest wire format this client can decode; newer backups are skipped, never rewritten. */
+    const val MAX_SUPPORTED_VERSION: UInt = VERSION_2
+
+    /**
+     * Mirrors the server's `MAX_METADATA_BACKUP_SIZE_BYTES`, which counts the raw wrapped SSEK
+     * bytes plus the sealed snapshot string bytes.
+     */
+    const val MAX_BACKUP_PAYLOAD_BYTES = 50 * 1024
+
+    /** A txid is 32 bytes of hex. Restored txids are lowercased to match how BDK formats them. */
+    val TXID_REGEX = Regex("^[0-9a-fA-F]{64}$")
   }
 
   /** Serializes fast local pending/generation bookkeeping writes. */
@@ -102,6 +131,12 @@ class WalletMetadataServerBackupServiceImpl(
 
   /** Serializes pull-merge-push passes from startup, periodic, and immediate triggers. */
   private val syncMutex = Mutex()
+
+  /**
+   * Accounts whose descriptor SSEK this launch has already compared with the metadata backup's key.
+   * Read and written only under [syncMutex].
+   */
+  private val descriptorSsekCheckedAccountIds = mutableSetOf<String>()
 
   /** Emits when a metadata edit requests an immediate sync pass instead of the next periodic tick. */
   private val immediateSyncRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -133,8 +168,10 @@ class WalletMetadataServerBackupServiceImpl(
       // start in separate coroutines, so the flag can become enabled after the startup pass
       // observed it disabled but before this collector subscribes. An extra pass when the flag
       // is already enabled is harmless — syncPendingBackups is serialized and idempotent.
-      observer = transactionNotesFeatureFlag.flagValue()
-        .map { it.value }
+      observer = combine(
+        transactionNotesFeatureFlag.flagValue(),
+        coinControlFeatureFlag.flagValue()
+      ) { notes, coinControl -> notes.value || coinControl.value }
         .distinctUntilChanged()
         .filter { it },
       backgroundStrategy = BackgroundStrategy.Wait
@@ -171,6 +208,15 @@ class WalletMetadataServerBackupServiceImpl(
 
   override val isRestoring: StateFlow<Boolean> = restoring
   override val remediation: StateFlow<WalletMetadataRemediation> = remediationState
+
+  /**
+   * Metadata sync backs both transaction notes and coin control, so either feature enables it.
+   *
+   * This checks the coin control flag, not whether the customer turned coin control on. Labels and
+   * locks keep backing up while it's off, so turning it back on, or restoring, brings them back.
+   */
+  private fun isMetadataSyncEnabled(): Boolean =
+    transactionNotesFeatureFlag.isEnabled() || coinControlFeatureFlag.isEnabled()
 
   override suspend fun recordSealedSsek(
     accountId: WalletMetadataAccountId,
@@ -255,7 +301,7 @@ class WalletMetadataServerBackupServiceImpl(
     f8eEnvironment: F8eEnvironment,
     accountId: FullAccountId,
   ): Result<WalletMetadataBackup?, Error> =
-    if (!transactionNotesFeatureFlag.isEnabled()) {
+    if (!isMetadataSyncEnabled()) {
       Ok(null)
     } else {
       walletMetadataBackupF8eClient
@@ -335,6 +381,26 @@ class WalletMetadataServerBackupServiceImpl(
     restored
   }
 
+  override suspend fun recordSsekRotation(
+    accountId: FullAccountId,
+    sealedSsek: SealedSsek,
+  ): Result<Unit, Error> {
+    // Under the sync lock, so a pass already in flight can't overwrite the recorded key or clear
+    // the new target after uploading under the old key.
+    val result = syncMutex.withLock {
+      coroutineBinding {
+        val metadataAccountId = WalletMetadataAccountId.fromAccountId(accountId)
+        // The same durable intent [provision] writes before its network calls. The sync pass
+        // merges the backup under its current key, then uploads it sealed under [sealedSsek].
+        recordSealedSsek(metadataAccountId, sealedSsek).bind()
+        recordPendingTargetSealedSsek(metadataAccountId, sealedSsek).bind()
+        markPending(metadataAccountId).bind()
+      }
+    }
+    immediateSyncRequests.tryEmit(Unit)
+    return result
+  }
+
   override suspend fun requestBackup(accountId: WalletMetadataAccountId): Result<Unit, Error> =
     markPending(accountId)
       .also {
@@ -345,17 +411,17 @@ class WalletMetadataServerBackupServiceImpl(
 
   /**
    * Performs one pull-merge-push pass for the active full account. Pulling even when no local work
-   * is pending lets active devices converge on the same note set. Fresh installations are
-   * bootstrapped explicitly by the recovery flows (cloud restoration and lost-app recovery apply
-   * a prefetched backup via [restoreFromPrefetchedBackup]/[restoreFromServerBackup]); this
-   * periodic pull is a convergence pass and safety net, not the bootstrap mechanism. The merged
-   * union is uploaded only when it differs from the remote snapshot.
+   * is pending lets active devices converge on the same note set. Only social recovery restores
+   * explicitly, via [restoreFromServerBackup]. Hardware cloud restore and Lost App recovery rely
+   * on this pass, which runs once the recovered account becomes active. Lost App recovery
+   * activates the account only after its sweep. The merged union is uploaded only when it differs
+   * from the remote snapshot.
    */
   @Suppress("CyclomaticComplexMethod")
   override suspend fun syncPendingBackups(): Result<Unit, Error> =
     syncMutex.withLock {
       coroutineBinding {
-        if (!transactionNotesFeatureFlag.isEnabled()) return@coroutineBinding
+        if (!isMetadataSyncEnabled()) return@coroutineBinding
 
         val activeFullAccount = accountService.getAccountOrNull<FullAccount>()
           .mapError { Error("Failed to read active account for wallet metadata server sync", it) }
@@ -401,6 +467,7 @@ class WalletMetadataServerBackupServiceImpl(
               // finish the interrupted rotation instead of re-encrypting under the retired key.
               targetSealedSsek = descriptorRotationTarget ?: remoteBackup.sealedSsek
             )
+            if (descriptorRotationTarget != null) markDescriptorSsekChecked(metadataAccountId)
             logWarn { "Wallet metadata sync requires hardware SSEK remediation" }
             return@coroutineBinding
           }
@@ -410,6 +477,8 @@ class WalletMetadataServerBackupServiceImpl(
               logWarn {
                 "Skipping wallet metadata server backup with unsupported snapshot version"
               }
+              // This client can't rotate this backup, so later passes skip the check too.
+              if (descriptorRotationTarget != null) markDescriptorSsekChecked(metadataAccountId)
               return@coroutineBinding
             }
             is DecodedSnapshot.Supported -> {
@@ -421,10 +490,12 @@ class WalletMetadataServerBackupServiceImpl(
               if (descriptorRotationTarget != null) {
                 // The descriptor SSEK (sealed by the currently paired hardware) has moved past
                 // this backup's key — an earlier rotation's metadata PUT never completed and the
-                // local rotation marker did not survive (e.g. reinstall/recovery). Re-adopt the
-                // descriptor key as the durable rotation target so this pass re-encrypts under it.
+                // local rotation marker did not survive (e.g. reinstall/recovery), or this install
+                // was never told about the rotation. Re-adopt the descriptor key as the durable
+                // rotation target so this pass re-encrypts under it.
                 recordSealedSsek(metadataAccountId, descriptorRotationTarget).bind()
                 recordPendingTargetSealedSsek(metadataAccountId, descriptorRotationTarget).bind()
+                markDescriptorSsekChecked(metadataAccountId)
               } else if (pendingTargetSealedSsek == null || pendingTargetSealedSsek == remoteBackup.sealedSsek) {
                 // Adopt the remote key only after successful decryption and account ownership
                 // validation. Preserve an in-flight SSEK rotation target across transient PUT
@@ -529,10 +600,12 @@ class WalletMetadataServerBackupServiceImpl(
    * by the currently paired hardware, so when it differs from the remote metadata backup's key,
    * the metadata backup is still encrypted under a retired key and must be re-rotated.
    *
-   * Scoped to first adoption of the remote key: no descriptor fetch happens when a local
-   * rotation is already in flight or the recorded key already matches the remote backup's key.
-   * Returns the descriptor SSEK to rotate to only when its plaintext is available locally, so
-   * steady-state syncs stay network-free and an unavailable target never blocks sync.
+   * No descriptor fetch happens when a local rotation is already in flight. When the recorded key
+   * already matches the remote backup's key, the descriptor SSEK is fetched once per launch: an
+   * install that missed a rotation, such as a Lost Hardware recovery before
+   * [recordSsekRotation] existed, re-seals on its next launch, and later passes stay network-free.
+   * Returns the descriptor SSEK to rotate to only when its plaintext is available locally, so an
+   * unavailable target never blocks sync.
    */
   private suspend fun descriptorRotationTarget(
     accountId: FullAccountId,
@@ -544,14 +617,25 @@ class WalletMetadataServerBackupServiceImpl(
     // An in-flight local rotation already tracks its own durable target.
     if (pendingTargetSealedSsek != null) return@coroutineBinding null
     // Steady state: this installation has already reconciled against this remote key.
-    val recorded = getRecordedSealedSsek(metadataAccountId).bind()
-    if (recorded == remoteSealedSsek) return@coroutineBinding null
+    val isSteadyState = getRecordedSealedSsek(metadataAccountId).bind() == remoteSealedSsek
+    if (isSteadyState && metadataAccountId.value in descriptorSsekCheckedAccountIds) {
+      return@coroutineBinding null
+    }
 
-    val descriptorSsek = listKeysetsF8eClient.listKeysets(f8eEnvironment, accountId)
+    val descriptorResponse = listKeysetsF8eClient.listKeysets(f8eEnvironment, accountId)
       .mapError { Error("Failed to fetch descriptor SSEK for wallet metadata sync", it) }
-      .bind()
-      .wrappedSsek
+    val descriptorSsek = if (isSteadyState) {
+      // The once-per-launch check is a repair, so a failed fetch doesn't fail the pass. The next
+      // pass tries again.
+      descriptorResponse.getOrElse { error ->
+        logWarn(throwable = error) { "Couldn't check the descriptor SSEK for wallet metadata sync" }
+        return@coroutineBinding null
+      }
+    } else {
+      descriptorResponse.bind()
+    }.wrappedSsek
     if (descriptorSsek == null || descriptorSsek == remoteSealedSsek) {
+      markDescriptorSsekChecked(metadataAccountId)
       return@coroutineBinding null
     }
     val hasTargetKey = ssekDao.get(descriptorSsek)
@@ -561,9 +645,17 @@ class WalletMetadataServerBackupServiceImpl(
       // Without the plaintext target key this installation cannot complete the rotation; fall
       // back to today's behavior rather than blocking sync on an impossible re-encryption.
       logWarn { "Descriptor SSEK moved past the metadata backup key, but is not available locally" }
+      markDescriptorSsekChecked(metadataAccountId)
       return@coroutineBinding null
     }
+    // The caller marks the check done once it has persisted this target or recorded remediation,
+    // so a failure before then leaves the check for the retry.
     descriptorSsek
+  }
+
+  /** Only call under [syncMutex]. */
+  private fun markDescriptorSsekChecked(metadataAccountId: WalletMetadataAccountId) {
+    descriptorSsekCheckedAccountIds += metadataAccountId.value
   }
 
   private suspend fun ensureProvisionedForExistingAccount(
@@ -629,16 +721,20 @@ class WalletMetadataServerBackupServiceImpl(
 
     val generationAtUploadStart =
       stateMutex.withLock { generation(metadataAccountId.value) }.bind()
-    uploadCurrentSnapshot(accountId, metadataAccountId, f8eEnvironment).bind()
+    val uploaded = uploadCurrentSnapshot(accountId, metadataAccountId, f8eEnvironment).bind()
+    // An oversized snapshot stays pending without failing the worker: retries cannot shrink it,
+    // but a later edit (e.g. deleting labels) or a raised server limit can.
+    if (!uploaded) return@coroutineBinding
     clearPendingTargetSealedSsek(metadataAccountId).bind()
     clearPendingIfGenerationUnchanged(metadataAccountId, generationAtUploadStart).bind()
   }
 
+  /** Returns false without uploading when the sealed snapshot exceeds the server size limit. */
   private suspend fun uploadCurrentSnapshot(
     accountId: FullAccountId,
     metadataAccountId: WalletMetadataAccountId,
     f8eEnvironment: F8eEnvironment,
-  ): Result<Unit, Error> = coroutineBinding {
+  ): Result<Boolean, Error> = coroutineBinding {
     val snapshot = walletMetadataDao.snapshot(metadataAccountId)
       .mapError { Error("Failed to read wallet metadata snapshot for server backup", it) }
       .bind()
@@ -650,6 +746,14 @@ class WalletMetadataServerBackupServiceImpl(
     val sealedSsek = getRecordedSealedSsek(metadataAccountId).bind()
       ?: Err(Error("No sealed SSEK available for wallet metadata server backup.")).bind()
     val sealedSnapshot = sealSnapshot(sealedSsek, snapshot).bind()
+    val payloadBytes = sealedSsek.size + sealedSnapshot.value.encodeUtf8().size
+    if (payloadBytes > MAX_BACKUP_PAYLOAD_BYTES) {
+      logWarn {
+        "Wallet metadata backup is $payloadBytes bytes, over the $MAX_BACKUP_PAYLOAD_BYTES byte " +
+          "limit; skipping upload"
+      }
+      return@coroutineBinding false
+    }
     walletMetadataBackupF8eClient
       .put(
         f8eEnvironment = f8eEnvironment,
@@ -661,6 +765,7 @@ class WalletMetadataServerBackupServiceImpl(
       )
       .mapError { Error("Failed to upload wallet metadata server backup", it) }
       .bind()
+    true
   }
 
   private suspend fun getRecordedSealedSsek(
@@ -704,7 +809,7 @@ class WalletMetadataServerBackupServiceImpl(
 
     catchingResult {
       symmetricKeyEncryptor.seal(
-        unsealedData = json.encodeToString(snapshot.toRaw()).encodeUtf8(),
+        unsealedData = encodeSnapshot(snapshot).encodeUtf8(),
         key = ssek.key,
         aad = aad
       )
@@ -731,13 +836,15 @@ class WalletMetadataServerBackupServiceImpl(
     // change record shapes, but must still be skipped without us dropping unknown fields on upload.
     val version = catchingResult {
       json.parseToJsonElement(snapshotJson).jsonObject["version"]?.jsonPrimitive?.content?.toUInt()
-        ?: WalletMetadataSnapshot.CURRENT_VERSION
+        ?: VERSION_1
     }.mapError { Error("Failed to inspect wallet metadata snapshot version", it) }.bind()
-    if (version > WalletMetadataSnapshot.CURRENT_VERSION) {
+    if (version > MAX_SUPPORTED_VERSION) {
       return@coroutineBinding DecodedSnapshot.UnsupportedVersion(version)
     }
 
-    val raw = catchingResult { json.decodeFromString<RawWalletMetadataSnapshot>(snapshotJson) }
+    // v1 is a strict subset of v2, so both decode into the same shape with coin control records
+    // left empty for v1 payloads.
+    val raw = catchingResult { json.decodeFromString<RawWalletMetadataSnapshotRecords>(snapshotJson) }
       .mapError { Error("Failed to decode wallet metadata snapshot", it) }
       .bind()
 
@@ -745,45 +852,121 @@ class WalletMetadataServerBackupServiceImpl(
       .mapError { Error("Wallet metadata snapshot has an invalid account id", it) }
       .bind()
     var invalidRecordCount = 0
-    val notes = raw.transactionNotes.mapNotNull { rawNote ->
-      catchingResult {
+    // Records are decoded from raw JSON one at a time so a structurally malformed record (e.g. a
+    // missing field) is skipped on its own instead of failing the whole snapshot.
+    fun <T> decodeRecord(decode: () -> T): T? =
+      catchingResult(decode).getOrElse {
+        invalidRecordCount += 1
+        null
+      }
+    var malformedTxidCount = 0
+    // Throws inside [decodeRecord] so the record is skipped. The message never includes the
+    // txid, which is sensitive.
+    fun decodeTxid(raw: String): BitcoinTransactionId {
+      val isWellFormed = TXID_REGEX.matches(raw)
+      if (!isWellFormed) malformedTxidCount += 1
+      require(isWellFormed) { "Malformed transaction id" }
+      return BitcoinTransactionId(raw.lowercase())
+    }
+
+    val notes = raw.transactionNotes.mapNotNull { element ->
+      decodeRecord {
+        val rawNote = json.decodeFromJsonElement<RawTransactionNote>(element)
         TransactionNote(
-          transactionId = BitcoinTransactionId(rawNote.transactionId),
+          transactionId = decodeTxid(rawNote.transactionId),
           note = rawNote.note,
           createdAt = Instant.parse(rawNote.createdAt),
           updatedAt = Instant.parse(rawNote.updatedAt)
         )
-      }.getOrElse {
-        invalidRecordCount += 1
-        null
       }
     }.toSet()
-    val tombstones = raw.tombstones.mapNotNull { rawTombstone ->
-      catchingResult {
+    val noteTombstones = raw.tombstones.mapNotNull { element ->
+      decodeRecord {
+        val rawTombstone = json.decodeFromJsonElement<RawDeletedTransactionNote>(element)
         WalletMetadataTombstone.DeletedTransactionNote(
-          transactionId = BitcoinTransactionId(rawTombstone.transactionId),
+          transactionId = decodeTxid(rawTombstone.transactionId),
           deletedAt = Instant.parse(rawTombstone.deletedAt)
         )
-      }.getOrElse {
-        invalidRecordCount += 1
-        null
+      }
+    }
+    val labelTombstones = raw.deletedUtxoLabels.mapNotNull { element ->
+      decodeRecord {
+        val rawTombstone = json.decodeFromJsonElement<RawDeletedUtxoLabel>(element)
+        WalletMetadataTombstone.DeletedUtxoLabel(
+          labelId = UtxoLabelId(rawTombstone.labelId),
+          deletedAt = Instant.parse(rawTombstone.deletedAt)
+        )
+      }
+    }
+    val tombstones = (noteTombstones + labelTombstones).toSet()
+    val labels = raw.utxoLabels.mapNotNull { element ->
+      decodeRecord {
+        val rawLabel = json.decodeFromJsonElement<RawUtxoLabel>(element)
+        UtxoLabel(
+          id = UtxoLabelId(rawLabel.id),
+          name = rawLabel.name,
+          inheritsToChange = rawLabel.inheritsToChange,
+          createdAt = Instant.parse(rawLabel.createdAt),
+          updatedAt = Instant.parse(rawLabel.updatedAt)
+        )
       }
     }.toSet()
+    val assignments = mutableSetOf<UtxoLabelAssignment>()
+    val freezeStates = mutableSetOf<UtxoFreezeState>()
+    raw.utxos.forEach { element ->
+      val rawUtxo = decodeRecord { json.decodeFromJsonElement<RawUtxoMetadataRecords>(element) }
+        ?: return@forEach
+      val outPoint = decodeRecord {
+        WalletUtxoOutPoint(txid = decodeTxid(rawUtxo.txid), vout = rawUtxo.vout)
+      } ?: return@forEach
+      rawUtxo.freezeState?.takeUnless { it is JsonNull }?.let { freezeStateElement ->
+        decodeRecord {
+          val rawFreezeState = json.decodeFromJsonElement<RawUtxoFreezeState>(freezeStateElement)
+          UtxoFreezeState(
+            outPoint = outPoint,
+            isFrozen = rawFreezeState.isFrozen,
+            updatedAt = Instant.parse(rawFreezeState.updatedAt)
+          )
+        }?.let(freezeStates::add)
+      }
+      rawUtxo.labelAssignments.forEach { assignmentElement ->
+        decodeRecord {
+          val rawAssignment = json.decodeFromJsonElement<RawUtxoLabelAssignment>(assignmentElement)
+          UtxoLabelAssignment(
+            outPoint = outPoint,
+            labelId = UtxoLabelId(rawAssignment.labelId),
+            isAssigned = rawAssignment.isAssigned,
+            updatedAt = Instant.parse(rawAssignment.updatedAt)
+          )
+        }?.let(assignments::add)
+      }
+    }
     if (invalidRecordCount > 0) {
-      logWarn { "Skipped $invalidRecordCount invalid wallet metadata record(s) during sync" }
+      logWarn {
+        "Skipped $invalidRecordCount invalid wallet metadata record(s) during sync, " +
+          "$malformedTxidCount with a malformed transaction id"
+      }
     }
 
-    val updatedAt = walletMetadataUpdatedAt(notes, tombstones)
+    val updatedAt = walletMetadataUpdatedAt(
+      transactionNotes = notes,
+      tombstones = tombstones,
+      utxoLabels = labels,
+      labelAssignments = assignments,
+      freezeStates = freezeStates
+    )
       ?: raw.updatedAt?.let { encoded ->
         catchingResult { Instant.parse(encoded) }.get()
       }
       ?: Instant.fromEpochMilliseconds(0)
     DecodedSnapshot.Supported(
       snapshot = WalletMetadataSnapshot(
-        version = raw.version,
         accountId = accountId,
         transactionNotes = notes,
         tombstones = tombstones,
+        utxoLabels = labels,
+        labelAssignments = assignments,
+        freezeStates = freezeStates,
         updatedAt = updatedAt
       ),
       hadInvalidRecords = invalidRecordCount > 0
@@ -847,28 +1030,88 @@ class WalletMetadataServerBackupServiceImpl(
   }
 
 
-  private fun WalletMetadataSnapshot.toRaw(): RawWalletMetadataSnapshot =
-    RawWalletMetadataSnapshot(
-      version = version,
-      accountId = accountId.value,
-      transactionNotes = transactionNotes.map { note ->
-        RawTransactionNote(
-          transactionId = note.transactionId.value,
-          note = note.note,
-          createdAt = note.createdAt.toString(),
-          updatedAt = note.updatedAt.toString()
+  /**
+   * Encodes [snapshot] as v1 when it only holds notes, so notes-only accounts stay readable by
+   * app versions that predate coin control, and as v2 otherwise.
+   */
+  private fun encodeSnapshot(snapshot: WalletMetadataSnapshot): String {
+    val notes = snapshot.transactionNotes.map { note ->
+      RawTransactionNote(
+        transactionId = note.transactionId.value,
+        note = note.note,
+        createdAt = note.createdAt.toString(),
+        updatedAt = note.updatedAt.toString()
+      )
+    }
+    val noteTombstones = snapshot.tombstones
+      .filterIsInstance<WalletMetadataTombstone.DeletedTransactionNote>()
+      .map { tombstone ->
+        RawDeletedTransactionNote(
+          transactionId = tombstone.transactionId.value,
+          deletedAt = tombstone.deletedAt.toString()
         )
-      },
-      tombstones = tombstones
-        .filterIsInstance<WalletMetadataTombstone.DeletedTransactionNote>()
-        .map { tombstone ->
-          RawDeletedTransactionNote(
-            transactionId = tombstone.transactionId.value,
-            deletedAt = tombstone.deletedAt.toString()
+      }
+    if (!snapshot.hasCoinControlMetadata) {
+      return json.encodeToString(
+        RawWalletMetadataSnapshotV1(
+          version = VERSION_1,
+          accountId = snapshot.accountId.value,
+          transactionNotes = notes,
+          tombstones = noteTombstones,
+          updatedAt = snapshot.updatedAt.toString()
+        )
+      )
+    }
+
+    val assignmentsByOutPoint = snapshot.labelAssignments.groupBy { it.outPoint }
+    val freezeStatesByOutPoint = snapshot.freezeStates.associateBy { it.outPoint }
+    val utxos = (assignmentsByOutPoint.keys + freezeStatesByOutPoint.keys).map { outPoint ->
+      RawUtxoMetadata(
+        txid = outPoint.txid.value,
+        vout = outPoint.vout,
+        freezeState = freezeStatesByOutPoint[outPoint]?.let { freezeState ->
+          RawUtxoFreezeState(
+            isFrozen = freezeState.isFrozen,
+            updatedAt = freezeState.updatedAt.toString()
           )
         },
-      updatedAt = updatedAt.toString()
+        labelAssignments = assignmentsByOutPoint[outPoint].orEmpty().map { assignment ->
+          RawUtxoLabelAssignment(
+            labelId = assignment.labelId.value,
+            isAssigned = assignment.isAssigned,
+            updatedAt = assignment.updatedAt.toString()
+          )
+        }
+      )
+    }
+    return json.encodeToString(
+      RawWalletMetadataSnapshotV2(
+        version = VERSION_2,
+        accountId = snapshot.accountId.value,
+        transactionNotes = notes,
+        tombstones = noteTombstones,
+        utxoLabels = snapshot.utxoLabels.map { label ->
+          RawUtxoLabel(
+            id = label.id.value,
+            name = label.name,
+            inheritsToChange = label.inheritsToChange,
+            createdAt = label.createdAt.toString(),
+            updatedAt = label.updatedAt.toString()
+          )
+        },
+        deletedUtxoLabels = snapshot.tombstones
+          .filterIsInstance<WalletMetadataTombstone.DeletedUtxoLabel>()
+          .map { tombstone ->
+            RawDeletedUtxoLabel(
+              labelId = tombstone.labelId.value,
+              deletedAt = tombstone.deletedAt.toString()
+            )
+          },
+        utxos = utxos,
+        updatedAt = snapshot.updatedAt.toString()
+      )
     )
+  }
 
   private sealed interface DecodedSnapshot {
     data class Supported(
@@ -879,13 +1122,54 @@ class WalletMetadataServerBackupServiceImpl(
     data class UnsupportedVersion(val version: UInt) : DecodedSnapshot
   }
 
+  /** Frozen v1 wire shape. Do not add fields: older app versions decode this exact shape. */
   @Serializable
-  private data class RawWalletMetadataSnapshot(
-    val version: UInt = WalletMetadataSnapshot.CURRENT_VERSION,
+  private data class RawWalletMetadataSnapshotV1(
+    val version: UInt,
     val accountId: String,
     val transactionNotes: List<RawTransactionNote> = emptyList(),
     val tombstones: List<RawDeletedTransactionNote> = emptyList(),
     val updatedAt: String? = null,
+  )
+
+  /**
+   * v2 wire shape: v1 plus coin control records. Per-UTXO records are grouped by outpoint so a
+   * txid is written once per UTXO rather than once per assignment.
+   */
+  @Serializable
+  private data class RawWalletMetadataSnapshotV2(
+    val version: UInt,
+    val accountId: String,
+    val transactionNotes: List<RawTransactionNote> = emptyList(),
+    val tombstones: List<RawDeletedTransactionNote> = emptyList(),
+    val utxoLabels: List<RawUtxoLabel> = emptyList(),
+    val deletedUtxoLabels: List<RawDeletedUtxoLabel> = emptyList(),
+    val utxos: List<RawUtxoMetadata> = emptyList(),
+    val updatedAt: String? = null,
+  )
+
+  /**
+   * Decode-only view of a v1 or v2 snapshot. Records are kept as raw JSON and decoded one at a
+   * time, so a malformed record is skipped instead of failing the whole snapshot.
+   */
+  @Serializable
+  private data class RawWalletMetadataSnapshotRecords(
+    val accountId: String,
+    val transactionNotes: List<JsonElement> = emptyList(),
+    val tombstones: List<JsonElement> = emptyList(),
+    val utxoLabels: List<JsonElement> = emptyList(),
+    val deletedUtxoLabels: List<JsonElement> = emptyList(),
+    val utxos: List<JsonElement> = emptyList(),
+    val updatedAt: String? = null,
+  )
+
+  /** Decode-only view of [RawUtxoMetadata]; see [RawWalletMetadataSnapshotRecords]. */
+  @Serializable
+  private data class RawUtxoMetadataRecords(
+    val txid: String,
+    val vout: UInt,
+    val freezeState: JsonElement? = null,
+    val labelAssignments: List<JsonElement> = emptyList(),
   )
 
   @Serializable
@@ -900,5 +1184,41 @@ class WalletMetadataServerBackupServiceImpl(
   private data class RawDeletedTransactionNote(
     val transactionId: String,
     val deletedAt: String,
+  )
+
+  @Serializable
+  private data class RawUtxoLabel(
+    val id: String,
+    val name: String,
+    val inheritsToChange: Boolean,
+    val createdAt: String,
+    val updatedAt: String,
+  )
+
+  @Serializable
+  private data class RawDeletedUtxoLabel(
+    val labelId: String,
+    val deletedAt: String,
+  )
+
+  @Serializable
+  private data class RawUtxoMetadata(
+    val txid: String,
+    val vout: UInt,
+    val freezeState: RawUtxoFreezeState? = null,
+    val labelAssignments: List<RawUtxoLabelAssignment> = emptyList(),
+  )
+
+  @Serializable
+  private data class RawUtxoFreezeState(
+    val isFrozen: Boolean,
+    val updatedAt: String,
+  )
+
+  @Serializable
+  private data class RawUtxoLabelAssignment(
+    val labelId: String,
+    val isAssigned: Boolean,
+    val updatedAt: String,
   )
 }

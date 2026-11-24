@@ -2,11 +2,11 @@
     "module-identifier": "androidx.compose.ui:ui-text",
     "components": [
         {
-            "version": "1.10.0",
+            "version": "1.11.2",
             "variants": [
                 {
                     "artifacts": {
-                        "ui-text-metadata-1.10.0.jar": "383c7e6aeee37b896071e7c22f3f54db49332d43cd44b4f8e19576c3143c74dd"
+                        "ui-text-metadata-1.11.2.jar": "4ec9481c512ad41dd64085e63e672cf238616339bd6f890b20c1651334c361ed"
                     }
                 }
             ],

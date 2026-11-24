@@ -651,7 +651,7 @@ private fun MockDataProviderBodyModel(
   onShowSeedInput: () -> Unit,
   onSeedCopied: (String) -> Unit,
 ): DebugMenuBodyModel {
-  var refreshTrigger by remember { mutableStateOf(0) }
+  var refreshTrigger by remember { mutableIntStateOf(0) }
 
   val onConfigurationChanged: () -> Unit = {
     refreshTrigger++

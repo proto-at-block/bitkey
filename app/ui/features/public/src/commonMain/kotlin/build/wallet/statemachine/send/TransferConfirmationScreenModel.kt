@@ -114,7 +114,8 @@ data class TransferConfirmationScreenModel(
       ButtonModel(
         text = when (variant) {
           is Sell -> "Confirm"
-          PrivateWalletMigration, W3Upgrade -> if (requiresHardwareReview) "Review on Bitkey" else "Send"
+          PrivateWalletMigration -> if (requiresHardwareReview) "Review on Bitkey" else "Send"
+          W3Upgrade -> if (requiresHardwareReview) "Review on old Bitkey" else "Send with old Bitkey"
           else -> if (requiresHardwareReview) "Review on Bitkey" else "Send"
         },
         requiresBitkeyInteraction = requiresHardware,

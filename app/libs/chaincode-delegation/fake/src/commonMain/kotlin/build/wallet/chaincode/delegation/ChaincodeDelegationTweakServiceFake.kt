@@ -9,6 +9,15 @@ import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 
 class ChaincodeDelegationTweakServiceFake : ChaincodeDelegationTweakService {
+  var psbtWithTweaksAndChangeProofsResult: Result<Psbt, ChaincodeDelegationError>? = null
+
+  override suspend fun psbtWithTweaksAndChangeProofs(
+    psbt: Psbt,
+    appSpendingPrivateKey: ExtendedPrivateKey,
+    spendingKeyset: SpendingKeyset,
+    commitment: ChangeCommitmentState?,
+  ): Result<Psbt, ChaincodeDelegationError> = psbtWithTweaksAndChangeProofsResult ?: Ok(psbtMock)
+
   val psbtMock = Psbt(
     id = "psbt-id",
     base64 = "delegated-base-64",
@@ -53,6 +62,7 @@ class ChaincodeDelegationTweakServiceFake : ChaincodeDelegationTweakService {
   ): Result<Psbt, ChaincodeDelegationError> = migrationSweepPsbtWithTweaksResult
 
   fun reset() {
+    psbtWithTweaksAndChangeProofsResult = null
     psbtWithTweaksResult = Ok(psbtMock)
     psbtWithTweaksCalls.clear()
     sweepPsbtWithTweaksResult = Ok(psbtMock.copy(base64 = "sweep-tweaked-psbt"))

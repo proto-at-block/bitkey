@@ -8,6 +8,8 @@ import build.wallet.bitcoin.sync.ElectrumServer.F8eDefined
 import build.wallet.bitcoin.sync.ElectrumServer.Mempool
 import build.wallet.bitcoin.sync.ElectrumServerSetting.Default
 import build.wallet.bitcoin.sync.ElectrumServerSetting.UserDefined
+import build.wallet.testing.shouldBeErr
+import build.wallet.testing.shouldBeOk
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
@@ -64,6 +66,25 @@ class ElectrumServerSettingProviderImplTests : FunSpec({
       electrumServerSettingProviderImpl.get().test {
         awaitItem().shouldBe(UserDefined(CustomElectrumServerMock))
       }
+    }
+  }
+
+  context("setUserDefinedServer") {
+    test("persists the server and turns the preference on") {
+      electrumServerSettingProviderImpl.setUserDefinedServer(CustomElectrumServerMock).shouldBeOk()
+
+      electrumServerConfigRepositoryFake.userElectrumServerPreferenceValue.value
+        .shouldBe(ElectrumServerPreferenceValue.On(CustomElectrumServerMock))
+    }
+
+    test("returns the error when persisting fails, leaving the preference unchanged") {
+      val error = Error("db write failed")
+      electrumServerConfigRepositoryFake.storeUserPreferenceError = error
+
+      electrumServerSettingProviderImpl.setUserDefinedServer(CustomElectrumServerMock)
+        .shouldBeErr(error)
+
+      electrumServerConfigRepositoryFake.userElectrumServerPreferenceValue.value.shouldBe(null)
     }
   }
 })

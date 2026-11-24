@@ -6,7 +6,7 @@ import build.wallet.statemachine.automations.AutomaticUiTests
 import build.wallet.statemachine.automations.AutomationUnavailable
 import build.wallet.statemachine.core.BodyModel
 import build.wallet.statemachine.core.ScreenModel
-import io.kotest.assertions.failure
+import io.kotest.assertions.AssertionErrorBuilder
 import io.kotest.assertions.withClue
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -39,15 +39,15 @@ suspend fun ReceiveTurbine<ScreenModel>.advanceUntil(
         body is AutomaticUiTests -> try {
           body.automateNextPrimaryScreen()
         } catch (e: AutomationUnavailable) {
-          throw failure(e.reason)
+          AssertionErrorBuilder.fail(e.reason)
         }
         else -> {
-          throw failure("Unable to auto-advance screen with body type ${body::class.simpleName}")
+          AssertionErrorBuilder.fail("Unable to auto-advance screen with body type ${body::class.simpleName}")
         }
       }
     }
   }
-  throw failure("Coroutine completed before advancing could complete")
+  AssertionErrorBuilder.fail("Coroutine completed before advancing could complete")
 }
 
 /**

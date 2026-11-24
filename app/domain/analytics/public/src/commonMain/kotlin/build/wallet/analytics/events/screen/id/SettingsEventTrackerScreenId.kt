@@ -4,6 +4,9 @@ enum class SettingsEventTrackerScreenId : EventTrackerScreenId {
   /** The settings screen is showing */
   SETTINGS,
 
+  /** The installation-local country preference for partner services. */
+  SETTINGS_PARTNER_COUNTRY,
+
   /** The customer electrum server screen from Settings is showing  */
   SETTINGS_CUSTOM_ELECTRUM_SERVER,
 

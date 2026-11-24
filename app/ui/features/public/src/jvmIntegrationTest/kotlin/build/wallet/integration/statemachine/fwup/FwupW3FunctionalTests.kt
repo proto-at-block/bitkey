@@ -151,7 +151,7 @@ private suspend fun TestContext.navigateToSecurityHub() {
 private suspend fun TestContext.clickFirmwareUpdateRecommendation() {
   awaitUntilBody<SecurityHubBodyModel>(
     matching = {
-      it.recommendations.any { rec -> rec == UPDATE_FIRMWARE } ||
+      UPDATE_FIRMWARE in it.recommendations ||
         it.atRiskRecommendations.isNotEmpty()
     }
   ) {

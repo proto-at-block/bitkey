@@ -90,7 +90,7 @@ class FullAccountCloudSignInAndBackupUiStateMachineImpl(
           goToLearnMore = {
             uiState =
               ShowingBackupLearnMoreUiState(
-                "https://support.bitkey.world/hc/en-us/articles/18842210239764-What-is-Cloud-Recovery-and-how-does-it-work"
+                "https://support.bitkey.world/hc/articles/18842210239764-What-is-Cloud-Recovery-and-how-does-it-work"
               )
           }
         ).asScreen(props.presentationStyle)
@@ -138,7 +138,7 @@ class FullAccountCloudSignInAndBackupUiStateMachineImpl(
           },
           onContactSupport = {
             uiState = ShowingCustomerSupportUiState(
-              urlString = "https://support.bitkey.world/hc/en-us",
+              urlString = "https://support.bitkey.world/hc",
               sealedCsek = state.sealedCsek
             )
           },

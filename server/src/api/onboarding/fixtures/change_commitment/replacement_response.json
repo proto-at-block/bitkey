@@ -1,0 +1,9 @@
+{
+  "change_commitment": {
+    "root": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "range_start": 10500,
+    "range_end": 11500,
+    "leaf_version": 1,
+    "registered_at": "2026-10-05T16:05:00Z"
+  }
+}

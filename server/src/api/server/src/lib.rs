@@ -28,7 +28,7 @@ use http_server::config::Config;
 use http_server::middlewares::identifier_generator::IdentifierGenerator;
 use http_server::middlewares::wsm;
 use http_server::router::RouterBuilder;
-use http_server::swagger::SwaggerEndpoint;
+use http_server::swagger::{openapi_router, SwaggerEndpoint};
 use http_server::{config, healthcheck};
 use instrumentation::metrics::system::init_tokio_metrics;
 use instrumentation::middleware::{client_request_context, HttpMetrics};
@@ -86,7 +86,6 @@ use transaction_verification::{
 };
 use types::time::{Clock, DefaultClock};
 use userpool::userpool::UserPoolService;
-use utoipa_swagger_ui::SwaggerUi;
 use wallet_telemetry::{set_global_telemetry, METRICS_REPORTING_PERIOD_SECS};
 use wsm_rust_client::WsmClient;
 
@@ -615,6 +614,7 @@ impl BootstrapBuilder {
             self.services.privileged_action_service.clone(),
             self.services.anti_replay_repository.clone(),
             self.services.public_key_repository.clone(),
+            self.services.account_repository.clone(),
         );
 
         let mobile_pay_state = mobile_pay::routes::RouteState(
@@ -835,8 +835,8 @@ impl BootstrapBuilder {
             swagger_endpoints.push(SwaggerEndpoint::from(partnerships_state));
         }
 
-        // Swagger UI with all endpoints
-        let swagger_router = SwaggerUi::new("/docs/swagger-ui").urls(swagger_endpoints);
+        // OpenAPI documents for all endpoints
+        let swagger_router = openapi_router(swagger_endpoints);
 
         // Assemble the final API router
         let api_router = Router::new()

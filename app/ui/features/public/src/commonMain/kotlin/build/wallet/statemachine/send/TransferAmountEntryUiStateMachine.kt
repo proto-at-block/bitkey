@@ -35,10 +35,16 @@ data class TransferAmountEntryUiProps(
   val onContinueClick: (ContinueTransferParams) -> Unit,
 ) {
   sealed interface Flow {
+    /**
+     * @property onManageLockedCoins opens the list of the wallet's coins, where locked ones can be
+     * unlocked. It's offered from the sheet explaining the unlocked balance, and the sheet hides
+     * its "Manage UTXO" button while this is null.
+     */
     data class Send(
       val allowSendAll: Boolean = true,
       val minAmount: BitcoinMoney? = null,
       val maxAmount: BitcoinMoney? = null,
+      val onManageLockedCoins: (() -> Unit)? = null,
     ) : Flow
 
     data class Sell(

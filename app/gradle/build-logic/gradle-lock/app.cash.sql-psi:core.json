@@ -1,0 +1,18 @@
+{
+    "module-identifier": "app.cash.sql-psi:core",
+    "components": [
+        {
+            "version": "0.7.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "core-0.7.3.jar": "8c8cfe03be1d6d4d55dd49ddd5e184ccfd32060cef3618f68e8325ace67d2ea3"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

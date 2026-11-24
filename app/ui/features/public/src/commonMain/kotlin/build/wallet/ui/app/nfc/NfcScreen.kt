@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.Center
@@ -24,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import bitkey.account.HardwareType
 import bitkey.ui.framework_public.generated.resources.Res
 import bitkey.ui.framework_public.generated.resources.android_nfc_tap
-import bitkey.ui.framework_public.generated.resources.ios_nfc_background_standard
+import bitkey.ui.framework_public.generated.resources.ios_nfc_background
 import bitkey.ui.framework_public.generated.resources.ios_nfc_background_w1
 import build.wallet.platform.device.DevicePlatform
 import build.wallet.statemachine.core.Icon
@@ -180,7 +181,7 @@ internal fun NfcScreenInternalIos(
 
     val backgroundDrawable = when (model.hardwareType) {
       HardwareType.W1 -> Res.drawable.ios_nfc_background_w1
-      HardwareType.W3 -> Res.drawable.ios_nfc_background_standard
+      HardwareType.W3 -> Res.drawable.ios_nfc_background
     }
 
     NfcIosBackgroundLayout(
@@ -368,6 +369,7 @@ private fun NfcStatusIcon(status: NfcBodyModel.Status) {
 }
 
 @Composable
+@NonRestartableComposable
 private fun NfcStatusIndicator(status: NfcBodyModel.Status) {
   NfcStatusIcon(status = status)
 }

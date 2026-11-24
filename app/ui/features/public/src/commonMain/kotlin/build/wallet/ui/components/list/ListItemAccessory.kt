@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -162,6 +163,7 @@ internal fun ListItemAccessory(
           .loadingScrim(isLoading),
         isChecked = model.isChecked,
         isEnabled = model.isEnabled,
+        accessibilityLabel = model.accessibilityLabel,
         onClick = model.onClick
       )
   }
@@ -317,6 +319,7 @@ private fun ContactAvatarAccessory(
 private fun AnimatedCheckboxAccessory(
   isChecked: Boolean,
   isEnabled: Boolean,
+  accessibilityLabel: String?,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -361,36 +364,45 @@ private fun AnimatedCheckboxAccessory(
     }
   }
 
+  // With a label, the checkbox is its own control apart from the row's tap: its own node for
+  // screen readers, and a 48dp-tall tap area so a tap near it selects instead of hitting the row.
+  // It stays 28dp wide, so the row's text doesn't move over; a short row grows to fit its height.
+  val isOwnControl = accessibilityLabel != null
+  val control = Modifier
+    .semantics(mergeDescendants = isOwnControl) {
+      accessibilityLabel?.let { contentDescription = it }
+      role = Role.Checkbox
+      toggleableState = ToggleableState(isChecked)
+      if (!isEnabled) {
+        disabled()
+      }
+      onClick {
+        if (isEnabled) {
+          onCheckboxClick()
+        }
+        isEnabled
+      }
+    }
+    .then(
+      if (isEnabled) {
+        Modifier.pointerInput(onCheckboxClick) {
+          detectTapGestures(onTap = { onCheckboxClick() })
+        }
+      } else {
+        Modifier
+      }
+    )
+
   Box(
     modifier = modifier
-      .size(width = 28.dp, height = 20.dp),
+      .size(width = 28.dp, height = if (isOwnControl) 48.dp else 20.dp)
+      .then(if (isOwnControl) control else Modifier),
     contentAlignment = Alignment.CenterStart
   ) {
     Canvas(
       modifier = Modifier
         .size(20.dp)
-        .semantics {
-          role = Role.Checkbox
-          toggleableState = ToggleableState(isChecked)
-          if (!isEnabled) {
-            disabled()
-          }
-          onClick {
-            if (isEnabled) {
-              onCheckboxClick()
-            }
-            isEnabled
-          }
-        }
-        .then(
-          if (isEnabled) {
-            Modifier.pointerInput(onCheckboxClick) {
-              detectTapGestures(onTap = { onCheckboxClick() })
-            }
-          } else {
-            Modifier
-          }
-        )
+        .then(if (isOwnControl) Modifier else control)
     ) {
       val svgScale = size.width / CHECKBOX_SVG_SIZE
       val currentFillAlphaProgress = fillAlphaProgress.value.coerceIn(0f, 1f)

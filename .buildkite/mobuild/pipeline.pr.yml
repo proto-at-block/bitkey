@@ -1,43 +1,37 @@
+x-agents: &agents
+  xcode: 27.1.0 # routes only; Xcode is selected from .xcode-version
+
+x-retry: &retry
+  automatic:
+    - exit_status: -1  # Agent was lost
+      limit: 2
+    - exit_status: 255 # Forced agent shutdown
+      limit: 2
+
 steps:
   - label: "PR Unit Tests"
-    retry:
-      automatic:
-        - exit_status: -1  # Agent was lost
-          limit: 2
-        - exit_status: 255 # Forced agent shutdown
-          limit: 2
-    agents:
-      xcode: 26.5.0
+    retry: *retry
+    agents: *agents
     env:
-      SKIP_BUILDKITE_AGENT_CHECKOUT: "true"
-    plugins:
-      - squareup/ios-builder#v1.2.0:
-          build_action: unit
+      MACOS_ENVIRONMENT_COMPRESS_DIRECTORIES: "*.xcresult"
+    command: "./app/ios/Scripts/CI/RunTests WalletUnitTests -retry-tests-on-failure -test-iterations 3"
+    notify:
+      - github_commit_status:
+          context: "PR Unit Tests"
   - label: "PR Snapshot Tests"
-    retry:
-      automatic:
-        - exit_status: -1  # Agent was lost
-          limit: 2
-        - exit_status: 255 # Forced agent shutdown
-          limit: 2
-    agents:
-      xcode: 26.5.0
+    retry: *retry
+    agents: *agents
     env:
-      SKIP_BUILDKITE_AGENT_CHECKOUT: "true"
-    plugins:
-      - squareup/ios-builder#v1.2.0:
-          build_action: ios-snapshots
+      MACOS_ENVIRONMENT_COMPRESS_DIRECTORIES: "*.xcresult"
+    command: "./app/ios/Scripts/CI/RunTests WalletSnapshotTests"
+    notify:
+      - github_commit_status:
+          context: "PR Snapshot Tests"
   - label: "PR KMP iOS Test"
-    retry:
-      automatic:
-        - exit_status: -1  # Agent was lost
-          limit: 2
-        - exit_status: 255 # Forced agent shutdown
-          limit: 2
-    agents:
-      xcode: 26.5.0
+    retry: *retry
+    agents: *agents
     plugins:
       - squareup/macos-environment:
-          xcode_version: 26.5.0
+          xcode_version: 27.1.0
     command:
       - "./app/ios/Scripts/CI/RunKmpIosTests"

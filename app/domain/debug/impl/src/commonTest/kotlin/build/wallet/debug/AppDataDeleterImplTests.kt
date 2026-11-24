@@ -15,6 +15,7 @@ import build.wallet.availability.AuthSignatureStatus
 import build.wallet.availability.F8eAuthSignatureStatusProviderFake
 import build.wallet.bitcoin.AppPrivateKeyDaoFake
 import build.wallet.bitcoin.BitcoinNetworkType.SIGNET
+import build.wallet.bitcoin.metadata.CoinControlPreferenceFake
 import build.wallet.bitcoin.transactions.EstimatedTransactionPriority.FASTEST
 import build.wallet.bitcoin.transactions.OutgoingTransactionDetailDaoMock
 import build.wallet.bitcoin.transactions.TransactionPriorityPreferenceFake
@@ -27,6 +28,7 @@ import build.wallet.bitkey.hardware.HwAuthPublicKey
 import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.bitkey.spending.AppSpendingKeypair
 import build.wallet.bitkey.spending.AppSpendingPublicKeyMock
+import build.wallet.chaincode.delegation.ChangeCommitmentServiceFake
 import build.wallet.cloud.backup.csek.CsekDaoFake
 import build.wallet.cloud.backup.local.CloudBackupDaoFake
 import build.wallet.coachmark.CoachmarkIdentifier
@@ -54,6 +56,7 @@ import build.wallet.onboarding.OnboardingKeyboxSealedCsekDaoMock
 import build.wallet.onboarding.OnboardingKeyboxSealedSsekDaoFake
 import build.wallet.onboarding.OnboardingKeyboxStepStateDaoMock
 import build.wallet.platform.config.AppVariant
+import build.wallet.pricechart.HomeActionVisibilityPreferenceFake
 import build.wallet.recovery.DescriptorBackupVerificationDaoFake
 import build.wallet.recovery.RecoveryDaoMock
 import build.wallet.recovery.socrec.SocRecStartedChallengeDaoFake
@@ -82,6 +85,7 @@ class AppDataDeleterImplTests : FunSpec({
   val notificationTouchpointDao = NotificationTouchpointDaoMock(turbines::create)
 
   val accountService = AccountServiceFake()
+  val changeCommitmentService = ChangeCommitmentServiceFake()
   val authTokensService = AuthTokensServiceFake()
   val keyboxDao = KeyboxDaoMock(turbines::create)
   val mobilePayService = MobilePayServiceMock(turbines::create)
@@ -90,6 +94,7 @@ class AppDataDeleterImplTests : FunSpec({
     FirmwareDeviceInfoDaoMock(turbines::create)
   val firmwareMetadataDao = FirmwareMetadataDaoMock(turbines::create)
   val transactionPriorityPreference = TransactionPriorityPreferenceFake()
+  val coinControlPreference = CoinControlPreferenceFake()
   val onboardingAppKeyKeystoreFake = OnboardingAppKeyKeystoreFake()
   val onboardingKeyboxHwAuthPublicKeyDao = OnboardingKeyboxHardwareKeysDaoFake()
   val fiatCurrencyPreferenceRepository = FiatCurrencyPreferenceRepositoryMock(turbines::create)
@@ -111,11 +116,13 @@ class AppDataDeleterImplTests : FunSpec({
   )
   val descriptorBackupVerificationDao = DescriptorBackupVerificationDaoFake()
   val migrationService = MigrationServiceFake()
+  val homeActionVisibilityPreference = HomeActionVisibilityPreferenceFake()
 
   fun appDataDeleter(appVariant: AppVariant) =
     AppDataDeleterImpl(
       appVariant = appVariant,
       accountService = accountService,
+      changeCommitmentService = changeCommitmentService,
       authTokensService = authTokensService,
       gettingStartedTaskDao = gettingStartedTaskDao,
       keyboxDao = keyboxDao,
@@ -130,6 +137,7 @@ class AppDataDeleterImplTests : FunSpec({
       firmwareDeviceInfoDao = firmwareDeviceIdentifiersDao,
       firmwareMetadataDao = firmwareMetadataDao,
       transactionPriorityPreference = transactionPriorityPreference,
+      coinControlPreference = coinControlPreference,
       onboardingAppKeyKeystore = onboardingAppKeyKeystoreFake,
       fiatCurrencyPreferenceRepository = fiatCurrencyPreferenceRepository,
       bitcoinDisplayPreferenceRepository = bitcoinDisplayPreferenceRepository,
@@ -143,6 +151,7 @@ class AppDataDeleterImplTests : FunSpec({
       recoveryDao = recoveryDaoMock,
       authSignatureStatusProvider = authSignatureStatusProvider,
       hideBalancePreference = HideBalancePreferenceFake(),
+      homeActionVisibilityPreference = homeActionVisibilityPreference,
       biometricPreference = BiometricPreferenceFake(),
       inheritanceClaimsDao = InheritanceClaimsDaoFake(),
       metricTrackerService = MetricTrackerServiceFake(),
@@ -156,14 +165,17 @@ class AppDataDeleterImplTests : FunSpec({
 
   beforeTest {
     accountService.reset()
+    changeCommitmentService.reset()
     authTokensService.reset()
     onboardingKeyboxSealedCsekDao.reset()
     gettingStartedTaskDao.reset()
     transactionPriorityPreference.reset()
+    coinControlPreference.reset()
     appPrivateKeyDao.reset()
     cloudBackupDao.reset()
     securityRecommendationInteractionDao.clear()
     delayNotifyConfigurationDao.reset()
+    homeActionVisibilityPreference.clear()
     coachmarkService.defaultCoachmarks = listOf(CoachmarkIdentifier.PrivateWalletHomeCoachmark)
   }
 
@@ -192,6 +204,7 @@ class AppDataDeleterImplTests : FunSpec({
         )
       )
       transactionPriorityPreference.set(FASTEST)
+      coinControlPreference.set(true)
       socRecStartedChallengeDao.set("fake")
       authSignatureStatusProvider.updateAuthSignatureStatus(AuthSignatureStatus.Unauthenticated)
       authTokensService.setTokens(FullAccountIdMock, AccountAuthTokensMock, Global)
@@ -204,9 +217,12 @@ class AppDataDeleterImplTests : FunSpec({
         accountId = FullAccountMock.accountId,
         delayPeriodDays = 14
       )
+      homeActionVisibilityPreference.setBuyVisible(false)
+      homeActionVisibilityPreference.setSellVisible(false)
 
       appDataDeleter(variant).deleteAll()
 
+      changeCommitmentService.cacheClearCount shouldBe 1
       accountService.accountState.value.shouldBeOk(NoAccount)
       appPrivateKeyDao.asymmetricKeys.shouldBeEmpty()
       authTokensService.getTokens(FullAccountIdMock, Global).shouldBeOk(null)
@@ -221,6 +237,9 @@ class AppDataDeleterImplTests : FunSpec({
       firmwareDeviceIdentifiersDao.clearCalls.awaitItem()
       firmwareMetadataDao.clearCalls.awaitItem()
       transactionPriorityPreference.preference.shouldBeNull()
+      homeActionVisibilityPreference.isBuyVisible.value.shouldBe(true)
+      homeActionVisibilityPreference.isSellVisible.value.shouldBe(true)
+      coinControlPreference.enabled.value.shouldBe(false)
       onboardingAppKeyKeystoreFake.appKeys.shouldBeNull()
       fiatCurrencyPreferenceRepository.clearCalls.awaitItem()
       bitcoinDisplayPreferenceRepository.clearCalls?.awaitItem()

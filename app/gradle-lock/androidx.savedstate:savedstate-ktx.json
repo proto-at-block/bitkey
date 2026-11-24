@@ -2,11 +2,11 @@
     "module-identifier": "androidx.savedstate:savedstate-ktx",
     "components": [
         {
-            "version": "1.3.3",
+            "version": "1.4.0",
             "variants": [
                 {
                     "artifacts": {
-                        "savedstate-ktx-1.3.3.aar": "c4df27ba3fef3674da4c5cae64f43ff251f8f9b7507c6597e95a5b7f64860c6c"
+                        "savedstate-ktx-1.4.0.aar": "23593939446bc5a154a1e35fddd87b82f19e2adf072207f115bf29a8b431c1d3"
                     }
                 }
             ],

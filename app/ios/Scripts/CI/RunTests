@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+
+# Usage: RunTests <scheme> [extra xcodebuild args...]
+# Generates the project, then runs the scheme's tests on a fresh simulator.
+# JUnit and the .xcresult bundle are written to $ARTIFACT_DIR.
+
+set -euo pipefail
+
+scheme="$1"
+shift
+
+SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
+if [ "$scheme" = WalletUnitTests ]; then
+  bash "$SCRIPT_DIR/TestSqlCipher"
+fi
+"$SCRIPT_DIR"/BuildProject
+
+output_dir="${ARTIFACT_DIR:-build/ios-ci}"
+mkdir -p "$output_dir"
+work_dir="$(mktemp -d)"
+
+echo "--- :iphone: Creating simulator"
+sim_id="$(xcrun simctl create "$scheme" \
+  com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max \
+  com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
+trap 'xcrun simctl delete "$sim_id" || true; rm -rf "$work_dir"' EXIT
+
+echo "+++ :xcode: Testing $scheme"
+xcodebuild test \
+  -project app/ios/Wallet.xcodeproj \
+  -scheme "$scheme" \
+  -configuration Debug \
+  -destination "id=$sim_id" \
+  -derivedDataPath "$work_dir/DerivedData" \
+  -resultBundlePath "$output_dir/$scheme.xcresult" \
+  COMPILER_INDEX_STORE_ENABLE=NO \
+  "$@" \
+  2>&1 | tee "$output_dir/xcodebuild-$scheme.log" \
+  | xcbeautify --disable-colored-output --report junit --report-path "$output_dir" --junit-report-filename "$scheme.junit.xml"

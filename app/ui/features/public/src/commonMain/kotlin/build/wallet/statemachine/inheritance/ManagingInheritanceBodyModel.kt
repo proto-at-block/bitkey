@@ -93,13 +93,9 @@ data class ManagingInheritanceBodyModel(
             icon = Icon.DotInheritance,
             title = "Add a beneficiary",
             body = "Your investment is worth passing on. Add a beneficiary to ensure it stays in good hands.",
-            primaryButton = ButtonModel(
-              text = "Add",
-              size = ButtonModel.Size.Short,
-              leadingIcon = Icon.Plus,
-              onClick = onInviteClick,
-              treatment = ButtonModel.Treatment.Primary
-            ),
+            primaryButton = addBeneficiaryButton(onInviteClick),
+            // The tabs' upsells swap places, so they lay out their buttons the same way.
+            sharedLayoutButtons = listOf(acceptInviteButton(onAcceptInvitation)),
             onSecondaryClick = StandardClick { onLearnMore() },
             showIconBackground = false,
             iconTint = IconTint.Foreground
@@ -110,12 +106,8 @@ data class ManagingInheritanceBodyModel(
             icon = Icon.DotInheritance,
             title = "Become a beneficiary",
             body = "Accept an invite code from your benefactor to get started.",
-            primaryButton = ButtonModel(
-              text = "Accept invite",
-              size = ButtonModel.Size.Short,
-              onClick = StandardClick(onAcceptInvitation),
-              treatment = ButtonModel.Treatment.Primary
-            ),
+            primaryButton = acceptInviteButton(onAcceptInvitation),
+            sharedLayoutButtons = listOf(addBeneficiaryButton(onInviteClick)),
             onSecondaryClick = StandardClick { onLearnMore() },
             showIconBackground = false,
             iconTint = IconTint.Foreground
@@ -146,6 +138,7 @@ private fun SetupInheritanceUpsell(
   title: String,
   body: String,
   primaryButton: ButtonModel,
+  sharedLayoutButtons: List<ButtonModel>,
   onSecondaryClick: StandardClick,
   showIconBackground: Boolean,
   iconTint: IconTint?,
@@ -170,6 +163,7 @@ private fun SetupInheritanceUpsell(
       )
     },
     primaryButton = primaryButton,
+    sharedLayoutButtons = sharedLayoutButtons.toImmutableList(),
     secondaryButton = ButtonModel(
       text = "Learn more",
       size = ButtonModel.Size.Short,
@@ -178,3 +172,20 @@ private fun SetupInheritanceUpsell(
     )
   )
 }
+
+private fun addBeneficiaryButton(onInviteClick: StandardClick) =
+  ButtonModel(
+    text = "Add",
+    size = ButtonModel.Size.Short,
+    leadingIcon = Icon.Plus,
+    onClick = onInviteClick,
+    treatment = ButtonModel.Treatment.Primary
+  )
+
+private fun acceptInviteButton(onAcceptInvitation: () -> Unit) =
+  ButtonModel(
+    text = "Accept invite",
+    size = ButtonModel.Size.Short,
+    onClick = StandardClick(onAcceptInvitation),
+    treatment = ButtonModel.Treatment.Primary
+  )

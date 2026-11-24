@@ -23,6 +23,8 @@ interface SendAmountEntryUiStateMachine : StateMachine<SendAmountEntryUiProps, S
  * @property initialAmount - initial bitcoin transfer amount.
  * @property exchangeRates - exchange rates to use for currency conversion. We do this so we can use
  * a consistent set of exchange rates for the entire send flow.
+ * @property onManageLockedCoins - opens the coin list from the amount screen's locked balance
+ *   sheet. The sheet hides its "Manage UTXO" button while this is null.
  * @property onContinueClick - handler for proceeding with the transaction without pre-built PSBTs.
  * @property onContinueWithPreBuiltPsbts - handler for proceeding with pre-built PSBTs when the
  *   feature flag is enabled.
@@ -33,6 +35,7 @@ data class SendAmountEntryUiProps(
   val initialAmount: Money,
   val exchangeRates: ImmutableList<ExchangeRate>?,
   val allowSendAll: Boolean = true,
+  val onManageLockedCoins: (() -> Unit)? = null,
   val onContinueClick: (BitcoinTransactionSendAmount) -> Unit,
   val onContinueWithPreBuiltPsbts: (
     BitcoinTransactionSendAmount,

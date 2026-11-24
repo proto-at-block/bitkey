@@ -97,7 +97,28 @@ class FwupNfcSessionUiStateMachineImpl(
   private val hardwareConfirmationUiStateMachine: HardwareConfirmationUiStateMachine,
 ) : FwupNfcSessionUiStateMachine {
   private val secureRandom = SecureRandom()
+
+  /**
+   * Consecutive resumed delta-mode attempts that failed before transferring a single chunk.
+   * Delta chunks are written to a patch file that the device opens in `fwup_start` and deletes
+   * at boot, so if it powers down or reboots between taps it will never accept a resumed chunk.
+   * Past [MAX_CONSECUTIVE_FAILED_RESUMES] we assume that happened and restart with `fwupStart`.
+   *
+   * Normal mode isn't counted: those chunks go straight to the target slot, which the device
+   * still knows after a reboot, so failed resumes there mean a bad connection and restarting
+   * would only throw away progress.
+   */
+  private var consecutiveFailedResumes = 0
+
+  /**
+   * Every assignment also clears [consecutiveFailedResumes], so a count left over from one
+   * update attempt can't carry into the next one, including a W3 two-tap start.
+   */
   private var fwupInProgress = false
+    set(value) {
+      field = value
+      consecutiveFailedResumes = 0
+    }
 
   @Composable
   override fun model(props: FwupNfcSessionUiProps): ScreenModel {
@@ -929,8 +950,9 @@ class FwupNfcSessionUiStateMachineImpl(
     updateSequenceId: suspend (sequenceId: UInt) -> Unit,
   ): FwupTransactionResult {
     val mcuRole = mcuFwupData.mcuRole
+    val isResuming = fwupInProgress
 
-    if (!fwupInProgress) {
+    if (!isResuming) {
       // FWUP can succeed on device but fail during app confirmation,
       // causing users to retry an already-completed update. Skip if already at target.
       val currentDeviceInfo = commands.getDeviceInfo(session)
@@ -1030,6 +1052,8 @@ class FwupNfcSessionUiStateMachineImpl(
     }
 
     var sequenceId = getMcuSequenceId(mcuRole)
+    val countsFailedResumes = isResuming && mcuFwupData.fwupMode == FwupMode.Delta
+    var hasTransferredChunk = false
 
     while (sequenceId <= mcuFwupData.finalSequenceId()) {
       val off = (sequenceId * mcuFwupData.chunkSize).toInt()
@@ -1037,22 +1061,34 @@ class FwupNfcSessionUiStateMachineImpl(
       val chunk = mcuFwupData.firmware.toByteArray().copyOfRange(off, off + size)
 
       val didTransfer =
-        commands.fwupTransfer(
-          session = session,
-          sequenceId = sequenceId,
-          fwupData = chunk.toUByteList(),
-          offset = 0U,
-          fwupMode = mcuFwupData.fwupMode,
-          mcuRole = mcuRole
-        )
+        try {
+          commands.fwupTransfer(
+            session = session,
+            sequenceId = sequenceId,
+            fwupData = chunk.toUByteList(),
+            offset = 0U,
+            fwupMode = mcuFwupData.fwupMode,
+            mcuRole = mcuRole
+          )
+        } catch (error: NfcException) {
+          if (countsFailedResumes && !hasTransferredChunk && error.suggestsDeviceLostFwupState()) {
+            recordFailedResume(mcuRole)
+          }
+          throw error
+        }
 
       sequenceId += 1u
 
       // Send back the new sequence ID if it was successful so it's remembered
       // for if we lose connection and also to update the progress UI
       if (didTransfer) {
+        hasTransferredChunk = true
+        consecutiveFailedResumes = 0
         updateSequenceId(sequenceId)
       } else {
+        if (countsFailedResumes && !hasTransferredChunk) {
+          recordFailedResume(mcuRole)
+        }
         // Early return if failed to transfer
         throw NfcException.CommandError(
           message = "fwup_transfer failed for MCU $mcuRole at sequence ${sequenceId - 1u}"
@@ -1227,6 +1263,37 @@ class FwupNfcSessionUiStateMachineImpl(
     }
   }
 
+  /**
+   * Records a resumed delta-mode attempt that failed before any chunk was accepted. After
+   * [MAX_CONSECUTIVE_FAILED_RESUMES] in a row, clears [fwupInProgress] so the next attempt sends
+   * `fwupStart` again, which also resets the saved sequence ID to 0. Re-sending `fwupStart`
+   * restarts the transfer on the device, so this costs the progress already made but can't
+   * corrupt it.
+   */
+  private fun recordFailedResume(mcuRole: build.wallet.firmware.McuRole) {
+    consecutiveFailedResumes += 1
+    if (consecutiveFailedResumes >= MAX_CONSECUTIVE_FAILED_RESUMES) {
+      logWarn {
+        "FWUP resume for MCU $mcuRole failed $consecutiveFailedResumes times in a row before " +
+          "any chunk was accepted; restarting from fwupStart on the next attempt"
+      }
+      fwupInProgress = false
+    }
+  }
+
+  /**
+   * iOS session-level failures (including thermal throttling, which routes to the cooldown
+   * screen) happen on the phone side and say nothing about the device's FWUP state, so they
+   * don't count toward restarting.
+   */
+  private fun NfcException.suggestsDeviceLostFwupState(): Boolean =
+    when (this) {
+      is NfcException.IOSOnly,
+      is NfcException.CanBeRetried.SessionInvalidated,
+      -> false
+      else -> true
+    }
+
   private suspend fun getMcuSequenceId(mcuRole: build.wallet.firmware.McuRole): UInt =
     fwupDataDao.getMcuSequenceId(mcuRole)
       .logFailure { "Failed to get fwup sequence ID for MCU $mcuRole, using 0 as default." }
@@ -1239,6 +1306,9 @@ class FwupNfcSessionUiStateMachineImpl(
     fwupDataDao.setMcuSequenceId(mcuRole, sequenceId)
   }
 }
+
+/** See [FwupNfcSessionUiStateMachineImpl.recordFailedResume]. */
+private const val MAX_CONSECUTIVE_FAILED_RESUMES = 2
 
 private sealed interface FwupNfcSessionUiState {
   sealed class InSessionUiState(

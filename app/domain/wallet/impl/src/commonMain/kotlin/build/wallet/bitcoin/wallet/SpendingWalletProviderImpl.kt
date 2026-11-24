@@ -8,6 +8,7 @@ import build.wallet.bdk.bindings.BdkTxBuilderFactory
 import build.wallet.bitcoin.bdk.BdkTransactionMapper
 import build.wallet.bitcoin.bdk.BdkWalletProvider
 import build.wallet.bitcoin.bdk.BdkWalletSyncer
+import build.wallet.bitcoin.blockchain.BitcoinBlockchain
 import build.wallet.bitcoin.fees.BitcoinFeeRateEstimator
 import build.wallet.bitcoin.transactions.FeeBumpAllowShrinkingChecker
 import build.wallet.di.AppScope
@@ -30,6 +31,7 @@ class SpendingWalletProviderImpl(
   private val bdkBumpFeeTxBuilderFactory: BdkBumpFeeTxBuilderFactory,
   private val appSessionManager: AppSessionManager,
   private val bitcoinFeeRateEstimator: BitcoinFeeRateEstimator,
+  private val bitcoinBlockchain: BitcoinBlockchain,
   private val feeBumpAllowShrinkingCheckerImpl: FeeBumpAllowShrinkingChecker,
   private val accountConfigService: AccountConfigService,
   private val feeBumpVerifier: FeeBumpVerifier,
@@ -55,6 +57,7 @@ class SpendingWalletProviderImpl(
         bdkBumpFeeTxBuilderFactory = bdkBumpFeeTxBuilderFactory,
         appSessionManager = appSessionManager,
         bitcoinFeeRateEstimator = bitcoinFeeRateEstimator,
+        bitcoinBlockchain = bitcoinBlockchain,
         feeBumpAllowShrinkingChecker = feeBumpAllowShrinkingCheckerImpl,
         walletDescriptor = walletDescriptor,
         feeBumpVerifier = feeBumpVerifier,

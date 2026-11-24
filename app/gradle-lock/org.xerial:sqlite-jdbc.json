@@ -2,11 +2,11 @@
     "module-identifier": "org.xerial:sqlite-jdbc",
     "components": [
         {
-            "version": "3.45.2.0",
+            "version": "3.51.3.0",
             "variants": [
                 {
                     "artifacts": {
-                        "sqlite-jdbc-3.45.2.0.jar": "a817162384b7d9d98fd616ca880bcbf2528cf29e31393666d2df85b307b03764"
+                        "sqlite-jdbc-3.51.3.0.jar": "3684ac5e9bd893cbe68eb0ac1708343f66be829b1d2b5ab317e783d05acd5aef"
                     }
                 }
             ],

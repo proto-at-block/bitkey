@@ -15,6 +15,7 @@ import build.wallet.statemachine.recovery.lostapp.initiate.InitiatingLostAppReco
 import build.wallet.statemachine.recovery.lostapp.initiate.InitiatingLostAppRecoveryUiStateMachine
 import build.wallet.statemachine.ui.awaitBodyMock
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.nulls.shouldNotBeNull
 
 class LostAppRecoveryUiStateMachineImplTests : FunSpec({
 
@@ -52,10 +53,13 @@ class LostAppRecoveryUiStateMachineImplTests : FunSpec({
   val onRollbackCalls = turbines.create<Unit>("on rollback calls")
   val goToLiteAccountCreationCalls = turbines.create<Unit>("go to lite account creation calls")
 
+  val onImportEmergencyExitKitCalls = turbines.create<Unit>("on import EEK calls")
+
   val props = LostAppRecoveryUiProps(
     cloudBackups = emptyList(),
     activeRecovery = null,
     onRollback = { onRollbackCalls.add(Unit) },
+    onImportEmergencyExitKit = { onImportEmergencyExitKitCalls.add(Unit) },
     goToLiteAccountCreation = { goToLiteAccountCreationCalls.add(Unit) }
   )
 
@@ -63,7 +67,10 @@ class LostAppRecoveryUiStateMachineImplTests : FunSpec({
     stateMachine.test(props = props) {
       awaitBodyMock<InitiatingLostAppRecoveryUiProps>(
         id = initiatingLostAppRecoveryUiStateMachine.id
-      )
+      ) {
+        onImportEmergencyExitKit.shouldNotBeNull().invoke()
+      }
+      onImportEmergencyExitKitCalls.awaitItem()
     }
   }
 

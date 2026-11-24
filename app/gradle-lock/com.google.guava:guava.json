@@ -2,19 +2,6 @@
     "module-identifier": "com.google.guava:guava",
     "components": [
         {
-            "version": "33.3.1-jre",
-            "variants": [
-                {
-                    "artifacts": {
-                        "guava-33.3.1-jre.jar": "4bf0e2c5af8e4525c96e8fde17a4f7307f97f8478f11c4c8e35a0e3298ae4e90"
-                    }
-                }
-            ],
-            "dependency-locking-groups": [
-                "gradle-plugins[bitkey]"
-            ]
-        },
-        {
             "version": "33.4.0-jre",
             "variants": [
                 {
@@ -29,7 +16,8 @@
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath"
+                "build-classpath",
+                "gradle-plugins[bitkey]"
             ]
         }
     ]

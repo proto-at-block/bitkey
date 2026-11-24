@@ -7,7 +7,7 @@ use database::{
 };
 use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime, UtcOffset};
 use tracing::{event, instrument, Level};
 use types::recovery::trusted_contacts::TrustedContactRole;
 use types::{
@@ -523,6 +523,88 @@ impl SocialRecoveryRepository {
         }
 
         Ok(pending_invitations)
+    }
+
+    /// Scans for recovery relationships in any state whose `created_at` falls in `[start, end)`.
+    #[instrument(skip(self))]
+    pub async fn fetch_recovery_relationships_created_between(
+        &self,
+        start: &OffsetDateTime,
+        end: &OffsetDateTime,
+    ) -> Result<Vec<RecoveryRelationship>, DatabaseError> {
+        let table_name = self.get_table_name().await?;
+        let database_object = self.get_database_object();
+
+        // `created_at` is stored as an RFC 3339 UTC string and compared as a string. Fractional
+        // seconds don't sort by time against a whole second ("00:00:00.5Z" < "00:00:00Z"), so
+        // scan from a second before `start` to a second after `end` and filter exactly below.
+        let rfc3339_start = (start.to_offset(UtcOffset::UTC) - Duration::SECOND)
+            .format(&Rfc3339)
+            .map_err(|_| DatabaseError::DatetimeFormatError(database_object))?;
+        let rfc3339_end = (end.to_offset(UtcOffset::UTC) + Duration::SECOND)
+            .format(&Rfc3339)
+            .map_err(|_| DatabaseError::DatetimeFormatError(database_object))?;
+
+        let mut exclusive_start_key = None;
+        let mut relationships = Vec::new();
+
+        loop {
+            let item_output = self
+                .get_connection()
+                .client
+                .scan()
+                .table_name(table_name.clone())
+                .filter_expression("#type = :type AND created_at >= :start AND created_at < :end")
+                .expression_attribute_values(
+                    ":type",
+                    try_to_attribute_val("Relationship", database_object)?,
+                )
+                .expression_attribute_values(
+                    ":start",
+                    try_to_attribute_val(&rfc3339_start, database_object)?,
+                )
+                .expression_attribute_values(
+                    ":end",
+                    try_to_attribute_val(&rfc3339_end, database_object)?,
+                )
+                .expression_attribute_names("#type", "_SocialRecoveryRow_type")
+                .set_exclusive_start_key(exclusive_start_key.clone())
+                .send()
+                .await
+                .map_err(|err| {
+                    let service_err = err.into_service_error();
+                    event!(
+                        Level::ERROR,
+                        "Could not scan recovery relationships: {service_err:?} with message: {:?}",
+                        service_err.message()
+                    );
+                    DatabaseError::FetchError(database_object)
+                })?;
+
+            relationships.extend(
+                try_from_items::<_, SocialRecoveryRow>(
+                    item_output.items().to_owned(),
+                    database_object,
+                )?
+                .into_iter()
+                .filter_map(|r| match r {
+                    SocialRecoveryRow::Relationship(relationship) => Some(relationship),
+                    _ => None,
+                })
+                .filter(|relationship| {
+                    let created_at = relationship.common_fields().created_at;
+                    created_at >= *start && created_at < *end
+                }),
+            );
+
+            if let Some(last_evaluated_key) = item_output.last_evaluated_key() {
+                exclusive_start_key = Some(last_evaluated_key.to_owned());
+            } else {
+                break;
+            }
+        }
+
+        Ok(relationships)
     }
 
     #[instrument(skip(self))]

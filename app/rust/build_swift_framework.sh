@@ -84,15 +84,20 @@ build() {
 	)
 }
 
+# Package the Rust static library as a library XCFramework, not a framework
+# XCFramework. Swift Package Manager embeds every binary framework in the app.
+# A framework that holds a static library gets linked into the executable and
+# then embedded as an empty placeholder dylib, which carries a temporary build
+# path and differs on every build. A library XCFramework is only linked.
 lib() {
-	local framework_root=$1
+	local library_root=$1
 	shift
 	local targets=$*
 
-	mkdir -p $framework_root
+	mkdir -p "$library_root"
 	lipo \
 		-create $(printf "$BUILD_TARGET/%s/release/lib$LIB.a\n" $targets) \
-		-output $framework_root/$FRAMEWORK
+		-output "$library_root/lib$LIB.a"
 }
 
 bindgen() {
@@ -111,43 +116,19 @@ bindgen() {
 	)
 }
 
-header() {
-	local framework_headers=$1/Headers
-	mkdir -p $framework_headers
+# Each library keeps its header and module map in its own folder, because
+# Xcode copies the headers of every library XCFramework into one include folder.
+headers() {
+	local library_headers=$1/Headers/$FRAMEWORK
+	mkdir -p "$library_headers"
 
 	local swift_root=$2
-	cp $swift_root/$FRAMEWORK.h $framework_headers
+	cp "$swift_root/$FRAMEWORK.h" "$library_headers"
+	cp "$swift_root/$FRAMEWORK.modulemap" "$library_headers/module.modulemap"
 }
 
-modulemap() {
-	local framework_modules=$1/Modules
-	mkdir -p $framework_modules
-
-	local swift_root=$2
-	sed \
-		-e "s/^module/framework module/" \
-		$swift_root/$FRAMEWORK.modulemap > $framework_modules/module.modulemap
-}
-
-infoplist() {
-  local framework_root=$1
-  local plist="$framework_root/Info.plist"
-
-  if [ ! -f "$plist" ]; then
-    /usr/libexec/PlistBuddy -c "Add :CFBundleDevelopmentRegion string en" "$plist"
-    /usr/libexec/PlistBuddy -c "Add :CFBundleExecutable string $FRAMEWORK" "$plist"
-    /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string build.wallet.rust.$LIB" "$plist"
-    /usr/libexec/PlistBuddy -c "Add :CFBundleInfoDictionaryVersion string 6.0" "$plist"
-    /usr/libexec/PlistBuddy -c "Add :CFBundlePackageType string FMWK" "$plist"
-    # The following values are required. Without them, the App Store will return an "Asset validation failed" error.
-    /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.0" "$plist"
-    /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 1" "$plist"
-    /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 15.2" "$plist"
-  fi
-}
-
-framework() {
-	local framework_root=$RUST_BUILD_DIRECTORY/ios/$1/$FRAMEWORK.framework
+library() {
+	local library_root=$RUST_BUILD_DIRECTORY/ios/$1/$FRAMEWORK
 	shift
 	local targets=$*
 
@@ -155,22 +136,27 @@ framework() {
 		build $target
 	done
 
-	lib $framework_root $targets
+	rm -rf -- "$library_root"
+	lib "$library_root" $targets
 	local swift_root=$RUST_BUILD_DIRECTORY/uniffi/swift
 	bindgen $target $swift_root
-	header $framework_root $swift_root
-	modulemap $framework_root $swift_root
-	infoplist $framework_root
+	headers "$library_root" "$swift_root"
 }
 
 xcframework() {
 	local output=$RUST_BUILD_DIRECTORY/ios/$FRAMEWORK.xcframework
 
+	local args=()
+	for platform in $*; do
+		local library_root=$RUST_BUILD_DIRECTORY/ios/$platform/$FRAMEWORK
+		args+=(-library "$library_root/lib$LIB.a" -headers "$library_root/Headers")
+	done
+
 	[ -d "$output" ] && rm -rf "$output"
 	xcodebuild \
 		-create-xcframework \
-		$(printf -- "-framework $RUST_BUILD_DIRECTORY/ios/%s/$FRAMEWORK.framework\n" $*) \
-		-output $output
+		"${args[@]}" \
+		-output "$output"
 }
 
 find_root
@@ -179,15 +165,15 @@ BUILD_TARGET=$RUST_BUILD_DIRECTORY/target
 
 if [ "${IOS_SIMULATOR_ONLY:-false}" = "true" ]; then
   echo "Building iOS simulator target only"
-  framework ios-sim $(find_sim_triple)
+  library ios-sim $(find_sim_triple)
   xcframework ios-sim
 elif [ -n "${CI:-}" ]; then
   echo "Building iOS device target only"
-  framework ios aarch64-apple-ios
+  library ios aarch64-apple-ios
   xcframework ios
 else
   echo "Building iOS device and simulator targets"
-  framework ios aarch64-apple-ios
-  framework ios-sim $(find_sim_triple)
+  library ios aarch64-apple-ios
+  library ios-sim $(find_sim_triple)
   xcframework ios ios-sim
 fi

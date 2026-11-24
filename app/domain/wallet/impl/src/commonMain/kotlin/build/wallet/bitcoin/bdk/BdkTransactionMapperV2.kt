@@ -28,6 +28,10 @@ interface BdkTransactionMapperV2 {
    * Creates a [BdkUtxo] from BDK v2's [LocalOutput].
    *
    * @param localOutput The local output from BDK v2.
+   * @param isCoinbase Whether the transaction that created the output is a coinbase transaction.
    */
-  fun createUtxo(localOutput: LocalOutput): BdkUtxo
+  fun createUtxo(
+    localOutput: LocalOutput,
+    isCoinbase: Boolean,
+  ): BdkUtxo
 }

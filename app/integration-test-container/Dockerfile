@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends --no-install-su
   pkg-config \
   libssl-dev \
   protobuf-compiler \
-  openjdk-17-jdk \
+  openjdk-21-jdk \
   curl \
   unzip \
   && rm -rf /var/lib/apt/lists/*
@@ -39,7 +39,7 @@ RUN cargo install gobley-uniffi-bindgen@0.3.7
 ENV RUSTC_WRAPPER=""
 
 # Install Gradle (must match version in gradle/wrapper/gradle-wrapper.properties)
-ENV GRADLE_VERSION=9.2.1
+ENV GRADLE_VERSION=9.6.1
 ENV GRADLE_HOME=/opt/gradle
 RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip \
   && unzip /tmp/gradle.zip -d /opt \

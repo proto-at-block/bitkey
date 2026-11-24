@@ -47,6 +47,53 @@ use types::{
 };
 
 #[rstest]
+#[case(WalletTestProtocol::Legacy)]
+#[case(WalletTestProtocol::PrivateCcd)]
+#[tokio::test]
+async fn transaction_verification_rejects_inactive_signing_keyset(
+    #[case] protocol: WalletTestProtocol,
+) {
+    let (mut context, bootstrap) = gen_services().await;
+    let client = TestClient::new(bootstrap.router).await;
+    let mut fixture = setup_fixture(&mut context, &client, &bootstrap.services, protocol).await;
+    let keys = context
+        .get_authentication_keys_for_account_id(&fixture.account.id)
+        .unwrap();
+    let inactive_id = types::account::identifiers::KeysetId::gen().unwrap();
+    bootstrap
+        .services
+        .account_service
+        .create_inactive_spending_keyset(account::service::CreateInactiveSpendingKeysetInput {
+            account_id: fixture.account.id.clone(),
+            spending_keyset_id: inactive_id.clone(),
+            spending: fixture.account.active_spending_keyset().unwrap().clone(),
+        })
+        .await
+        .unwrap();
+    // Identical spending keys still cannot make an inactive keyset ID eligible for verification.
+    let recipient = fixture.wallet.next_unused_address(KeychainKind::External);
+    let psbt = build_app_signed_psbt_for_protocol(&mut fixture, recipient, 1_000, &[]);
+    let response = client
+        .initiate_transaction_verification(
+            &fixture.account.id,
+            &keys,
+            &InitiateTransactionVerificationRequest {
+                psbt: psbt.to_string(),
+                fiat_currency: USD,
+                bitcoin_display_unit: BitcoinDisplayUnit::Satoshi,
+                signing_keyset_id: inactive_id,
+                should_prompt_user: true,
+                use_bip_177: false,
+            },
+        )
+        .await;
+    assert_eq!(response.status_code, StatusCode::BAD_REQUEST);
+    assert!(response
+        .body_string
+        .contains("requires the active spending keyset"));
+}
+
+#[rstest]
 // Cases that should succeed without out-of-band verification
 #[case::never_to_always(
     TransactionVerificationPolicy::Never,

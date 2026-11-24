@@ -4,11 +4,15 @@ import bitkey.account.AccountConfigServiceFake
 import build.wallet.account.AccountServiceFake
 import build.wallet.account.AccountStatus
 import build.wallet.account.analytics.AppInstallationDaoMock
+import build.wallet.analytics.events.screen.EventTrackerHardwareBatteryInfo
 import build.wallet.analytics.events.screen.EventTrackerScreenInfo
 import build.wallet.analytics.events.screen.context.PairHardwareEventTrackerScreenIdContext
 import build.wallet.analytics.events.screen.id.PairHardwareEventTrackerScreenId
 import build.wallet.analytics.v1.Action.ACTION_APP_ACCOUNT_CREATED
 import build.wallet.analytics.v1.Action.ACTION_APP_SCREEN_IMPRESSION
+import build.wallet.analytics.v1.Action.ACTION_APP_WALLET_FUNDED
+import build.wallet.analytics.v1.Action.ACTION_HW_BATTERY_INFO
+import build.wallet.analytics.v1.HardwareBatteryInfo
 import build.wallet.bitkey.account.FullAccount
 import build.wallet.bitkey.keybox.FullAccountMock
 import build.wallet.bitkey.keybox.LiteAccountMock
@@ -30,6 +34,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldBeEmpty
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.datetime.Instant
 
 class EventTrackerImplTests : FunSpec({
   val sessionId = "session-id"
@@ -196,6 +201,39 @@ class EventTrackerImplTests : FunSpec({
 
     queuedEvent.event.action.shouldBe(ACTION_APP_SCREEN_IMPRESSION)
     queuedEvent.event.screen_id.shouldBe("HW_PAIR_INSTRUCTIONS_ACCOUNT_CREATION")
+  }
+
+  test("Tracks hardware battery info events as expected") {
+    val batteryInfo = HardwareBatteryInfo(
+      battery_level = 37.0,
+      voltage_mv = 3700,
+      current_ma = -12,
+      cycle_count = 4.5,
+      hw_serial_number = "serial",
+      firmware_version = "1.0.0"
+    )
+    eventTracker.track(EventTrackerHardwareBatteryInfo(batteryInfo = batteryInfo))
+    appScope.runCurrent()
+
+    analyticsEventQueue.queueContents shouldHaveSize 1
+    val queuedEvent = analyticsEventQueue.queueContents.first()
+
+    queuedEvent.event.action.shouldBe(ACTION_HW_BATTERY_INFO)
+    queuedEvent.event.hardware_battery_info.shouldBe(batteryInfo)
+  }
+
+  test("Uses the given event time instead of now") {
+    eventTracker.track(
+      action = ACTION_APP_WALLET_FUNDED,
+      eventTime = Instant.parse("2026-07-20T23:30:00Z")
+    )
+    appScope.runCurrent()
+
+    analyticsEventQueue.queueContents shouldHaveSize 1
+    val queuedEvent = analyticsEventQueue.queueContents.first()
+
+    queuedEvent.event.action.shouldBe(ACTION_APP_WALLET_FUNDED)
+    queuedEvent.event.event_time.shouldBe("2026-07-20T23:30:00Z")
   }
 
   test("App device ID - Android platform") {

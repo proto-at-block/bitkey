@@ -180,7 +180,7 @@ class CloudBackupHealthFunctionalTests : FunSpec({
 
 private fun namedTags(vararg tagNames: String) = tagNames.map(::NamedTag).toSet()
 
-private fun TestCase.hasNamedTag(tagName: String) = config.tags.contains(NamedTag(tagName))
+private fun TestCase.hasNamedTag(tagName: String) = config?.tags.orEmpty().contains(NamedTag(tagName))
 
 private fun RootTestWithConfigBuilder.withTags(
   vararg tagNames: String,

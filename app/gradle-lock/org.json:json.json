@@ -2,16 +2,16 @@
     "module-identifier": "org.json:json",
     "components": [
         {
-            "version": "20180813",
+            "version": "20231013",
             "variants": [
                 {
                     "artifacts": {
-                        "json-20180813.jar": "518080049ba83181914419d11a25d9bc9833a2d729b6a6e7469fa52851356da8"
+                        "json-20231013.jar": "0f18192df289114e17aa1a0d0a7f8372cc9f5c7e4f7e39adcf8906fe714fa7d3"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "gradle-plugins[app]"
+                "gradle-plugins[bitkey]"
             ]
         }
     ]

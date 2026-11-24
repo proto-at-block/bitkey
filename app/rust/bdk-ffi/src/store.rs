@@ -54,6 +54,49 @@ impl Persister {
             inner: PersistenceType::Custom(persistence).into(),
         }
     }
+
+    /// Drop every table that `bdk_wallet`'s sqlite persistence creates, so the next
+    /// `Wallet::create` on this connection starts from an empty changeset.
+    ///
+    /// Tables that belong to anyone else in the same file are left untouched. The `bdk_schemas`
+    /// bookkeeping table goes too, so the fresh wallet runs its schema migrations from scratch
+    /// instead of finding versions it never wrote. Only sqlite persisters support this.
+    pub fn reset_bdk_tables(&self) -> Result<(), PersistenceError> {
+        let lock = self.inner.lock().unwrap();
+        match &*lock {
+            PersistenceType::Sql(conn) => {
+                let conn = conn.lock().unwrap();
+                conn.execute_batch(&reset_bdk_tables_sql())?;
+                Ok(())
+            }
+            PersistenceType::Custom(_) => Err(PersistenceError::Reason {
+                error_message: "custom persistence cannot reset bdk tables".to_string(),
+            }),
+        }
+    }
+}
+
+/// `DROP TABLE` statements for every `bdk_` table, children before the tables they reference.
+fn reset_bdk_tables_sql() -> String {
+    use bdk_wallet::chain::rusqlite_impl::SCHEMAS_TABLE_NAME;
+    use bdk_wallet::chain::{keychain_txout, local_chain, tx_graph, ConfirmationBlockTime};
+    use bdk_wallet::ChangeSet as WalletChangeSet;
+
+    let tables = [
+        tx_graph::ChangeSet::<ConfirmationBlockTime>::ANCHORS_TABLE_NAME,
+        tx_graph::ChangeSet::<ConfirmationBlockTime>::TXOUTS_TABLE_NAME,
+        tx_graph::ChangeSet::<ConfirmationBlockTime>::TXS_TABLE_NAME,
+        local_chain::ChangeSet::BLOCKS_TABLE_NAME,
+        keychain_txout::ChangeSet::LAST_REVEALED_TABLE_NAME,
+        keychain_txout::ChangeSet::DERIVED_SPKS_TABLE_NAME,
+        WalletChangeSet::WALLET_TABLE_NAME,
+        SCHEMAS_TABLE_NAME,
+    ];
+    let drops: Vec<String> = tables
+        .iter()
+        .map(|table| format!("DROP TABLE IF EXISTS {table};"))
+        .collect();
+    format!("BEGIN; {} COMMIT;", drops.join(" "))
 }
 
 impl WalletPersister for PersistenceType {

@@ -2,11 +2,11 @@
     "module-identifier": "com.github.curious-odd-man:rgxgen",
     "components": [
         {
-            "version": "1.4",
+            "version": "2.0",
             "variants": [
                 {
                     "artifacts": {
-                        "rgxgen-1.4.jar": "b13b074bf04578a39100417087446648a079e2d626cd841f9794e34e68a6e8ec"
+                        "rgxgen-2.0.jar": "28df038cf2d4fdc337cbf44ff053041270ee5812b5605d9d1dfdb33ff7b8b664"
                     }
                 }
             ],

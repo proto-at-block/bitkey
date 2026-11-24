@@ -1,0 +1,23 @@
+{
+    "module-identifier": "org.jetbrains.compose.material:material-ripple-iossimulatorarm64",
+    "components": [
+        {
+            "version": "1.11.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "material-ripple-iosSimulatorArm64Main-1.11.1.klib": "b850abbc73fbf480ed700d27f0ec1b15d69bd564afdebf7f669c524348e12bd2"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "material-ripple-iossimulatorarm64-1.11.1-metadata.jar": "2ee8464896ee13c80aa69442e54c34b8c1bb39f7259bfbb045b764440f61ac37"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

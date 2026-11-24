@@ -2,11 +2,11 @@
     "module-identifier": "com.google.devtools.ksp:symbol-processing-gradle-plugin",
     "components": [
         {
-            "version": "2.2.20-2.0.4",
+            "version": "2.3.12",
             "variants": [
                 {
                     "artifacts": {
-                        "symbol-processing-gradle-plugin-2.2.20-2.0.4.jar": "bdc2011f1b8881970077d07290f8874243eccc7253f4ac0d4b5df869ba44ebd1"
+                        "symbol-processing-gradle-plugin-2.3.12.jar": "6474060b400106165474cd7c9af28db3d439245cafbfcece65267ad48921a5af"
                     }
                 }
             ],

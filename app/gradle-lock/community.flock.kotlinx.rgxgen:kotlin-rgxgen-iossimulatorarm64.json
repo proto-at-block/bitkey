@@ -1,0 +1,23 @@
+{
+    "module-identifier": "community.flock.kotlinx.rgxgen:kotlin-rgxgen-iossimulatorarm64",
+    "components": [
+        {
+            "version": "0.0.6",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-rgxgen-iossimulatorarm64-0.0.6-metadata.jar": "18b96b6bc0a04e4427d4cb4bdcedad87c01a00d07427f571f74766ea9d69caeb"
+                    }
+                },
+                {
+                    "artifacts": {
+                        "kotlin-rgxgen.klib": "4971580465cba3eb5763111c55b66228d955f950e3dfce4877a6ac792c26c4dd"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

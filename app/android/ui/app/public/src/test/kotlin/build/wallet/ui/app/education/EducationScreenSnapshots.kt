@@ -2,7 +2,7 @@ package build.wallet.ui.app.education
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import build.wallet.asProgress
@@ -21,7 +21,7 @@ class EducationScreenSnapshots : FunSpec({
   // TODO(W-5468) Enable this test once paparazzi supports gif verification
   xtest("Explainer Screen Interation") {
     paparazzi.gif(length = 6000) { // 6 seconds
-      var currentIndex by remember { mutableStateOf(0) }
+      var currentIndex by remember { mutableIntStateOf(0) }
       LaunchedEffect("Advance Explainer Screen") {
         delay(2000)
         currentIndex++

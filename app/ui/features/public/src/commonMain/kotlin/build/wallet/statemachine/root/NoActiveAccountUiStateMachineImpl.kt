@@ -19,8 +19,6 @@ import build.wallet.cloud.store.CloudStoreAccount
 import build.wallet.compose.collections.emptyImmutableList
 import build.wallet.di.ActivityScope
 import build.wallet.di.BitkeyInject
-import build.wallet.feature.flags.AgeRangeVerificationFeatureFlag
-import build.wallet.feature.isEnabled
 import build.wallet.mapResult
 import build.wallet.platform.config.AppVariant
 import build.wallet.platform.device.DeviceInfoProvider
@@ -67,7 +65,6 @@ class NoActiveAccountUiStateMachineImpl(
   private val accountService: AccountService,
   private val deviceInfoProvider: DeviceInfoProvider,
   private val ageRangeVerificationService: AgeRangeVerificationService,
-  private val ageRangeVerificationFeatureFlag: AgeRangeVerificationFeatureFlag,
   private val appVariant: AppVariant,
   private val metricTrackerService: MetricTrackerService,
   private val inAppBrowserNavigator: InAppBrowserNavigator,
@@ -100,6 +97,7 @@ class NoActiveAccountUiStateMachineImpl(
         onRollback = {
           // Data change handles this navigation.
         },
+        onImportEmergencyExitKit = null,
         goToLiteAccountCreation = props.goToLiteAccountCreation
       )
       else -> NoActiveKeyboxScreen(props)
@@ -200,6 +198,7 @@ class NoActiveAccountUiStateMachineImpl(
         cloudBackups = state.backups,
         recovery = null,
         onRollback = { uiState = State.GettingStarted },
+        onImportEmergencyExitKit = { uiState = State.EmergencyExitRecovery },
         goToLiteAccountCreation = props.goToLiteAccountCreation
       )
 
@@ -222,19 +221,16 @@ class NoActiveAccountUiStateMachineImpl(
     // Checks platform age signals before allowing account creation.
     // Incrementing [verificationAttempt] re-runs the verification (used by "Try again"
     // on the age restricted screen).
-    var verificationAttempt by remember { mutableStateOf(0) }
+    var verificationAttempt by remember { mutableIntStateOf(0) }
     var showingAgeRestrictedHelp by remember { mutableStateOf(false) }
     val result by produceState<AgeRangeVerificationResult?>(
       initialValue = null,
       key1 = verificationAttempt
     ) {
       value = null
-      // Only track the metric when the feature flag is enabled — when disabled, the service
-      // short-circuits to Allowed without performing a real platform age check, which would
-      // otherwise pollute the check-volume metric. The Emergency (EEK) variant also
-      // short-circuits the check, so it is explicitly excluded regardless of the flag.
-      val trackMetric = appVariant != AppVariant.Emergency &&
-        ageRangeVerificationFeatureFlag.isEnabled()
+      // The Emergency (EEK) variant short-circuits to Allowed without performing a real
+      // platform age check, so it is excluded to avoid polluting the check-volume metric.
+      val trackMetric = appVariant != AppVariant.Emergency
       val verificationResult = ageRangeVerificationService.verifyAgeRange()
       // Privacy: denied checks intentionally emit NO metric at all, honoring the design
       // guarantee of "no tracking of blocked users". Block rate is instead approximated from
@@ -288,6 +284,7 @@ class NoActiveAccountUiStateMachineImpl(
     cloudBackups: ImmutableList<CloudBackup>,
     recovery: Recovery.StillRecovering?,
     onRollback: () -> Unit,
+    onImportEmergencyExitKit: (() -> Unit)?,
     goToLiteAccountCreation: () -> Unit,
   ): ScreenModel =
     lostAppRecoveryUiStateMachine.model(
@@ -295,6 +292,7 @@ class NoActiveAccountUiStateMachineImpl(
         cloudBackups = cloudBackups,
         activeRecovery = recovery,
         onRollback = onRollback,
+        onImportEmergencyExitKit = onImportEmergencyExitKit,
         goToLiteAccountCreation = goToLiteAccountCreation
       )
     )

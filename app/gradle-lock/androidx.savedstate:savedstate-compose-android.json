@@ -2,11 +2,11 @@
     "module-identifier": "androidx.savedstate:savedstate-compose-android",
     "components": [
         {
-            "version": "1.3.3",
+            "version": "1.4.0",
             "variants": [
                 {
                     "artifacts": {
-                        "savedstate-compose.aar": "ec3c09338a005136697824e8ca52ebb4a51b055258e670d4bd2e1f992e32945e"
+                        "savedstate-compose.aar": "0f0ae3032d6c6eea834ee22179c8976160d09d841d30e47f53f56b1b3438774b"
                     }
                 }
             ],

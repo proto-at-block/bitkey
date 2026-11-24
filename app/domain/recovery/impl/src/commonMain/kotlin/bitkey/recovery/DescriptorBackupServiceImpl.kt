@@ -48,6 +48,7 @@ import okio.ByteString.Companion.encodeUtf8
 import kotlin.time.Duration.Companion.seconds
 
 @BitkeyInject(AppScope::class)
+@Suppress("LargeClass")
 class DescriptorBackupServiceImpl(
   private val ssekDao: SsekDao,
   private val symmetricKeyEncryptor: SymmetricKeyEncryptor,
@@ -460,11 +461,18 @@ class DescriptorBackupServiceImpl(
           privateWalletRootXpub = decryptedPrivateWalletRootXpub
         ).bind()
 
-        // Ignore the local id for comparison purposes as it is randomly created every time we
-        // call ListKeysets.
+        // Descriptor backups cover key identity and derivation material. Commitment metadata
+        // is refreshed separately and is not part of the encrypted backup.
+        val originalServerKeyset = originalKeyset.f8eSpendingKeyset
+        val parsedServerKeyset = parsedKeyset.f8eSpendingKeyset
+        val serverKeysMatch = parsedServerKeyset.keysetId == originalServerKeyset.keysetId &&
+          parsedServerKeyset.spendingPublicKey == originalServerKeyset.spendingPublicKey &&
+          parsedServerKeyset.privateWalletRootXpub == originalServerKeyset.privateWalletRootXpub
+
+        // Ignore the randomly generated local ID while checking every backed-up key.
         if (parsedKeyset.appKey != originalKeyset.appKey ||
           parsedKeyset.hardwareKey != originalKeyset.hardwareKey ||
-          parsedKeyset.f8eSpendingKeyset != originalKeyset.f8eSpendingKeyset
+          !serverKeysMatch
         ) {
           Err(VerificationFailed("Descriptor keys mismatch for keyset $keysetId.")).bind()
         }

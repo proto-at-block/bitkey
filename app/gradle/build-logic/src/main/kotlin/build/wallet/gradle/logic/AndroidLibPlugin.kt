@@ -27,7 +27,7 @@ internal class AndroidLibPlugin : Plugin<Project> {
         commonConfiguration(project)
         buildFeatures {
           // Most of the modules do not use Resources - disable by default.
-          // Resources can be enabled using `buildLogic.android {}` extension.
+          // Resources can be enabled with `buildLogic { androidResources() }`.
           androidResources = false
         }
       }

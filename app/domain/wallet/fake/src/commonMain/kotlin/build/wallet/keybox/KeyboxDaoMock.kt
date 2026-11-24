@@ -7,10 +7,12 @@ import build.wallet.bitkey.hardware.AppGlobalAuthKeyHwSignature
 import build.wallet.bitkey.hardware.HwAuthPublicKey
 import build.wallet.bitkey.keybox.Keybox
 import build.wallet.bitkey.keybox.KeyboxMock
+import build.wallet.bitkey.keybox.withNewSpendingKeyset
 import build.wallet.bitkey.spending.SpendingKeyset
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.flatMapBoth
+import com.github.michaelbull.result.get
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -92,6 +94,30 @@ class KeyboxDaoMock(
     val updated = keybox.copy(appGlobalAuthKeyHwSignature = signature)
     activeKeybox.value = Ok(updated)
     return Ok(updated)
+  }
+
+  override suspend fun updateChangeCommitmentMetadata(
+    keyboxId: String,
+    keyset: SpendingKeyset,
+  ): Result<Boolean, Error> {
+    val target = if (activeKeybox.value.get() != null) activeKeybox else onboardingKeybox
+    val current = target.value.get() ?: return Ok(false)
+    val existing = current.activeSpendingKeyset
+    val sameKeyset = current.localId == keyboxId &&
+      existing.localId == keyset.localId &&
+      existing.appKey == keyset.appKey &&
+      existing.hardwareKey == keyset.hardwareKey &&
+      existing.f8eSpendingKeyset.copy(changeCommitment = null) ==
+      keyset.f8eSpendingKeyset.copy(changeCommitment = null)
+    if (!sameKeyset) return Ok(false)
+
+    val updated = existing.copy(
+      f8eSpendingKeyset = existing.f8eSpendingKeyset.copy(
+        changeCommitment = keyset.f8eSpendingKeyset.changeCommitment
+      )
+    )
+    target.value = Ok(current.withNewSpendingKeyset(updated))
+    return Ok(true)
   }
 
   override suspend fun clear(): Result<Unit, Error> {

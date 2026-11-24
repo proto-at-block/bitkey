@@ -17,9 +17,11 @@ kotlin {
         implementation(libs.kmp.kotlin.atomicfu)
         implementation(libs.kmp.kotlin.datetime)
         implementation(projects.libs.datadogPublic)
+        implementation(projects.domain.analyticsPublic)
         implementation(projects.domain.availabilityPublic)
         implementation(projects.domain.authPublic)
         implementation(projects.domain.featureFlagPublic)
+        implementation(projects.domain.f8eClientPublic)
         implementation(projects.domain.recoveryPublic)
         implementation(projects.libs.encryptionPublic)
         implementation(projects.domain.accountPublic)
@@ -56,6 +58,7 @@ kotlin {
         implementation(projects.domain.walletFake)
         implementation(projects.domain.walletTesting)
         implementation(projects.libs.keyValueStoreFake)
+        implementation(projects.libs.loggingTesting)
         implementation(projects.libs.moneyFake)
         implementation(projects.domain.partnershipsFake)
         implementation(projects.libs.platformFake)
@@ -97,7 +100,7 @@ kotlin {
       }
     }
 
-    val androidUnitTest by getting {
+    val androidHostTest by getting {
       dependencies {
         // Add JVM native library for Android unit tests running on host
         runtimeOnly(project(":rust:bdk-ffi", configuration = "jvmRuntimeElements"))

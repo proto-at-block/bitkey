@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+#
+# Reports how close the out-of-process Kotlin/Native compiler (konanc) came to its heap limit
+# during the Xcode-driven Kotlin framework build. Prints a one-line summary on every build, and
+# raises a Buildkite warning annotation only when the compiler was close to running out.
+#
+# Usage: KonancHeapReport <gc-log-dir> <konanc heap, e.g. 10g or 10240m>
+#
+# Reads the `-Xlog:gc` files konanc wrote into <gc-log-dir> (one per compiler process). Never
+# fails: this is diagnostics, and the build's own exit status is what decides pass or fail.
+#
+# The signal is G1 full GCs. G1 normally reclaims memory concurrently and only falls back to a
+# stop-the-world full collection when it cannot keep up within the heap it has. Occupancy after a
+# full GC is live data, so the highest such value is reported as a lower bound on the peak live
+# heap. It is only a lower bound: a full GC that lands between the release framework link's
+# allocation peaks reads low, which is why the full GC count is the primary signal.
+#
+# Measured on the release link: no full GCs with room to spare (24 GiB); 1 full GC, at least 44%
+# live, at 10 GiB in October 2026; and 22 full GCs with 99.9% live at 8 GiB the night before that
+# heap ran out. A single full GC is therefore normal at the current heap, and warning on it would
+# fire every night. The thresholds below sit between today's level and the night before a failure.
+# They are not calibrated against the days in between, so expect to tune them.
+
+set -uo pipefail
+
+GC_LOG_DIR="${1:?usage: KonancHeapReport <gc-log-dir> <heap>}"
+HEAP="${2:?usage: KonancHeapReport <gc-log-dir> <heap>}"
+# Warn when either is reached.
+WARN_FULL_GCS=5
+WARN_LIVE_PERCENT=85
+
+case "$HEAP" in
+  *[gG]) HEAP_MB=$(( ${HEAP%[gG]} * 1024 )) ;;
+  *[mM]) HEAP_MB=${HEAP%[mM]} ;;
+  *)
+    echo "KonancHeapReport: unrecognised heap size '$HEAP'; skipping"
+    exit 0
+    ;;
+esac
+
+shopt -s nullglob
+LOGS=("$GC_LOG_DIR"/konanc-gc-*.log)
+if [ ${#LOGS[@]} -eq 0 ]; then
+  echo "KonancHeapReport: no konanc GC logs in $GC_LOG_DIR (all native tasks up to date or from cache?)"
+  exit 0
+fi
+
+# Output: <full GC count> <peak MB after a full GC> <peak MB before any GC>
+read -r FULL_GCS PEAK_LIVE_MB PEAK_USED_MB < <(
+  awk '
+    / Pause / && /M->[0-9]+M\(/ {
+      match($0, /[0-9]+M->[0-9]+M\(/)
+      split(substr($0, RSTART, RLENGTH - 1), a, /M->|M/)
+      if (a[1] > used) used = a[1]
+      if ($0 ~ / Pause Full /) {
+        full++
+        if (a[2] > live) live = a[2]
+      }
+    }
+    END { printf "%d %d %d\n", full, live, used }
+  ' "${LOGS[@]}"
+)
+
+LIVE_PERCENT=$(( PEAK_LIVE_MB * 100 / HEAP_MB ))
+echo "konanc heap: limit ${HEAP_MB} MB; ${FULL_GCS} full GC(s); live after full GC at least ${PEAK_LIVE_MB} MB (${LIVE_PERCENT}%); peak used ${PEAK_USED_MB} MB; ${#LOGS[@]} compiler process(es)"
+
+if [ "$FULL_GCS" -lt "$WARN_FULL_GCS" ] && [ "$LIVE_PERCENT" -lt "$WARN_LIVE_PERCENT" ]; then
+  exit 0
+fi
+
+echo "warning: konanc is close to its ${HEAP} heap limit (warns at ${WARN_FULL_GCS}+ full GCs or ${WARN_LIVE_PERCENT}%+ live after a full GC)"
+if command -v buildkite-agent >/dev/null 2>&1 && [ -n "${BUILDKITE_JOB_ID:-}" ]; then
+  buildkite-agent annotate --style warning --context konanc-heap-headroom <<EOF || echo "warning: failed to post konanc heap annotation"
+**Kotlin/Native compiler is close to its heap limit**
+
+konanc needed ${FULL_GCS} full GC(s) to stay within its ${HEAP_MB} MB heap, and the largest left at least ${PEAK_LIVE_MB} MB (${LIVE_PERCENT}%) live. This warning fires at ${WARN_FULL_GCS}+ full GCs or ${WARN_LIVE_PERCENT}%+ live. The night before the October 2026 failures it was 22 full GCs and 99.9% live. The release framework link grows with the codebase and fails with \`OutOfMemoryError: Java heap space\` once it outgrows the heap.
+
+The heap is set by \`KONANC_HEAP\` in the "Compile and embed Kotlin framework" phase of \`app/ios/project.yml\`. Raising it takes from what the 16 GiB agent has left for the Gradle daemon, xcodebuild and the OS, so check the budget described there first.
+EOF
+fi
+exit 0

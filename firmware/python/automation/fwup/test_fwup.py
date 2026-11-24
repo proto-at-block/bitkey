@@ -3,8 +3,9 @@
 A device only accepts an update to a newer version than it runs, and the
 firmware under test is at least as new as every release, so the tests that
 update start the device on an older release. Its signed application ELFs are
-expected in ``build/fwup-release``, so the suite does not clean the build
-directory first. The other suites' setup does, unless run with --skip-build.
+expected in ``build/fwup-release``, so this suite and mfg_test do not clean the
+build directory first. The other suites' setup does, unless run with
+--skip-build.
 """
 
 import json

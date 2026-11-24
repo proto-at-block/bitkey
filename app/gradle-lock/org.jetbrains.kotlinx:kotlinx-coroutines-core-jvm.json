@@ -2,6 +2,19 @@
     "module-identifier": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
     "components": [
         {
+            "version": "1.10.2",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlinx-coroutines-core-jvm-1.10.2.jar": "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        },
+        {
             "version": "1.8.0",
             "variants": [
                 {
@@ -24,7 +37,6 @@
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
                 "gradle-plugins[bitkey]"
             ]
         }

@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.lint:lint-typedef-remover",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "lint-typedef-remover-31.10.1.jar": "4a3ba3babfd79e6fc67bcef647fb4ecfeaf59b481b108f7c2eba4d1c5c6dea8e"
+                        "lint-typedef-remover-32.5.1.jar": "e281e90a6ffc831800e64517be8f1b230a6367bec226f1b0ce1a80d4573deade"
                     }
                 }
             ],

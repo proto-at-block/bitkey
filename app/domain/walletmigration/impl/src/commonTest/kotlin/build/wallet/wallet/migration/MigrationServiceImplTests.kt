@@ -9,6 +9,8 @@ import bitkey.auth.RefreshToken
 import bitkey.f8e.error.F8eError
 import bitkey.f8e.error.SpecificClientErrorMock
 import bitkey.f8e.error.code.HardwareAuthKeyAvailabilityErrorCode.HW_AUTH_PUBKEY_IN_USE
+import bitkey.recovery.DescriptorBackupError
+import bitkey.recovery.WalletMetadataServerBackupServiceFake
 import build.wallet.account.AccountServiceFake
 import build.wallet.auth.AccountAuthenticator
 import build.wallet.auth.AccountAuthenticatorMock
@@ -102,6 +104,7 @@ class MigrationServiceImplTests : FunSpec({
   val w3UpgradeCheckpointWriter = W3UpgradeCheckpointWriterIntegrationFake(w3UpgradeDao, keyboxDao)
   val ssekDao = SsekDaoFake()
   val descriptorBackupService = DescriptorBackupServiceFake()
+  val walletMetadataServerBackupService = WalletMetadataServerBackupServiceFake()
   val descriptorBackupVerificationDao = build.wallet.recovery.DescriptorBackupVerificationDaoFake()
   val listKeysetsClient = ListKeysetsF8eClientMock()
   val setActiveSpendingKeysetF8eClient = SetActiveSpendingKeysetF8eClientFake()
@@ -129,6 +132,7 @@ class MigrationServiceImplTests : FunSpec({
     ssekDao = ssekDao,
     onboardingKeyboxSealedSsekDao = onboardingKeyboxSealedSsekDao,
     descriptorBackupService = descriptorBackupService,
+    walletMetadataServerBackupService = walletMetadataServerBackupService,
     listKeysetsF8eClient = listKeysetsClient,
     setActiveSpendingKeysetF8eClient = setActiveSpendingKeysetF8eClient,
     rotateAuthKeysF8eClient = rotateAuthKeysF8eClient,
@@ -217,6 +221,7 @@ class MigrationServiceImplTests : FunSpec({
     ssekDao.reset()
     endorseTrustedContactsService.reset()
     descriptorBackupService.reset()
+    walletMetadataServerBackupService.reset()
     rotateAuthKeysF8eClient.reset()
     onboardingKeyboxSealedSsekDao.reset()
   }
@@ -1344,6 +1349,65 @@ class MigrationServiceImplTests : FunSpec({
 
     // Verify SSEK was stored
     ssekDao.get(mockSealedSsek).get().shouldBe(SsekFake)
+    // The descriptor backups moved to the new SSEK, so the metadata backup follows.
+    walletMetadataServerBackupService.recordSsekRotationCalls.shouldBe(
+      listOf(mockAccount.accountId to mockSealedSsek)
+    )
+  }
+
+  test("private wallet DescriptorBackup doesn't move the metadata backup when the descriptor upload fails") {
+    accountService.setActiveAccount(mockAccount)
+    descriptorBackupService.uploadDescriptorBackupsResult =
+      Err(DescriptorBackupError.NetworkError(RuntimeException("Network error")))
+
+    val descriptorBackupState = MigrationProgress.DescriptorBackup(
+      type = MigrationType.PrivateWalletMigration,
+      currentKeybox = mockAccount.keybox,
+      newKeyset = SpendingKeysetMock.copy(localId = "uuid-0"),
+      hwProofOfPossession = mockProofOfPossession,
+      ssek = SsekFake,
+      sealedSsek = mockSealedSsek
+    )
+
+    service.proceed(state = descriptorBackupState)
+      .shouldBeErrOfType<MigrationError.DescriptorBackupFailed>()
+
+    walletMetadataServerBackupService.recordSsekRotationCalls.shouldBe(emptyList())
+  }
+
+  test("private wallet DescriptorBackup continues when recording the SSEK rotation fails") {
+    accountService.setActiveAccount(mockAccount)
+    val newKeyset = SpendingKeysetMock.copy(
+      localId = mockAccount.keybox.activeSpendingKeyset.localId,
+      appKey = AppKeyBundleMock.spendingKey,
+      hardwareKey = mockNewHwKeys.spendingKey,
+      f8eSpendingKeyset = F8eSpendingKeysetPrivateWalletMock.copy(keysetId = "new-f8e-spending-keyset-id")
+    )
+    descriptorBackupService.uploadDescriptorBackupsResult = Ok(
+      listOf(mockAccount.keybox.activeSpendingKeyset, newKeyset)
+    )
+    walletMetadataServerBackupService.recordSsekRotationResult = Err(Error("Record failed"))
+
+    privateWalletMigrationDao.saveHardwareKey(mockNewHwKeys.spendingKey)
+    privateWalletMigrationDao.saveAppKey(AppKeyBundleMock.spendingKey)
+    privateWalletMigrationDao.saveServerKey(F8eSpendingKeysetMock)
+    privateWalletMigrationDao.saveKeysetLocalId(newKeyset.localId)
+
+    val descriptorBackupState = MigrationProgress.DescriptorBackup(
+      type = MigrationType.PrivateWalletMigration,
+      currentKeybox = mockAccount.keybox,
+      newKeyset = newKeyset,
+      hwProofOfPossession = mockProofOfPossession,
+      ssek = SsekFake,
+      sealedSsek = mockSealedSsek
+    )
+
+    service.proceed(state = descriptorBackupState)
+      .shouldBeOkOfType<MigrationProgress.ServerKeysetActivation>()
+
+    walletMetadataServerBackupService.recordSsekRotationCalls.shouldBe(
+      listOf(mockAccount.accountId to mockSealedSsek)
+    )
   }
 
   // -- Private wallet migration: resuming at CloudBackup then completing --
@@ -1710,6 +1774,10 @@ class MigrationServiceImplTests : FunSpec({
     daoState.serverKeysetActivated.shouldBe(false)
     onboardingKeyboxSealedSsekDao.get().get().shouldBe(mockSealedSsek)
     keyboxDao.activeKeybox.value.get().shouldBe(expectedKeybox)
+    // The descriptor backups moved to the W3 hardware's SSEK, so the metadata backup follows.
+    walletMetadataServerBackupService.recordSsekRotationCalls.shouldBe(
+      listOf(mockAccount.accountId to mockSealedSsek)
+    )
   }
 
   test("W3Upgrade descriptor backup keeps sealed SSEK when persisting completion fails") {

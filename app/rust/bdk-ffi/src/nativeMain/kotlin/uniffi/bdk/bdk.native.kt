@@ -2701,11 +2701,17 @@ internal object UniffiLib {
   fun uniffi_bdk_fn_constructor_electrumclient_new(
     `url`: RustBufferByValue,
     `socks5`: RustBufferByValue,
+    `timeoutSecs`: RustBufferByValue,
+    `retry`: RustBufferByValue,
+    `validateDomain`: Byte,
     uniffiCallStatus: UniffiRustCallStatus,
   ): Pointer? =
     bdk.cinterop.uniffi_bdk_fn_constructor_electrumclient_new(
       `url`,
       `socks5`,
+      `timeoutSecs`,
+      `retry`,
+      `validateDomain`,
       uniffiCallStatus
     )
 
@@ -2820,136 +2826,6 @@ internal object UniffiLib {
     bdk.cinterop.uniffi_bdk_fn_method_electrumclient_transaction_get(
       `ptr`,
       `txid`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_clone_esploraclient(
-    `ptr`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Pointer? =
-    bdk.cinterop.uniffi_bdk_fn_clone_esploraclient(
-      `ptr`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_free_esploraclient(
-    `ptr`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Unit =
-    bdk.cinterop.uniffi_bdk_fn_free_esploraclient(
-      `ptr`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_constructor_esploraclient_new(
-    `url`: RustBufferByValue,
-    `proxy`: RustBufferByValue,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Pointer? =
-    bdk.cinterop.uniffi_bdk_fn_constructor_esploraclient_new(
-      `url`,
-      `proxy`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_broadcast(
-    `ptr`: Pointer?,
-    `transaction`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Unit =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_broadcast(
-      `ptr`,
-      `transaction`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_full_scan(
-    `ptr`: Pointer?,
-    `request`: Pointer?,
-    `stopGap`: Long,
-    `parallelRequests`: Long,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Pointer? =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_full_scan(
-      `ptr`,
-      `request`,
-      `stopGap`,
-      `parallelRequests`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_get_block_hash(
-    `ptr`: Pointer?,
-    `blockHeight`: Int,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Pointer? =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_get_block_hash(
-      `ptr`,
-      `blockHeight`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_get_fee_estimates(
-    `ptr`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): RustBufferByValue =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_get_fee_estimates(
-      `ptr`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_get_height(
-    `ptr`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Int =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_get_height(
-      `ptr`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_get_tx(
-    `ptr`: Pointer?,
-    `txid`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): RustBufferByValue =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_get_tx(
-      `ptr`,
-      `txid`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_get_tx_info(
-    `ptr`: Pointer?,
-    `txid`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): RustBufferByValue =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_get_tx_info(
-      `ptr`,
-      `txid`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_get_tx_status(
-    `ptr`: Pointer?,
-    `txid`: Pointer?,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): RustBufferByValue =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_get_tx_status(
-      `ptr`,
-      `txid`,
-      uniffiCallStatus
-    )
-
-  fun uniffi_bdk_fn_method_esploraclient_sync(
-    `ptr`: Pointer?,
-    `request`: Pointer?,
-    `parallelRequests`: Long,
-    uniffiCallStatus: UniffiRustCallStatus,
-  ): Pointer? =
-    bdk.cinterop.uniffi_bdk_fn_method_esploraclient_sync(
-      `ptr`,
-      `request`,
-      `parallelRequests`,
       uniffiCallStatus
     )
 
@@ -3383,6 +3259,15 @@ internal object UniffiLib {
   ): Pointer? =
     bdk.cinterop.uniffi_bdk_fn_constructor_persister_new_sqlite(
       `path`,
+      uniffiCallStatus
+    )
+
+  fun uniffi_bdk_fn_method_persister_reset_bdk_tables(
+    `ptr`: Pointer?,
+    uniffiCallStatus: UniffiRustCallStatus,
+  ): Unit =
+    bdk.cinterop.uniffi_bdk_fn_method_persister_reset_bdk_tables(
+      `ptr`,
       uniffiCallStatus
     )
 
@@ -4864,6 +4749,17 @@ internal object UniffiLib {
       uniffiCallStatus
     )
 
+  fun uniffi_bdk_fn_method_wallet_start_sync_with_revealed_spks_and_lookahead(
+    `ptr`: Pointer?,
+    `lookahead`: Int,
+    uniffiCallStatus: UniffiRustCallStatus,
+  ): Pointer? =
+    bdk.cinterop.uniffi_bdk_fn_method_wallet_start_sync_with_revealed_spks_and_lookahead(
+      `ptr`,
+      `lookahead`,
+      uniffiCallStatus
+    )
+
   fun uniffi_bdk_fn_method_wallet_take_staged(
     `ptr`: Pointer?,
     uniffiCallStatus: UniffiRustCallStatus,
@@ -5617,33 +5513,6 @@ internal object UniffiLib {
   fun uniffi_bdk_checksum_method_electrumclient_transaction_get(): Short =
     bdk.cinterop.uniffi_bdk_checksum_method_electrumclient_transaction_get()
 
-  fun uniffi_bdk_checksum_method_esploraclient_broadcast(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_broadcast()
-
-  fun uniffi_bdk_checksum_method_esploraclient_full_scan(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_full_scan()
-
-  fun uniffi_bdk_checksum_method_esploraclient_get_block_hash(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_get_block_hash()
-
-  fun uniffi_bdk_checksum_method_esploraclient_get_fee_estimates(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_get_fee_estimates()
-
-  fun uniffi_bdk_checksum_method_esploraclient_get_height(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_get_height()
-
-  fun uniffi_bdk_checksum_method_esploraclient_get_tx(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_get_tx()
-
-  fun uniffi_bdk_checksum_method_esploraclient_get_tx_info(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_get_tx_info()
-
-  fun uniffi_bdk_checksum_method_esploraclient_get_tx_status(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_get_tx_status()
-
-  fun uniffi_bdk_checksum_method_esploraclient_sync(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_method_esploraclient_sync()
-
   fun uniffi_bdk_checksum_method_feerate_to_sat_per_kwu(): Short =
     bdk.cinterop.uniffi_bdk_checksum_method_feerate_to_sat_per_kwu()
 
@@ -5670,6 +5539,9 @@ internal object UniffiLib {
 
   fun uniffi_bdk_checksum_method_persistence_persist(): Short =
     bdk.cinterop.uniffi_bdk_checksum_method_persistence_persist()
+
+  fun uniffi_bdk_checksum_method_persister_reset_bdk_tables(): Short =
+    bdk.cinterop.uniffi_bdk_checksum_method_persister_reset_bdk_tables()
 
   fun uniffi_bdk_checksum_method_policy_as_string(): Short =
     bdk.cinterop.uniffi_bdk_checksum_method_policy_as_string()
@@ -5953,6 +5825,9 @@ internal object UniffiLib {
   fun uniffi_bdk_checksum_method_wallet_start_sync_with_revealed_spks(): Short =
     bdk.cinterop.uniffi_bdk_checksum_method_wallet_start_sync_with_revealed_spks()
 
+  fun uniffi_bdk_checksum_method_wallet_start_sync_with_revealed_spks_and_lookahead(): Short =
+    bdk.cinterop.uniffi_bdk_checksum_method_wallet_start_sync_with_revealed_spks_and_lookahead()
+
   fun uniffi_bdk_checksum_method_wallet_take_staged(): Short =
     bdk.cinterop.uniffi_bdk_checksum_method_wallet_take_staged()
 
@@ -6063,9 +5938,6 @@ internal object UniffiLib {
 
   fun uniffi_bdk_checksum_constructor_electrumclient_new(): Short =
     bdk.cinterop.uniffi_bdk_checksum_constructor_electrumclient_new()
-
-  fun uniffi_bdk_checksum_constructor_esploraclient_new(): Short =
-    bdk.cinterop.uniffi_bdk_checksum_constructor_esploraclient_new()
 
   fun uniffi_bdk_checksum_constructor_feerate_from_sat_per_kwu(): Short =
     bdk.cinterop.uniffi_bdk_checksum_constructor_feerate_from_sat_per_kwu()
@@ -9898,12 +9770,27 @@ public actual open class ElectrumClient : Disposable, ElectrumClientInterface {
   /**
    * Creates a new bdk client from a electrum_client::ElectrumApi
    * Optional: Set the proxy of the builder
+   *
+   * - `timeout_secs`: per-read/write socket timeout in seconds. `None` keeps the OS default,
+   * which usually means no timeout at all, so a stalled server blocks the caller forever.
+   * - `retry`: number of attempts per request before `electrum_client` gives up. `None` keeps
+   * the `electrum_client` default of a single attempt.
+   * - `validate_domain`: whether to validate the server certificate's domain for `ssl://` urls.
    */
-  public actual constructor(`url`: kotlin.String, `socks5`: kotlin.String?) : this(
+  public actual constructor(
+    `url`: kotlin.String,
+    `socks5`: kotlin.String?,
+    `timeoutSecs`: kotlin.UByte?,
+    `retry`: kotlin.UByte?,
+    `validateDomain`: kotlin.Boolean,
+  ) : this(
     uniffiRustCallWithError(ElectrumExceptionErrorHandler) { uniffiRustCallStatus ->
       UniffiLib.uniffi_bdk_fn_constructor_electrumclient_new(
         FfiConverterString.lower(`url`),
         FfiConverterOptionalString.lower(`socks5`),
+        FfiConverterOptionalUByte.lower(`timeoutSecs`),
+        FfiConverterOptionalUByte.lower(`retry`),
+        FfiConverterBoolean.lower(`validateDomain`),
         uniffiRustCallStatus
       )
     }!!
@@ -10221,322 +10108,6 @@ public object FfiConverterTypeElectrumClient : FfiConverter<ElectrumClient, Poin
 
   override fun write(
     value: ElectrumClient,
-    buf: ByteBuffer,
-  ) {
-    // The Rust code always expects pointers written as 8 bytes,
-    // and will fail to compile if they don't fit.
-    buf.putLong(lower(value).toLong())
-  }
-}
-
-/**
- * Wrapper around an esplora_client::BlockingClient which includes an internal in-memory transaction
- * cache to avoid re-fetching already downloaded transactions.
- */
-public actual open class EsploraClient : Disposable, EsploraClientInterface {
-  public constructor(pointer: Pointer) {
-    this.pointer = pointer
-    this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(pointer))
-  }
-
-  /**
-   * This constructor can be used to instantiate a fake object. Only used for tests. Any
-   * attempt to actually use an object constructed this way will fail as there is no
-   * connected Rust object.
-   */
-  public actual constructor(noPointer: NoPointer) {
-    this.pointer = null
-    this.cleanable = UniffiLib.CLEANER.register(this, UniffiPointerDestroyer(null))
-  }
-
-  /**
-   * Creates a new bdk client from an esplora_client::BlockingClient.
-   * Optional: Set the proxy of the builder.
-   */
-  public actual constructor(`url`: kotlin.String, `proxy`: kotlin.String?) : this(
-    uniffiRustCall { uniffiRustCallStatus ->
-      UniffiLib.uniffi_bdk_fn_constructor_esploraclient_new(
-        FfiConverterString.lower(`url`),
-        FfiConverterOptionalString.lower(`proxy`),
-        uniffiRustCallStatus
-      )
-    }!!
-  )
-
-  protected val pointer: Pointer?
-  protected val cleanable: UniffiCleaner.Cleanable
-
-  private val wasDestroyed: kotlinx.atomicfu.AtomicBoolean = kotlinx.atomicfu.atomic(false)
-  private val callCounter: kotlinx.atomicfu.AtomicLong = kotlinx.atomicfu.atomic(1L)
-
-  private val lock = kotlinx.atomicfu.locks.ReentrantLock()
-
-  private fun <T> synchronized(block: () -> T): T {
-    lock.lock()
-    try {
-      return block()
-    } finally {
-      lock.unlock()
-    }
-  }
-
-  actual override fun destroy() {
-    // Only allow a single call to this method.
-    // TODO: maybe we should log a warning if called more than once?
-    if (this.wasDestroyed.compareAndSet(false, true)) {
-      // This decrement always matches the initial count of 1 given at creation time.
-      if (this.callCounter.decrementAndGet() == 0L) {
-        cleanable.clean()
-      }
-    }
-  }
-
-  actual override fun close() {
-    synchronized { this.destroy() }
-  }
-
-  internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
-    // Check and increment the call counter, to keep the object alive.
-    // This needs a compare-and-set retry loop in case of concurrent updates.
-    do {
-      val c = this.callCounter.value
-      if (c == 0L) {
-        throw IllegalStateException("${this::class::simpleName} object has already been destroyed")
-      }
-      if (c == Long.MAX_VALUE) {
-        throw IllegalStateException("${this::class::simpleName} call counter would overflow")
-      }
-    } while (!this.callCounter.compareAndSet(c, c + 1L))
-    // Now we can safely do the method call without the pointer being freed concurrently.
-    try {
-      return block(this.uniffiClonePointer())
-    } finally {
-      // This decrement always matches the increment we performed above.
-      if (this.callCounter.decrementAndGet() == 0L) {
-        cleanable.clean()
-      }
-    }
-  }
-
-  // Use a static inner class instead of a closure so as not to accidentally
-  // capture `this` as part of the cleanable's action.
-  private class UniffiPointerDestroyer(private val pointer: Pointer?) : Disposable {
-    override fun destroy() {
-      pointer?.let { ptr ->
-        uniffiRustCall { status ->
-          UniffiLib.uniffi_bdk_fn_free_esploraclient(ptr, status)
-        }
-      }
-    }
-  }
-
-  public fun uniffiClonePointer(): Pointer {
-    return uniffiRustCall { status ->
-      UniffiLib.uniffi_bdk_fn_clone_esploraclient(pointer!!, status)
-    }!!
-  }
-
-  /**
-   * Broadcast a [`Transaction`] to Esplora.
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `broadcast`(`transaction`: Transaction) {
-    callWithPointer {
-      uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-        UniffiLib.uniffi_bdk_fn_method_esploraclient_broadcast(
-          it,
-          FfiConverterTypeTransaction.lower(`transaction`),
-          uniffiRustCallStatus
-        )
-      }
-    }
-  }
-
-  /**
-   * Scan keychain scripts for transactions against Esplora, returning an update that can be
-   * applied to the receiving structures.
-   *
-   * `request` provides the data required to perform a script-pubkey-based full scan
-   * (see [`FullScanRequest`]). The full scan for each keychain (`K`) stops after a gap of
-   * `stop_gap` script pubkeys with no associated transactions. `parallel_requests` specifies
-   * the maximum number of HTTP requests to make in parallel.
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `fullScan`(
-    `request`: FullScanRequest,
-    `stopGap`: kotlin.ULong,
-    `parallelRequests`: kotlin.ULong,
-  ): Update {
-    return FfiConverterTypeUpdate.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_full_scan(
-            it,
-            FfiConverterTypeFullScanRequest.lower(`request`),
-            FfiConverterULong.lower(`stopGap`),
-            FfiConverterULong.lower(`parallelRequests`),
-            uniffiRustCallStatus
-          )
-        }!!
-      }
-    )
-  }
-
-  /**
-   * Get the [`BlockHash`] of a specific block height.
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `getBlockHash`(`blockHeight`: kotlin.UInt): BlockHash {
-    return FfiConverterTypeBlockHash.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_get_block_hash(
-            it,
-            FfiConverterUInt.lower(`blockHeight`),
-            uniffiRustCallStatus
-          )
-        }!!
-      }
-    )
-  }
-
-  /**
-   * Get a map where the key is the confirmation target (in number of
-   * blocks) and the value is the estimated feerate (in sat/vB).
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `getFeeEstimates`(): Map<kotlin.UShort, kotlin.Double> {
-    return FfiConverterMapUShortDouble.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_get_fee_estimates(
-            it,
-            uniffiRustCallStatus
-          )
-        }
-      }
-    )
-  }
-
-  /**
-   * Get the height of the current blockchain tip.
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `getHeight`(): kotlin.UInt {
-    return FfiConverterUInt.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_get_height(
-            it,
-            uniffiRustCallStatus
-          )
-        }
-      }
-    )
-  }
-
-  /**
-   * Get a [`Transaction`] option given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `getTx`(`txid`: Txid): Transaction? {
-    return FfiConverterOptionalTypeTransaction.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_get_tx(
-            it,
-            FfiConverterTypeTxid.lower(`txid`),
-            uniffiRustCallStatus
-          )
-        }
-      }
-    )
-  }
-
-  /**
-   * Get transaction info given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `getTxInfo`(`txid`: Txid): Tx? {
-    return FfiConverterOptionalTypeTx.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_get_tx_info(
-            it,
-            FfiConverterTypeTxid.lower(`txid`),
-            uniffiRustCallStatus
-          )
-        }
-      }
-    )
-  }
-
-  /**
-   * Get the status of a [`Transaction`] given its [`Txid`].
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `getTxStatus`(`txid`: Txid): TxStatus {
-    return FfiConverterTypeTxStatus.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_get_tx_status(
-            it,
-            FfiConverterTypeTxid.lower(`txid`),
-            uniffiRustCallStatus
-          )
-        }
-      }
-    )
-  }
-
-  /**
-   * Sync a set of scripts, txids, and/or outpoints against Esplora.
-   *
-   * `request` provides the data required to perform a script-pubkey-based sync (see
-   * [`SyncRequest`]). `parallel_requests` specifies the maximum number of HTTP requests to make
-   * in parallel.
-   */
-  @Throws(EsploraException::class)
-  public actual override fun `sync`(
-    `request`: SyncRequest,
-    `parallelRequests`: kotlin.ULong,
-  ): Update {
-    return FfiConverterTypeUpdate.lift(
-      callWithPointer {
-        uniffiRustCallWithError(EsploraExceptionErrorHandler) { uniffiRustCallStatus ->
-          UniffiLib.uniffi_bdk_fn_method_esploraclient_sync(
-            it,
-            FfiConverterTypeSyncRequest.lower(`request`),
-            FfiConverterULong.lower(`parallelRequests`),
-            uniffiRustCallStatus
-          )
-        }!!
-      }
-    )
-  }
-
-  public actual companion object
-}
-
-public object FfiConverterTypeEsploraClient : FfiConverter<EsploraClient, Pointer> {
-  override fun lower(value: EsploraClient): Pointer {
-    return value.uniffiClonePointer()
-  }
-
-  override fun lift(value: Pointer): EsploraClient {
-    return EsploraClient(value)
-  }
-
-  override fun read(buf: ByteBuffer): EsploraClient {
-    // The Rust code always writes pointers as 8 bytes, and will
-    // fail to compile if they don't fit.
-    return lift(buf.getLong().toPointer())
-  }
-
-  override fun allocationSize(value: EsploraClient): ULong = 8UL
-
-  override fun write(
-    value: EsploraClient,
     buf: ByteBuffer,
   ) {
     // The Rust code always expects pointers written as 8 bytes,
@@ -11674,9 +11245,10 @@ public actual open class Mnemonic : Disposable, MnemonicInterface {
 
   public actual companion object {
     /**
-     * Construct a mnemonic given an array of bytes. Note that using weak entropy will result in a loss
-     * of funds. To ensure the entropy is generated properly, read about your operating
-     * system specific ways to generate secure random numbers.
+     * Construct a mnemonic from caller-provided entropy.
+     *
+     * This function does not generate entropy. Callers must provide cryptographically secure
+     * entropy; weak entropy can result in loss of funds.
      */
     @Throws(Bip39Exception::class)
     public actual fun `fromEntropy`(`entropy`: kotlin.ByteArray): Mnemonic {
@@ -12067,6 +11639,26 @@ public actual open class Persister : Disposable, PersisterInterface {
     return uniffiRustCall { status ->
       UniffiLib.uniffi_bdk_fn_clone_persister(pointer!!, status)
     }!!
+  }
+
+  /**
+   * Drop every table that `bdk_wallet`'s sqlite persistence creates, so the next
+   * `Wallet::create` on this connection starts from an empty changeset.
+   *
+   * Tables that belong to anyone else in the same file are left untouched. The `bdk_schemas`
+   * bookkeeping table goes too, so the fresh wallet runs its schema migrations from scratch
+   * instead of finding versions it never wrote. Only sqlite persisters support this.
+   */
+  @Throws(PersistenceException::class)
+  public actual override fun `resetBdkTables`() {
+    callWithPointer {
+      uniffiRustCallWithError(PersistenceExceptionErrorHandler) { uniffiRustCallStatus ->
+        UniffiLib.uniffi_bdk_fn_method_persister_reset_bdk_tables(
+          it,
+          uniffiRustCallStatus
+        )
+      }
+    }
   }
 
   public actual companion object {
@@ -15779,6 +15371,35 @@ public actual open class Wallet : Disposable, WalletInterface {
   }
 
   /**
+   * Create a partial [`SyncRequest`] for all revealed spks plus the next `lookahead`
+   * unrevealed spks of every keychain.
+   *
+   * This lets an incremental sync find payments to addresses this wallet never revealed, for
+   * example ones handed out by another wallet instance built from the same descriptors. When
+   * the update pays one of these scripts, the wallet's indexer reveals that keychain up to the
+   * paid index on its own, so later syncs and `reveal_next_address` move past it.
+   *
+   * `lookahead` is capped at the wallet's indexer lookahead (see the `lookahead` constructor
+   * argument). The indexer ignores outputs to scripts it has not derived, so scanning further
+   * would fetch transactions that `apply_update` then drops.
+   */
+  public actual override fun `startSyncWithRevealedSpksAndLookahead`(
+    `lookahead`: kotlin.UInt,
+  ): SyncRequestBuilder {
+    return FfiConverterTypeSyncRequestBuilder.lift(
+      callWithPointer {
+        uniffiRustCall { uniffiRustCallStatus ->
+          UniffiLib.uniffi_bdk_fn_method_wallet_start_sync_with_revealed_spks_and_lookahead(
+            it,
+            FfiConverterUInt.lower(`lookahead`),
+            uniffiRustCallStatus
+          )
+        }!!
+      }
+    )
+  }
+
+  /**
    * Take the staged [`ChangeSet`] to be persisted now (if any).
    */
   public actual override fun `takeStaged`(): ChangeSet? {
@@ -17080,44 +16701,6 @@ public object FfiConverterTypeTapScriptSigKey : FfiConverterRustBuffer<TapScript
   }
 }
 
-public object FfiConverterTypeTx : FfiConverterRustBuffer<Tx> {
-  override fun read(buf: ByteBuffer): Tx {
-    return Tx(
-      FfiConverterTypeTxid.read(buf),
-      FfiConverterInt.read(buf),
-      FfiConverterUInt.read(buf),
-      FfiConverterULong.read(buf),
-      FfiConverterULong.read(buf),
-      FfiConverterULong.read(buf),
-      FfiConverterTypeTxStatus.read(buf)
-    )
-  }
-
-  override fun allocationSize(value: Tx): ULong =
-    (
-      FfiConverterTypeTxid.allocationSize(value.`txid`) +
-        FfiConverterInt.allocationSize(value.`version`) +
-        FfiConverterUInt.allocationSize(value.`locktime`) +
-        FfiConverterULong.allocationSize(value.`size`) +
-        FfiConverterULong.allocationSize(value.`weight`) +
-        FfiConverterULong.allocationSize(value.`fee`) +
-        FfiConverterTypeTxStatus.allocationSize(value.`status`)
-    )
-
-  override fun write(
-    value: Tx,
-    buf: ByteBuffer,
-  ) {
-    FfiConverterTypeTxid.write(value.`txid`, buf)
-    FfiConverterInt.write(value.`version`, buf)
-    FfiConverterUInt.write(value.`locktime`, buf)
-    FfiConverterULong.write(value.`size`, buf)
-    FfiConverterULong.write(value.`weight`, buf)
-    FfiConverterULong.write(value.`fee`, buf)
-    FfiConverterTypeTxStatus.write(value.`status`, buf)
-  }
-}
-
 public object FfiConverterTypeTxDetails : FfiConverterRustBuffer<TxDetails> {
   override fun read(buf: ByteBuffer): TxDetails {
     return TxDetails(
@@ -17243,35 +16826,6 @@ public object FfiConverterTypeTxOut : FfiConverterRustBuffer<TxOut> {
   ) {
     FfiConverterTypeAmount.write(value.`value`, buf)
     FfiConverterTypeScript.write(value.`scriptPubkey`, buf)
-  }
-}
-
-public object FfiConverterTypeTxStatus : FfiConverterRustBuffer<TxStatus> {
-  override fun read(buf: ByteBuffer): TxStatus {
-    return TxStatus(
-      FfiConverterBoolean.read(buf),
-      FfiConverterOptionalUInt.read(buf),
-      FfiConverterOptionalTypeBlockHash.read(buf),
-      FfiConverterOptionalULong.read(buf)
-    )
-  }
-
-  override fun allocationSize(value: TxStatus): ULong =
-    (
-      FfiConverterBoolean.allocationSize(value.`confirmed`) +
-        FfiConverterOptionalUInt.allocationSize(value.`blockHeight`) +
-        FfiConverterOptionalTypeBlockHash.allocationSize(value.`blockHash`) +
-        FfiConverterOptionalULong.allocationSize(value.`blockTime`)
-    )
-
-  override fun write(
-    value: TxStatus,
-    buf: ByteBuffer,
-  ) {
-    FfiConverterBoolean.write(value.`confirmed`, buf)
-    FfiConverterOptionalUInt.write(value.`blockHeight`, buf)
-    FfiConverterOptionalTypeBlockHash.write(value.`blockHash`, buf)
-    FfiConverterOptionalULong.write(value.`blockTime`, buf)
   }
 }
 
@@ -18017,6 +17571,15 @@ public object FfiConverterTypeCreateTxError : FfiConverterRustBuffer<CreateTxExc
       23 -> CreateTxException.ForeignUtxo(
         FfiConverterString.read(buf)
       )
+      24 -> CreateTxException.TransactionNotFound(
+        FfiConverterString.read(buf)
+      )
+      25 -> CreateTxException.TransactionConfirmed(
+        FfiConverterString.read(buf)
+      )
+      26 -> CreateTxException.IrreplaceableTransaction(
+        FfiConverterString.read(buf)
+      )
       else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
     }
   }
@@ -18133,6 +17696,21 @@ public object FfiConverterTypeCreateTxError : FfiConverterRustBuffer<CreateTxExc
         // Add the size for the Int that specifies the variant plus the size needed for all fields
         4UL +
           FfiConverterString.allocationSize(value.`errorMessage`)
+      )
+      is CreateTxException.TransactionNotFound -> (
+        // Add the size for the Int that specifies the variant plus the size needed for all fields
+        4UL +
+          FfiConverterString.allocationSize(value.`txid`)
+      )
+      is CreateTxException.TransactionConfirmed -> (
+        // Add the size for the Int that specifies the variant plus the size needed for all fields
+        4UL +
+          FfiConverterString.allocationSize(value.`txid`)
+      )
+      is CreateTxException.IrreplaceableTransaction -> (
+        // Add the size for the Int that specifies the variant plus the size needed for all fields
+        4UL +
+          FfiConverterString.allocationSize(value.`txid`)
       )
     }
   }
@@ -18251,6 +17829,21 @@ public object FfiConverterTypeCreateTxError : FfiConverterRustBuffer<CreateTxExc
       is CreateTxException.ForeignUtxo -> {
         buf.putInt(23)
         FfiConverterString.write(value.`errorMessage`, buf)
+        Unit
+      }
+      is CreateTxException.TransactionNotFound -> {
+        buf.putInt(24)
+        FfiConverterString.write(value.`txid`, buf)
+        Unit
+      }
+      is CreateTxException.TransactionConfirmed -> {
+        buf.putInt(25)
+        FfiConverterString.write(value.`txid`, buf)
+        Unit
+      }
+      is CreateTxException.IrreplaceableTransaction -> {
+        buf.putInt(26)
+        FfiConverterString.write(value.`txid`, buf)
         Unit
       }
     }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -18785,201 +18378,6 @@ public object FfiConverterTypeElectrumError : FfiConverterRustBuffer<ElectrumExc
       }
       is ElectrumException.RequestAlreadyConsumed -> {
         buf.putInt(17)
-        Unit
-      }
-    }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-  }
-}
-
-public object EsploraExceptionErrorHandler : UniffiRustCallStatusErrorHandler<EsploraException> {
-  override fun lift(errorBuf: RustBufferByValue): EsploraException =
-    FfiConverterTypeEsploraError.lift(errorBuf)
-}
-
-public object FfiConverterTypeEsploraError : FfiConverterRustBuffer<EsploraException> {
-  override fun read(buf: ByteBuffer): EsploraException {
-    return when (buf.getInt()) {
-      1 -> EsploraException.Minreq(
-        FfiConverterString.read(buf)
-      )
-      2 -> EsploraException.HttpResponse(
-        FfiConverterUShort.read(buf),
-        FfiConverterString.read(buf)
-      )
-      3 -> EsploraException.Parsing(
-        FfiConverterString.read(buf)
-      )
-      4 -> EsploraException.StatusCode(
-        FfiConverterString.read(buf)
-      )
-      5 -> EsploraException.BitcoinEncoding(
-        FfiConverterString.read(buf)
-      )
-      6 -> EsploraException.HexToArray(
-        FfiConverterString.read(buf)
-      )
-      7 -> EsploraException.HexToBytes(
-        FfiConverterString.read(buf)
-      )
-      8 -> EsploraException.TransactionNotFound()
-      9 -> EsploraException.HeaderHeightNotFound(
-        FfiConverterUInt.read(buf)
-      )
-      10 -> EsploraException.HeaderHashNotFound()
-      11 -> EsploraException.InvalidHttpHeaderName(
-        FfiConverterString.read(buf)
-      )
-      12 -> EsploraException.InvalidHttpHeaderValue(
-        FfiConverterString.read(buf)
-      )
-      13 -> EsploraException.RequestAlreadyConsumed()
-      14 -> EsploraException.InvalidResponse()
-      else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
-    }
-  }
-
-  override fun allocationSize(value: EsploraException): ULong {
-    return when (value) {
-      is EsploraException.Minreq -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`errorMessage`)
-      )
-      is EsploraException.HttpResponse -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterUShort.allocationSize(value.`status`) +
-          FfiConverterString.allocationSize(value.`errorMessage`)
-      )
-      is EsploraException.Parsing -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`errorMessage`)
-      )
-      is EsploraException.StatusCode -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`errorMessage`)
-      )
-      is EsploraException.BitcoinEncoding -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`errorMessage`)
-      )
-      is EsploraException.HexToArray -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`errorMessage`)
-      )
-      is EsploraException.HexToBytes -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`errorMessage`)
-      )
-      is EsploraException.TransactionNotFound -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL
-      )
-      is EsploraException.HeaderHeightNotFound -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterUInt.allocationSize(value.`height`)
-      )
-      is EsploraException.HeaderHashNotFound -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL
-      )
-      is EsploraException.InvalidHttpHeaderName -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`name`)
-      )
-      is EsploraException.InvalidHttpHeaderValue -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL +
-          FfiConverterString.allocationSize(value.`value`)
-      )
-      is EsploraException.RequestAlreadyConsumed -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL
-      )
-      is EsploraException.InvalidResponse -> (
-        // Add the size for the Int that specifies the variant plus the size needed for all fields
-        4UL
-      )
-    }
-  }
-
-  override fun write(
-    value: EsploraException,
-    buf: ByteBuffer,
-  ) {
-    when (value) {
-      is EsploraException.Minreq -> {
-        buf.putInt(1)
-        FfiConverterString.write(value.`errorMessage`, buf)
-        Unit
-      }
-      is EsploraException.HttpResponse -> {
-        buf.putInt(2)
-        FfiConverterUShort.write(value.`status`, buf)
-        FfiConverterString.write(value.`errorMessage`, buf)
-        Unit
-      }
-      is EsploraException.Parsing -> {
-        buf.putInt(3)
-        FfiConverterString.write(value.`errorMessage`, buf)
-        Unit
-      }
-      is EsploraException.StatusCode -> {
-        buf.putInt(4)
-        FfiConverterString.write(value.`errorMessage`, buf)
-        Unit
-      }
-      is EsploraException.BitcoinEncoding -> {
-        buf.putInt(5)
-        FfiConverterString.write(value.`errorMessage`, buf)
-        Unit
-      }
-      is EsploraException.HexToArray -> {
-        buf.putInt(6)
-        FfiConverterString.write(value.`errorMessage`, buf)
-        Unit
-      }
-      is EsploraException.HexToBytes -> {
-        buf.putInt(7)
-        FfiConverterString.write(value.`errorMessage`, buf)
-        Unit
-      }
-      is EsploraException.TransactionNotFound -> {
-        buf.putInt(8)
-        Unit
-      }
-      is EsploraException.HeaderHeightNotFound -> {
-        buf.putInt(9)
-        FfiConverterUInt.write(value.`height`, buf)
-        Unit
-      }
-      is EsploraException.HeaderHashNotFound -> {
-        buf.putInt(10)
-        Unit
-      }
-      is EsploraException.InvalidHttpHeaderName -> {
-        buf.putInt(11)
-        FfiConverterString.write(value.`name`, buf)
-        Unit
-      }
-      is EsploraException.InvalidHttpHeaderValue -> {
-        buf.putInt(12)
-        FfiConverterString.write(value.`value`, buf)
-        Unit
-      }
-      is EsploraException.RequestAlreadyConsumed -> {
-        buf.putInt(13)
-        Unit
-      }
-      is EsploraException.InvalidResponse -> {
-        buf.putInt(14)
         Unit
       }
     }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -21438,6 +20836,35 @@ public object FfiConverterTypeWordCount : FfiConverterRustBuffer<WordCount> {
   }
 }
 
+public object FfiConverterOptionalUByte : FfiConverterRustBuffer<kotlin.UByte?> {
+  override fun read(buf: ByteBuffer): kotlin.UByte? {
+    if (buf.get().toInt() == 0) {
+      return null
+    }
+    return FfiConverterUByte.read(buf)
+  }
+
+  override fun allocationSize(value: kotlin.UByte?): ULong {
+    if (value == null) {
+      return 1UL
+    } else {
+      return 1UL + FfiConverterUByte.allocationSize(value)
+    }
+  }
+
+  override fun write(
+    value: kotlin.UByte?,
+    buf: ByteBuffer,
+  ) {
+    if (value == null) {
+      buf.put(0)
+    } else {
+      buf.put(1)
+      FfiConverterUByte.write(value, buf)
+    }
+  }
+}
+
 public object FfiConverterOptionalUShort : FfiConverterRustBuffer<kotlin.UShort?> {
   override fun read(buf: ByteBuffer): kotlin.UShort? {
     if (buf.get().toInt() == 0) {
@@ -22014,35 +21441,6 @@ public object FfiConverterOptionalTypeSignOptions : FfiConverterRustBuffer<SignO
     } else {
       buf.put(1)
       FfiConverterTypeSignOptions.write(value, buf)
-    }
-  }
-}
-
-public object FfiConverterOptionalTypeTx : FfiConverterRustBuffer<Tx?> {
-  override fun read(buf: ByteBuffer): Tx? {
-    if (buf.get().toInt() == 0) {
-      return null
-    }
-    return FfiConverterTypeTx.read(buf)
-  }
-
-  override fun allocationSize(value: Tx?): ULong {
-    if (value == null) {
-      return 1UL
-    } else {
-      return 1UL + FfiConverterTypeTx.allocationSize(value)
-    }
-  }
-
-  override fun write(
-    value: Tx?,
-    buf: ByteBuffer,
-  ) {
-    if (value == null) {
-      buf.put(0)
-    } else {
-      buf.put(1)
-      FfiConverterTypeTx.write(value, buf)
     }
   }
 }
@@ -22817,42 +22215,6 @@ public object FfiConverterSequenceTypePsbtFinalizeError : FfiConverterRustBuffer
     buf.putInt(value.size)
     value.iterator().forEach {
       FfiConverterTypePsbtFinalizeError.write(it, buf)
-    }
-  }
-}
-
-public object FfiConverterMapUShortDouble : FfiConverterRustBuffer<Map<kotlin.UShort, kotlin.Double>> {
-  override fun read(buf: ByteBuffer): Map<kotlin.UShort, kotlin.Double> {
-    val len = buf.getInt()
-    return buildMap<kotlin.UShort, kotlin.Double>(len) {
-      repeat(len) {
-        val k = FfiConverterUShort.read(buf)
-        val v = FfiConverterDouble.read(buf)
-        this[k] = v
-      }
-    }
-  }
-
-  override fun allocationSize(value: Map<kotlin.UShort, kotlin.Double>): ULong {
-    val spaceForMapSize = 4UL
-    val spaceForChildren = value.entries.sumOf { (k, v) ->
-      FfiConverterUShort.allocationSize(k) +
-        FfiConverterDouble.allocationSize(v)
-    }
-    return spaceForMapSize + spaceForChildren
-  }
-
-  override fun write(
-    value: Map<kotlin.UShort, kotlin.Double>,
-    buf: ByteBuffer,
-  ) {
-    buf.putInt(value.size)
-    // The parens on `(k, v)` here ensure we're calling the right method,
-    // which is important for compatibility with older android devices.
-    // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
-    value.forEach { (k, v) ->
-      FfiConverterUShort.write(k, buf)
-      FfiConverterDouble.write(v, buf)
     }
   }
 }

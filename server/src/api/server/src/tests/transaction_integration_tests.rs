@@ -36,7 +36,10 @@ use bdk_utils::{
     DescriptorKeyset, ElectrumRpcUris, TransactionBroadcasterTrait,
 };
 use external_identifier::ExternalIdentifier;
-use mobile_pay::routes::SignTransactionData;
+use mobile_pay::routes::{
+    ensure_destination_still_active, sign_sweep_for_account, Config as MobilePayConfig,
+    SignTransactionData, SignTransactionError,
+};
 use onboarding::routes::RotateSpendingKeysetRequest;
 use rstest::rstest;
 use types::{
@@ -62,9 +65,11 @@ use types::{
     },
 };
 
+use crate::tests::lib::wallet_protocol::WalletFixture;
 use crate::tests::lib::wallet_protocol::{
-    build_app_signed_psbt_for_protocol, build_sweep_psbt_for_protocol, check_finalized_psbt,
-    setup_fixture, sweep_destination_for_ccd, SweepDestination, WalletTestProtocol,
+    build_app_signed_psbt_for_protocol, build_sweep_psbt_for_protocol,
+    build_sweep_psbt_for_protocol_with_fee_overstating_inputs, check_finalized_psbt, setup_fixture,
+    sweep_destination_for_ccd, SweepDestination, WalletTestProtocol,
 };
 use crate::tests::lib::{
     create_default_account_with_private_wallet, create_inactive_spending_keyset_for_account,
@@ -72,10 +77,27 @@ use crate::tests::lib::{
 };
 use crate::tests::mobile_pay_tests::build_mobile_pay_request;
 use crate::tests::requests::axum::TestClient;
+use crate::tests::requests::Response;
 use crate::tests::{gen_services, gen_services_with_overrides, GenServiceOverrides};
-use wsm_compat::{
-    fingerprint_0_32_to_0_30, psbt_0_30_to_0_32, psbt_0_32_to_0_30, xpub_0_32_to_0_30,
+use crate::Bootstrap;
+use account::service::tests::TestAuthenticationKeys;
+use types::account::identifiers::KeysetId;
+
+use account::service::tests::create_descriptor_keys;
+use axum::response::IntoResponse;
+use errors::ApiError;
+use experimentation::claims::ExperimentationClaims;
+use mobile_pay::error::SigningError;
+use mobile_pay::routes::{
+    prepare_sweep, PrepareSweepInput, SignTransactionResponse, SweepPreparation,
 };
+use mobile_pay::signing_processor::SigningProcessor;
+use mobile_pay::signing_strategies::{PreparedSweep, SigningStrategy, SigningStrategyFactory};
+use mobile_pay::spend_rules::errors::SpendRuleCheckError;
+use onboarding::routes::CreateKeysetRequest;
+use types::account::entities::{v2::SpendingKeysetInputV2, SpendingKeysetInput};
+
+use bdk_utils::generate_electrum_rpc_uris;
 
 mock! {
     TransactionBroadcaster { }
@@ -98,6 +120,9 @@ async fn sign_transaction_test(
     broadcast_failure_mode: Option<BroadcastFailureMode>, // Should the test double return an ApiError?
     wallet_protocol: WalletTestProtocol,
 ) {
+    let expected_error_code = broadcast_failure_mode
+        .as_ref()
+        .map(BroadcastFailureMode::expected_error_code);
     let mut broadcaster_mock = MockTransactionBroadcaster::new();
     broadcaster_mock
         .expect_broadcast()
@@ -107,8 +132,12 @@ async fn sign_transaction_test(
                 ElectrumClientError::Message("Fail".to_string()),
             )),
             // Specific protocol failure to test true positive case
-            Some(BroadcastFailureMode::ElectrumDuplicateTx) => {
-                Err(BdkUtilError::TransactionAlreadyInMempoolError)
+            Some(BroadcastFailureMode::ElectrumInputAlreadySpent) => {
+                Err(BdkUtilError::TransactionInputAlreadySpentError)
+            }
+            // Another mempool transaction spends the same input
+            Some(BroadcastFailureMode::ElectrumTransactionConflict) => {
+                Err(BdkUtilError::TransactionConflictError)
             }
             // Generic protocol failure to guard against type-1 (false-positive) errors
             Some(BroadcastFailureMode::ElectrumGeneric) => {
@@ -130,16 +159,17 @@ async fn sign_transaction_test(
         .unwrap();
     let transfer_amount = 1_000;
 
-    let app_signed_psbt = if let Some(override_psbt) = override_psbt {
-        override_psbt.to_string()
+    let (app_signed_psbt, expected_wallet_debit) = if let Some(override_psbt) = override_psbt {
+        (override_psbt.to_string(), None)
     } else {
-        build_app_signed_psbt_for_protocol(
+        let psbt = build_app_signed_psbt_for_protocol(
             &mut fixture,
             gen_external_wallet_address(),
             transfer_amount,
             &with_inputs,
-        )
-        .to_string()
+        );
+        let expected_wallet_debit = transfer_amount + psbt.fee().unwrap().to_sat();
+        (psbt.to_string(), Some(expected_wallet_debit))
     };
 
     let limit = SpendingLimit {
@@ -216,11 +246,23 @@ async fn sign_transaction_test(
         actual_response.body_string
     );
 
+    if let Some(expected_error_code) = expected_error_code {
+        let body: serde_json::Value = serde_json::from_str(&actual_response.body_string).unwrap();
+        assert_eq!(
+            body["errors"][0]["code"], expected_error_code,
+            "{}",
+            actual_response.body_string
+        );
+    }
+
     // Only assert on spent amounts if we have valid mobile pay data
     if let (Some(current), Some(final_amount)) = (current_spent, final_spent) {
         if expect_broadcast {
             // Once broadcast is attempted, the spent amount remains recorded even if broadcast fails.
-            assert_eq!(final_amount.amount, current.amount + transfer_amount);
+            assert_eq!(
+                final_amount.amount,
+                current.amount + expected_wallet_debit.unwrap()
+            );
         } else {
             // If broadcast is not attempted, spent amount should remain unchanged.
             assert_eq!(final_amount.amount, current.amount);
@@ -284,7 +326,7 @@ async fn sign_transaction_test(
     true,
     Some(BroadcastFailureMode::ElectrumGeneric)
 )]
-#[case::test_sign_transaction_fail_broadcast_duplicate_tx(
+#[case::test_sign_transaction_fail_broadcast_input_already_spent(
     false,
     vec![OutPoint {
         txid: Txid::from_str("2f00e1e8466c18ee5044c1868bc985a566b46559384f6bde00ffbd7e46fe456c").unwrap(),
@@ -293,7 +335,18 @@ async fn sign_transaction_test(
     None,
     StatusCode::CONFLICT,
     true,
-    Some(BroadcastFailureMode::ElectrumDuplicateTx)
+    Some(BroadcastFailureMode::ElectrumInputAlreadySpent)
+)]
+#[case::test_sign_transaction_fail_broadcast_transaction_conflict(
+    false,
+    vec![OutPoint {
+        txid: Txid::from_str("2f00e1e8466c18ee5044c1868bc985a566b46559384f6bde00ffbd7e46fe456c").unwrap(),
+        vout: 0,
+    }],
+    None,
+    StatusCode::CONFLICT,
+    true,
+    Some(BroadcastFailureMode::ElectrumTransactionConflict)
 )]
 #[tokio::test]
 async fn test_sign_transaction(
@@ -372,7 +425,7 @@ async fn test_sign_transaction(
     true,
     Some(BroadcastFailureMode::ElectrumGeneric)
 )]
-#[case::test_sign_transaction_fail_broadcast_duplicate_tx(
+#[case::test_sign_transaction_fail_broadcast_input_already_spent(
     false,
     vec![OutPoint {
         txid: Txid::from_str("61bad0730512d6e729284b63bc55879ed5e7bcf3a9224c4f3038fdb03bd91036").unwrap(),
@@ -381,7 +434,18 @@ async fn test_sign_transaction(
     None,
     StatusCode::CONFLICT,
     true,
-    Some(BroadcastFailureMode::ElectrumDuplicateTx)
+    Some(BroadcastFailureMode::ElectrumInputAlreadySpent)
+)]
+#[case::test_sign_transaction_fail_broadcast_transaction_conflict(
+    false,
+    vec![OutPoint {
+        txid: Txid::from_str("61bad0730512d6e729284b63bc55879ed5e7bcf3a9224c4f3038fdb03bd91036").unwrap(),
+        vout: 5,
+    }],
+    None,
+    StatusCode::CONFLICT,
+    true,
+    Some(BroadcastFailureMode::ElectrumTransactionConflict)
 )]
 #[tokio::test]
 async fn test_sign_transaction_private_ccd(
@@ -469,6 +533,7 @@ async fn test_failed_broadcast_remains_counted_against_spending_limit(
         transfer_amount,
         &[],
     );
+    let expected_wallet_debit = transfer_amount + psbt.fee().unwrap().to_sat();
     let txid = psbt.unsigned_tx.compute_txid();
     if prepopulate_cache {
         bootstrap
@@ -517,7 +582,7 @@ async fn test_failed_broadcast_remains_counted_against_spending_limit(
         .unwrap()
         .spent
         .amount;
-    assert_eq!(spent_after_failure, current_spent + transfer_amount);
+    assert_eq!(spent_after_failure, current_spent + expected_wallet_debit);
     assert!(bootstrap
         .services
         .signed_psbt_cache_service
@@ -545,7 +610,7 @@ async fn test_failed_broadcast_remains_counted_against_spending_limit(
         .unwrap()
         .spent
         .amount;
-    assert_eq!(spent_after_success, current_spent + transfer_amount);
+    assert_eq!(spent_after_success, current_spent + expected_wallet_debit);
 }
 
 #[rstest]
@@ -598,6 +663,7 @@ async fn test_orphaned_cache_entry_does_not_skip_spending_record(
         transfer_amount,
         &[],
     );
+    let expected_wallet_debit = transfer_amount + app_signed_psbt.fee().unwrap().to_sat();
     bootstrap
         .services
         .signed_psbt_cache_service
@@ -640,7 +706,7 @@ async fn test_orphaned_cache_entry_does_not_skip_spending_record(
         .unwrap()
         .spent
         .amount;
-    assert_eq!(final_spent, current_spent + transfer_amount);
+    assert_eq!(final_spent, current_spent + expected_wallet_debit);
 }
 
 async fn sign_transaction_with_transaction_verification_test(
@@ -953,8 +1019,23 @@ async fn test_sign_transaction_with_transaction_verification_private_ccd(
 #[derive(Debug)]
 enum BroadcastFailureMode {
     Generic,
-    ElectrumDuplicateTx,
+    ElectrumInputAlreadySpent,
+    ElectrumTransactionConflict,
     ElectrumGeneric,
+}
+
+impl BroadcastFailureMode {
+    /// The exact `errors[0].code` the endpoint must return. The 409 codes must differ from the
+    /// generic `CONFLICT` and from each other, so the app can tell them apart.
+    fn expected_error_code(&self) -> &'static str {
+        match self {
+            BroadcastFailureMode::Generic | BroadcastFailureMode::ElectrumGeneric => {
+                "INTERNAL_SERVER_ERROR"
+            }
+            BroadcastFailureMode::ElectrumInputAlreadySpent => "TRANSACTION_INPUT_ALREADY_SPENT",
+            BroadcastFailureMode::ElectrumTransactionConflict => "TRANSACTION_CONFLICT",
+        }
+    }
 }
 
 async fn spend_limit_transaction_test(
@@ -1189,17 +1270,9 @@ async fn bypass_mobile_spend_limit_for_sweep_test(
     source_protocol: WalletTestProtocol,
     dest_protocol: WalletTestProtocol,
 ) {
-    let mut broadcaster_mock = MockTransactionBroadcaster::new();
-    broadcaster_mock
-        .expect_broadcast()
-        .times(if expected_status == StatusCode::OK {
-            1
-        } else {
-            0
-        })
-        .returning(|_, _, _| Ok(()));
-
-    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_mock));
+    // The server returns the signed sweep and never broadcasts it (the app
+    // does), whether or not the request is accepted.
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
     let (mut context, bootstrap) = gen_services_with_overrides(overrides).await;
     let client = TestClient::new(bootstrap.router).await;
 
@@ -1887,10 +1960,7 @@ async fn test_sign_psbt_v2_happy_path() {
                 origin: Some(ref origin),
                 xkey,
                 ..
-            }) => HwAccountLevelDescriptorPublicKeys::new(
-                fingerprint_0_32_to_0_30(origin.0).expect("Unable to convert fingerprint to 0.30"),
-                xpub_0_32_to_0_30(xkey).expect("Unable to convert XPub to 0.30"),
-            ),
+            }) => HwAccountLevelDescriptorPublicKeys::new(origin.0, xkey),
             _ => panic!("Unsupported"),
         };
 
@@ -1908,31 +1978,20 @@ async fn test_sign_psbt_v2_happy_path() {
             _ => panic!("Expected XPub descriptor"),
         };
 
-        let psbt =
-            UntweakedPsbt::new(psbt_0_32_to_0_30(&psbt).expect("Unable to convert PSBT to 0.30"))
-                .with_source_wallet_tweaks(&Keyset {
-                    hw_descriptor_public_keys: HwAccountLevelDescriptorPublicKeys::new(
-                        hw_descriptor_public_keys.root_fingerprint(),
-                        hw_descriptor_public_keys.account_xpub(),
-                    ),
-                    server_root_xpub: xpub_0_32_to_0_30(predefined_server_root_xpub(
-                        keyset.network,
-                        keyset.server_pub,
-                    ))
-                    .expect("Unable to convert XPub to 0.30"),
-                    app_account_xpub_with_origin: XpubWithOrigin {
-                        fingerprint: fingerprint_0_32_to_0_30(
-                            predefined_keys.app_root_xprv.fingerprint(&Secp256k1::new()),
-                        )
-                        .expect("Unable to convert fingerprint to 0.30"),
-                        xpub: xpub_0_32_to_0_30(app_account_xpub)
-                            .expect("Unable to convert XPub to 0.30"),
-                    },
-                })
-                .unwrap()
-                .into_psbt();
-
-        let mut psbt = psbt_0_30_to_0_32(&psbt).expect("Unable to convert PSBT to 0.32");
+        let mut psbt = UntweakedPsbt::new(psbt)
+            .with_source_wallet_tweaks(&Keyset {
+                hw_descriptor_public_keys: HwAccountLevelDescriptorPublicKeys::new(
+                    hw_descriptor_public_keys.root_fingerprint(),
+                    hw_descriptor_public_keys.account_xpub(),
+                ),
+                server_root_xpub: predefined_server_root_xpub(keyset.network, keyset.server_pub),
+                app_account_xpub_with_origin: XpubWithOrigin {
+                    fingerprint: predefined_keys.app_root_xprv.fingerprint(&Secp256k1::new()),
+                    xpub: app_account_xpub,
+                },
+            })
+            .unwrap()
+            .into_psbt();
         wallet.sign(&mut psbt, SignOptions::default()).unwrap();
 
         psbt
@@ -1951,4 +2010,1134 @@ async fn test_sign_psbt_v2_happy_path() {
 
     assert_eq!(response.status_code, StatusCode::OK);
     check_finalized_psbt(response.body, &wallet);
+}
+
+// -----------------------------------------------------------------------------
+// Sweep co-signing: "prepare once" and "sign one".
+// -----------------------------------------------------------------------------
+
+/// Base64 for the PSBT magic plus an empty unsigned-tx record. It decodes, but
+/// it is not a valid PSBT, so parsing fails.
+pub(super) const MALFORMED_PSBT: &str = "cHNidP8BAAA=";
+
+fn broadcaster_expecting(times: usize) -> MockTransactionBroadcaster {
+    let mut broadcaster_mock = MockTransactionBroadcaster::new();
+    broadcaster_mock
+        .expect_broadcast()
+        .times(times)
+        .returning(|_, _, _| Ok(()));
+    broadcaster_mock
+}
+
+/// An account whose original keyset (from the fixture) is now inactive and is
+/// the sweep source, and whose active keyset (the sweep destination) is a new
+/// keyset of `dest_protocol`.
+pub(super) struct SweepTestAccount {
+    pub(super) bootstrap: Bootstrap,
+    pub(super) client: TestClient,
+    pub(super) fixture: WalletFixture,
+    keys: TestAuthenticationKeys,
+    pub(super) source_keyset_id: KeysetId,
+    pub(super) destination_keyset_id: KeysetId,
+    destination_xpubs: (DescriptorPublicKey, DescriptorPublicKey),
+}
+
+/// Same account setup as `bypass_mobile_spend_limit_for_sweep_test`.
+pub(super) async fn setup_sweep_test_account(
+    overrides: GenServiceOverrides,
+    source_protocol: WalletTestProtocol,
+    dest_protocol: WalletTestProtocol,
+) -> SweepTestAccount {
+    let (mut context, bootstrap) = gen_services_with_overrides(overrides).await;
+    let client = TestClient::new(bootstrap.router.clone()).await;
+
+    let fixture = setup_fixture(&mut context, &client, &bootstrap.services, source_protocol).await;
+
+    let keys = context
+        .get_authentication_keys_for_account_id(&fixture.account.id)
+        .expect("Keys not found");
+    let source_keyset_id = fixture.account.active_keyset_id.clone();
+    let (destination_keyset_id, destination_xpubs) = create_inactive_spending_keyset_for_account(
+        &context,
+        &client,
+        &fixture.account.id,
+        Network::BitcoinSignet,
+        dest_protocol,
+    )
+    .await;
+
+    let dest_backup = match dest_protocol {
+        WalletTestProtocol::Legacy => DescriptorBackup::Legacy {
+            keyset_id: destination_keyset_id.clone(),
+            sealed_descriptor: Default::default(),
+        },
+        WalletTestProtocol::PrivateCcd => DescriptorBackup::Private {
+            keyset_id: destination_keyset_id.clone(),
+            sealed_descriptor: Default::default(),
+            sealed_server_root_xpub: Default::default(),
+        },
+    };
+
+    let response = client
+        .update_descriptor_backups(
+            &fixture.account.id.to_string(),
+            &DescriptorBackupsSet {
+                wrapped_ssek: vec![],
+                descriptor_backups: vec![dest_backup],
+            },
+            Some(&keys),
+        )
+        .await;
+    assert_eq!(
+        response.status_code,
+        StatusCode::OK,
+        "{}",
+        response.body_string
+    );
+
+    let response = client
+        .rotate_to_spending_keyset(
+            &fixture.account.id.to_string(),
+            &destination_keyset_id.to_string(),
+            &RotateSpendingKeysetRequest {},
+            &keys,
+        )
+        .await;
+    assert_eq!(
+        response.status_code,
+        StatusCode::OK,
+        "{}",
+        response.body_string
+    );
+
+    SweepTestAccount {
+        bootstrap,
+        client,
+        fixture,
+        keys,
+        source_keyset_id,
+        destination_keyset_id,
+        destination_xpubs,
+    }
+}
+
+// Characterization tests. They pin today's status and full response body on
+// the sweep error paths that the prepare-once / sign-one split moves. They were
+// added before the refactor and must not be edited by it.
+
+#[rstest]
+#[case::legacy_source(WalletTestProtocol::Legacy)]
+#[case::private_source(WalletTestProtocol::PrivateCcd)]
+#[tokio::test]
+async fn sweep_malformed_psbt_characterization(#[case] protocol: WalletTestProtocol) {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let setup = setup_sweep_test_account(overrides, protocol, protocol).await;
+
+    let response = setup
+        .client
+        .sign_transaction_with_keyset(
+            &setup.fixture.account.id,
+            &setup.source_keyset_id,
+            &SignTransactionData {
+                psbt: MALFORMED_PSBT.to_string(),
+                ..Default::default()
+            },
+        )
+        .await;
+
+    assert_eq!(
+        response.status_code,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        response.body_string
+    );
+    assert_eq!(
+        response.body_string,
+        r#"{"errors":[{"category":"INVALID_REQUEST_ERROR","code":"BAD_REQUEST","detail":"error in internal PSBT data structure"}]}"#
+    );
+}
+
+#[tokio::test]
+async fn sweep_private_to_legacy_characterization() {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(
+        overrides,
+        WalletTestProtocol::PrivateCcd,
+        WalletTestProtocol::Legacy,
+    )
+    .await;
+
+    // A well-formed sweep PSBT, so the only fault is the keyset combination.
+    let psbt = build_sweep_psbt_for_protocol(
+        &mut setup.fixture,
+        SweepDestination::External(gen_external_wallet_address().address),
+    );
+
+    let response = setup
+        .client
+        .sign_transaction_with_keyset(
+            &setup.fixture.account.id,
+            &setup.source_keyset_id,
+            &SignTransactionData {
+                psbt: psbt.to_string(),
+                ..Default::default()
+            },
+        )
+        .await;
+
+    assert_eq!(
+        response.status_code,
+        StatusCode::CONFLICT,
+        "{}",
+        response.body_string
+    );
+    assert_eq!(
+        response.body_string,
+        r#"{"errors":[{"category":"INVALID_REQUEST_ERROR","code":"CONFLICT","detail":"Conflicting keyset type"}]}"#
+    );
+}
+
+#[tokio::test]
+async fn sweep_unknown_keyset_characterization() {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let (mut context, bootstrap) = gen_services_with_overrides(overrides).await;
+    let client = TestClient::new(bootstrap.router.clone()).await;
+    let mut fixture = setup_fixture(
+        &mut context,
+        &client,
+        &bootstrap.services,
+        WalletTestProtocol::Legacy,
+    )
+    .await;
+
+    // A well-formed sweep PSBT, so the only fault is the unknown keyset.
+    let psbt = build_sweep_psbt_for_protocol(
+        &mut fixture,
+        SweepDestination::External(gen_external_wallet_address().address),
+    );
+    let unknown_keyset_id = KeysetId::gen().expect("Failed to generate keyset id");
+
+    let response = client
+        .sign_transaction_with_keyset(
+            &fixture.account.id,
+            &unknown_keyset_id,
+            &SignTransactionData {
+                psbt: psbt.to_string(),
+                ..Default::default()
+            },
+        )
+        .await;
+
+    assert_eq!(
+        response.status_code,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{}",
+        response.body_string
+    );
+    assert_eq!(
+        response.body_string,
+        format!(
+            r#"{{"errors":[{{"category":"API_ERROR","code":"INTERNAL_SERVER_ERROR","detail":"Account doesn't have requested keyset: {unknown_keyset_id}"}}]}}"#
+        )
+    );
+}
+
+// Tests for prepare once / sign one.
+
+fn assert_send_sync<T: Send + Sync>() {}
+
+/// The prepared value can be shared across async tasks.
+#[test]
+fn prepared_sweep_is_send_and_sync() {
+    assert_send_sync::<PreparedSweep>();
+}
+
+fn test_experimentation_claims(account_id: &AccountId) -> ExperimentationClaims {
+    ExperimentationClaims {
+        account_id: Some(account_id.to_string()),
+        app_installation_id: None,
+        app_version: None,
+        firmware_version: None,
+        os_type: None,
+        os_version: None,
+        device_region: None,
+        hardware_type: None,
+    }
+}
+
+/// Calls the public prepare function for a sweep from the setup's source
+/// keyset and expects a value that can sign.
+pub(super) async fn prepare_ready_sweep(setup: &SweepTestAccount) -> PreparedSweep {
+    let services = &setup.bootstrap.services;
+    let preparation = prepare_sweep(PrepareSweepInput {
+        account_id: &setup.fixture.account.id,
+        keyset_id: &setup.source_keyset_id,
+        account_service: &services.account_service,
+        privileged_action_service: &services.privileged_action_service,
+        feature_flags_service: &services.feature_flags_service,
+        experimentation_claims: &test_experimentation_claims(&setup.fixture.account.id),
+        wsm_client: services.wsm_client.clone(),
+        transaction_broadcaster: services.broadcaster.clone(),
+        screener_service: services.screener_service.clone(),
+    })
+    .await
+    .expect("prepare_sweep failed");
+
+    match preparation {
+        SweepPreparation::Ready(prepared) => *prepared,
+        SweepPreparation::Pending(_) => panic!("expected a ready sweep, got Pending"),
+    }
+}
+
+/// A sweep PSBT from the source fixture that pays the setup's destination
+/// keyset. For a legacy destination it pays receive address `index`; for a
+/// private (CCD) destination it pays the CCD sweep address, which is always
+/// the first index.
+pub(super) async fn destination_sweep_psbt(setup: &mut SweepTestAccount, index: u32) -> Psbt {
+    destination_sweep_psbt_with_fee_overstating_inputs(setup, index, 5, 0).await
+}
+
+/// Like [`destination_sweep_psbt`], with the fee rate in sat/vB. A different
+/// fee rate gives a different transaction, which is the only way to get more
+/// than one distinct sweep to a private (CCD) destination.
+pub(super) async fn destination_sweep_psbt_with_fee(
+    setup: &mut SweepTestAccount,
+    index: u32,
+    sat_per_vb: u64,
+) -> Psbt {
+    destination_sweep_psbt_with_fee_overstating_inputs(setup, index, sat_per_vb, 0).await
+}
+
+/// Like [`destination_sweep_psbt`], with the first input's value raised by
+/// `extra_input_sats` (see `build_sweep_psbt_for_protocol_with_fee_overstating_inputs`).
+pub(super) async fn destination_sweep_psbt_overstating_inputs(
+    setup: &mut SweepTestAccount,
+    index: u32,
+    extra_input_sats: u64,
+) -> Psbt {
+    destination_sweep_psbt_with_fee_overstating_inputs(setup, index, 5, extra_input_sats).await
+}
+
+/// Both of the above at once: the fee rate in sat/vB, and the first input's
+/// value raised by `extra_input_sats` (zero leaves it alone).
+pub(super) async fn destination_sweep_psbt_with_fee_overstating_inputs(
+    setup: &mut SweepTestAccount,
+    index: u32,
+    sat_per_vb: u64,
+    extra_input_sats: u64,
+) -> Psbt {
+    let account = setup
+        .bootstrap
+        .services
+        .account_service
+        .fetch_full_account(FetchAccountInput {
+            account_id: &setup.fixture.account.id,
+        })
+        .await
+        .unwrap();
+    let destination_keyset = account
+        .spending_keysets
+        .get(&setup.destination_keyset_id)
+        .expect("destination keyset not found");
+
+    match destination_keyset {
+        SpendingKeyset::LegacyMultiSig(keyset) => {
+            let descriptor_keyset: DescriptorKeyset = keyset.to_owned().into();
+            // Unsynced: the address is derived from the descriptor alone.
+            let wallet = descriptor_keyset
+                .generate_wallet(false, &default_electrum_rpc_uris())
+                .unwrap();
+            build_sweep_psbt_for_protocol_with_fee_overstating_inputs(
+                &mut setup.fixture,
+                SweepDestination::External(
+                    wallet.peek_address(KeychainKind::External, index).address,
+                ),
+                sat_per_vb,
+                extra_input_sats,
+            )
+        }
+        SpendingKeyset::PrivateMultiSig(keyset) => {
+            assert_eq!(index, 0, "the CCD sweep address is always the first index");
+            let (app_xpub, hw_xpub) = setup.destination_xpubs.clone();
+            // Same steps as bypass_mobile_spend_limit_for_sweep_test.
+            let server_root_xpub = predefined_server_root_xpub(keyset.network, keyset.server_pub);
+            let server_dpub = {
+                let unhardened_path = DerivationPath::from_str("m/84/1/0").unwrap();
+                let derived_xpub = server_root_xpub
+                    .derive_pub(&Secp256k1::new(), &unhardened_path)
+                    .expect("derived server xpub");
+                let origin = (server_root_xpub.fingerprint(), unhardened_path);
+                DescriptorPublicKey::XPub(DescriptorXKey {
+                    origin: Some(origin),
+                    xkey: derived_xpub,
+                    derivation_path: DerivationPath::default(),
+                    wildcard: Wildcard::Unhardened,
+                })
+            };
+            let descriptor_keyset = DescriptorKeyset::new(
+                keyset.network.into(),
+                app_xpub.clone(),
+                hw_xpub.clone(),
+                server_dpub,
+            );
+            let wallet = Wallet::create_single(
+                descriptor_keyset
+                    .receiving()
+                    .into_multisig_descriptor()
+                    .unwrap(),
+            )
+            .network(keyset.network.into())
+            .create_wallet_no_persist()
+            .unwrap();
+
+            let sweep_address = wallet.peek_address(KeychainKind::External, 0).address;
+            let destination =
+                sweep_destination_for_ccd(app_xpub, hw_xpub, server_root_xpub, sweep_address);
+            build_sweep_psbt_for_protocol_with_fee_overstating_inputs(
+                &mut setup.fixture,
+                destination,
+                sat_per_vb,
+                extra_input_sats,
+            )
+        }
+    }
+}
+
+/// Creates a new keyset of `protocol` and makes it the active keyset.
+///
+/// Unlike `create_inactive_spending_keyset_for_account`, this keeps the
+/// descriptor backups that are already stored, because the server only
+/// accepts a backup set that is a superset of the stored one. That helper
+/// replaces the set, which fails when the account already has a backup.
+pub(super) async fn create_and_activate_keyset(
+    setup: &SweepTestAccount,
+    protocol: WalletTestProtocol,
+) -> KeysetId {
+    let account_id = &setup.fixture.account.id;
+    let network = Network::BitcoinSignet;
+    let (_, app_dpub) = create_descriptor_keys(network);
+    let (_, hw_dpub) = create_descriptor_keys(network);
+
+    let (keyset_id, backup) = match protocol {
+        WalletTestProtocol::Legacy => {
+            let response = setup
+                .client
+                .create_keyset(
+                    &account_id.to_string(),
+                    &CreateKeysetRequest {
+                        spending: SpendingKeysetInput {
+                            network: network.into(),
+                            app: app_dpub,
+                            hardware: hw_dpub,
+                        },
+                    },
+                )
+                .await;
+            assert_eq!(
+                response.status_code,
+                StatusCode::OK,
+                "{}",
+                response.body_string
+            );
+            let keyset_id = response.body.unwrap().keyset_id;
+            (
+                keyset_id.clone(),
+                DescriptorBackup::Legacy {
+                    keyset_id,
+                    sealed_descriptor: Default::default(),
+                },
+            )
+        }
+        WalletTestProtocol::PrivateCcd => {
+            let (DescriptorPublicKey::XPub(app_xpub), DescriptorPublicKey::XPub(hw_xpub)) =
+                (&app_dpub, &hw_dpub)
+            else {
+                panic!("Expected XPub descriptor");
+            };
+            let response = setup
+                .client
+                .create_keyset_v2(
+                    &account_id.to_string(),
+                    &SpendingKeysetInputV2 {
+                        network: network.into(),
+                        app_pub: app_xpub.xkey.public_key,
+                        hardware_pub: hw_xpub.xkey.public_key,
+                        hardware_attestation: None,
+                    },
+                )
+                .await;
+            assert_eq!(
+                response.status_code,
+                StatusCode::OK,
+                "{}",
+                response.body_string
+            );
+            let keyset_id = response.body.unwrap().keyset_id;
+            (
+                keyset_id.clone(),
+                DescriptorBackup::Private {
+                    keyset_id,
+                    sealed_descriptor: Default::default(),
+                    sealed_server_root_xpub: Default::default(),
+                },
+            )
+        }
+    };
+
+    let account = setup
+        .bootstrap
+        .services
+        .account_service
+        .fetch_full_account(FetchAccountInput { account_id })
+        .await
+        .unwrap();
+    let mut backups = account.descriptor_backups_set.unwrap_or_default();
+    backups.descriptor_backups.push(backup);
+
+    let response = setup
+        .client
+        .update_descriptor_backups(&account_id.to_string(), &backups, Some(&setup.keys))
+        .await;
+    assert_eq!(
+        response.status_code,
+        StatusCode::OK,
+        "{}",
+        response.body_string
+    );
+
+    let response = setup
+        .client
+        .rotate_to_spending_keyset(
+            &account_id.to_string(),
+            &keyset_id.to_string(),
+            &RotateSpendingKeysetRequest {},
+            &setup.keys,
+        )
+        .await;
+    assert_eq!(
+        response.status_code,
+        StatusCode::OK,
+        "{}",
+        response.body_string
+    );
+
+    keyset_id
+}
+
+/// After one prepare, several sign-one calls neither reload the account nor
+/// broadcast. The active keyset is rotated after prepare; signing still uses
+/// the destination that was active at prepare time. The calls run in
+/// separate tokio tasks that share the prepared value through an `Arc`.
+#[rstest]
+#[case::legacy_to_legacy(WalletTestProtocol::Legacy, WalletTestProtocol::Legacy)]
+#[case::private_to_private(WalletTestProtocol::PrivateCcd, WalletTestProtocol::PrivateCcd)]
+#[case::legacy_to_private(WalletTestProtocol::Legacy, WalletTestProtocol::PrivateCcd)]
+#[tokio::test]
+async fn sweep_prepare_once_sign_many(
+    #[case] source_protocol: WalletTestProtocol,
+    #[case] dest_protocol: WalletTestProtocol,
+) {
+    // sign_one must never broadcast.
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(overrides, source_protocol, dest_protocol).await;
+
+    // Three PSBTs that pay the destination that is active at prepare time.
+    let indexes: [u32; 3] = match dest_protocol {
+        WalletTestProtocol::Legacy => [0, 1, 2],
+        WalletTestProtocol::PrivateCcd => [0, 0, 0],
+    };
+    let mut psbts = Vec::new();
+    for index in indexes {
+        psbts.push(destination_sweep_psbt(&mut setup, index).await);
+    }
+
+    let prepared = prepare_ready_sweep(&setup).await;
+
+    // Change the account after prepare. If sign_one loaded the account again,
+    // it would see the new destination and reject the PSBTs.
+    let new_active_keyset_id = create_and_activate_keyset(&setup, dest_protocol).await;
+    let account = setup
+        .bootstrap
+        .services
+        .account_service
+        .fetch_full_account(FetchAccountInput {
+            account_id: &setup.fixture.account.id,
+        })
+        .await
+        .unwrap();
+    assert_eq!(account.active_keyset_id, new_active_keyset_id);
+    assert_ne!(account.active_keyset_id, setup.destination_keyset_id);
+
+    // tokio::spawn needs a Send + 'static future.
+    let prepared = Arc::new(prepared);
+    let handles: Vec<_> = psbts
+        .iter()
+        .cloned()
+        .map(|psbt| {
+            let prepared = prepared.clone();
+            tokio::spawn(async move { prepared.sign_one(psbt).await })
+        })
+        .collect();
+
+    for (psbt, handle) in psbts.iter().zip(handles) {
+        let signed = handle
+            .await
+            .expect("sign_one task panicked")
+            .expect("sign_one failed");
+        let signed_psbt = signed.psbt();
+        assert_eq!(
+            signed_psbt.unsigned_tx.compute_txid(),
+            psbt.unsigned_tx.compute_txid()
+        );
+        if source_protocol == WalletTestProtocol::Legacy {
+            check_finalized_psbt(
+                Some(SignTransactionResponse {
+                    tx: signed_psbt.to_string(),
+                }),
+                &setup.fixture.wallet,
+            );
+        }
+    }
+}
+
+/// Sign one returns one result per PSBT, a rejected PSBT does not stop the
+/// ones after it, and the rejection is the error today's endpoint returns for
+/// that PSBT.
+#[tokio::test]
+async fn sweep_sign_one_results_per_transaction() {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(
+        overrides,
+        WalletTestProtocol::Legacy,
+        WalletTestProtocol::Legacy,
+    )
+    .await;
+
+    let good_first = destination_sweep_psbt(&mut setup, 0).await;
+    let bad = build_sweep_psbt_for_protocol(
+        &mut setup.fixture,
+        SweepDestination::External(gen_external_wallet_address().address),
+    );
+    let good_last = destination_sweep_psbt(&mut setup, 1).await;
+    let psbts = [good_first, bad, good_last];
+
+    let prepared = prepare_ready_sweep(&setup).await;
+
+    // Do not stop at the first error.
+    let mut results = Vec::new();
+    for psbt in &psbts {
+        results.push(prepared.sign_one(psbt.clone()).await);
+    }
+    assert_eq!(results.len(), 3);
+    let mut results = results.into_iter();
+
+    let first = results
+        .next()
+        .unwrap()
+        .expect("first PSBT should be signed");
+    assert_eq!(
+        first.psbt().unsigned_tx.compute_txid(),
+        psbts[0].unsigned_tx.compute_txid()
+    );
+
+    let rejection = match results.next().unwrap() {
+        Err(error) => error,
+        Ok(_) => panic!("second PSBT pays an external address and must be rejected"),
+    };
+    match &rejection {
+        SigningError::SpendRuleCheckFailed(errors) => assert!(
+            errors.has_error(&SpendRuleCheckError::OutputsDontBelongToDestinationWallet),
+            "{rejection}"
+        ),
+        other => panic!("expected SpendRuleCheckFailed, got {other:?}"),
+    }
+
+    let last = results
+        .next()
+        .unwrap()
+        .expect("third PSBT should be signed");
+    assert_eq!(
+        last.psbt().unsigned_tx.compute_txid(),
+        psbts[2].unsigned_tx.compute_txid()
+    );
+
+    // Same status and body as today's endpoint for the same PSBT.
+    let response = ApiError::from(rejection).into_response();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let endpoint_response = setup
+        .client
+        .sign_transaction_with_keyset(
+            &setup.fixture.account.id,
+            &setup.source_keyset_id,
+            &SignTransactionData {
+                psbt: psbts[1].to_string(),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert_eq!(endpoint_response.status_code, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        endpoint_response.body_string,
+        String::from_utf8(body.to_vec()).unwrap()
+    );
+}
+
+// No Electrum scan on sweeps.
+
+/// An Electrum address that refuses connections, so any Electrum call fails.
+const UNREACHABLE_ELECTRUM_URI: &str = "tcp://127.0.0.1:1";
+
+/// The flags in `feature_flags/overrides/test.toml`, with the signet Electrum
+/// URI pointed at an address that refuses connections. The override replaces
+/// test.toml, so every entry is listed.
+pub(super) fn flags_with_unreachable_signet_electrum() -> HashMap<String, String> {
+    HashMap::from([
+        (
+            "electrum-rpc-uri-mainnet".to_string(),
+            "ssl://electrum.blockstream.info:50002".to_string(),
+        ),
+        (
+            "electrum-rpc-uri-testnet".to_string(),
+            "ssl://electrum.blockstream.info:60002".to_string(),
+        ),
+        (
+            "electrum-rpc-uri-signet".to_string(),
+            UNREACHABLE_ELECTRUM_URI.to_string(),
+        ),
+        (
+            "f8e-is-using-cash-exchange-rate-provider".to_string(),
+            "false".to_string(),
+        ),
+        ("f8e-social-recovery-enable".to_string(), "true".to_string()),
+        ("f8e-mobile-pay-enabled".to_string(), "true".to_string()),
+        (
+            "f8e-transaction-verification-enabled".to_string(),
+            "true".to_string(),
+        ),
+        (
+            "f8e-purchase-partner-blocklist".to_string(),
+            "SignetFaucet,TestnetFaucet".to_string(),
+        ),
+        (
+            "f8e-request-logging-enabled".to_string(),
+            "false".to_string(),
+        ),
+        (
+            "f8e-mobile-pay-change-cap-enabled".to_string(),
+            "true".to_string(),
+        ),
+        (
+            "f8e-mobile-pay-change-cap-usd".to_string(),
+            "500000".to_string(),
+        ),
+    ])
+}
+
+/// The sweep endpoint returns the signed PSBT and does not broadcast it: the
+/// app broadcasts every sweep transaction itself. The broadcaster expects zero
+/// calls, so a broadcast fails the test.
+#[rstest]
+#[case::legacy(WalletTestProtocol::Legacy)]
+#[case::private_ccd(WalletTestProtocol::PrivateCcd)]
+#[tokio::test]
+async fn sweep_endpoint_signs_without_broadcasting(#[case] protocol: WalletTestProtocol) {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(overrides, protocol, protocol).await;
+
+    let psbt = destination_sweep_psbt(&mut setup, 0).await;
+    let response = setup
+        .client
+        .sign_transaction_with_keyset(
+            &setup.fixture.account.id,
+            &setup.source_keyset_id,
+            &SignTransactionData {
+                psbt: psbt.to_string(),
+                ..Default::default()
+            },
+        )
+        .await;
+
+    assert_eq!(
+        response.status_code,
+        StatusCode::OK,
+        "{}",
+        response.body_string
+    );
+    let body = response.body.expect("response body");
+    let signed_psbt = Psbt::from_str(&body.tx).expect("signed psbt");
+    assert_eq!(
+        signed_psbt.unsigned_tx.compute_txid(),
+        psbt.unsigned_tx.compute_txid()
+    );
+    check_finalized_psbt(Some(body), &setup.fixture.wallet);
+}
+
+/// A legacy-to-legacy sweep signs when Electrum cannot be reached, through the
+/// endpoint and through prepare once / sign one. Before the scan was removed,
+/// the destination wallet was synced with Electrum and this failed.
+#[tokio::test]
+async fn legacy_sweep_signs_without_electrum() {
+    // Neither the endpoint nor sign_one broadcasts.
+    let overrides = GenServiceOverrides::new()
+        .feature_flags(flags_with_unreachable_signet_electrum())
+        .broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(
+        overrides,
+        WalletTestProtocol::Legacy,
+        WalletTestProtocol::Legacy,
+    )
+    .await;
+
+    // The server really is pointed at the unreachable Electrum address.
+    let claims = test_experimentation_claims(&setup.fixture.account.id);
+    let rpc_uris = generate_electrum_rpc_uris(
+        &setup.bootstrap.services.feature_flags_service,
+        claims.account_context_key().ok(),
+    );
+    assert_eq!(rpc_uris.signet, UNREACHABLE_ELECTRUM_URI);
+    let rpc_uris =
+        generate_electrum_rpc_uris(&setup.bootstrap.services.feature_flags_service, None);
+    assert_eq!(rpc_uris.signet, UNREACHABLE_ELECTRUM_URI);
+
+    // Through the endpoint.
+    let psbt = destination_sweep_psbt(&mut setup, 0).await;
+    let response = setup
+        .client
+        .sign_transaction_with_keyset(
+            &setup.fixture.account.id,
+            &setup.source_keyset_id,
+            &SignTransactionData {
+                psbt: psbt.to_string(),
+                ..Default::default()
+            },
+        )
+        .await;
+    assert_eq!(
+        response.status_code,
+        StatusCode::OK,
+        "{}",
+        response.body_string
+    );
+    check_finalized_psbt(response.body, &setup.fixture.wallet);
+
+    // Through prepare once / sign one.
+    let psbt = destination_sweep_psbt(&mut setup, 1).await;
+    let prepared = prepare_ready_sweep(&setup).await;
+    let signed = prepared
+        .sign_one(psbt.clone())
+        .await
+        .expect("sign_one failed");
+    let signed_psbt = signed.psbt();
+    assert_eq!(
+        signed_psbt.unsigned_tx.compute_txid(),
+        psbt.unsigned_tx.compute_txid()
+    );
+    check_finalized_psbt(
+        Some(SignTransactionResponse {
+            tx: signed_psbt.to_string(),
+        }),
+        &setup.fixture.wallet,
+    );
+}
+
+// -----------------------------------------------------------------------------
+// Sweep fee limit and the factory's sweep branch.
+// -----------------------------------------------------------------------------
+
+/// Added to the first input's value to push a sweep far above 25,000 sat/vB
+/// (`Psbt::DEFAULT_MAX_FEE_RATE`): 1 BTC over a transaction of a few hundred
+/// vbytes. The server refuses a signed sweep above that rate. This is the only
+/// fee limit on a sweep.
+pub(super) const OVERSTATED_INPUT_SATS: u64 = 100_000_000;
+
+async fn post_sweep(setup: &SweepTestAccount, psbt: &Psbt) -> Response<SignTransactionResponse> {
+    setup
+        .client
+        .sign_transaction_with_keyset(
+            &setup.fixture.account.id,
+            &setup.source_keyset_id,
+            &SignTransactionData {
+                psbt: psbt.to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+}
+
+/// A sweep that pays more than 25,000 sat/vB is refused with a 500 and no
+/// signed PSBT, and an ordinary sweep still signs.
+/// The broadcaster expects zero calls: the server never broadcasts a sweep.
+#[rstest]
+#[case::legacy(WalletTestProtocol::Legacy)]
+#[case::private_ccd(WalletTestProtocol::PrivateCcd)]
+#[tokio::test]
+async fn sweep_endpoint_refuses_fee_rate_above_limit(#[case] protocol: WalletTestProtocol) {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(overrides, protocol, protocol).await;
+
+    let high_fee_psbt =
+        destination_sweep_psbt_overstating_inputs(&mut setup, 0, OVERSTATED_INPUT_SATS).await;
+    let response = post_sweep(&setup, &high_fee_psbt).await;
+
+    assert_eq!(
+        response.status_code,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{}",
+        response.body_string
+    );
+    assert!(response.body.is_none(), "no signed PSBT may be returned");
+    assert_eq!(
+        response.body_string,
+        r#"{"errors":[{"category":"API_ERROR","code":"INTERNAL_SERVER_ERROR","detail":"The signed sweep transaction cannot be extracted from the PSBT"}]}"#
+    );
+    // The error carries no transaction and no address.
+    let unsigned_tx = &high_fee_psbt.unsigned_tx;
+    assert!(!response
+        .body_string
+        .contains(&unsigned_tx.compute_txid().to_string()));
+    assert!(!response.body_string.contains(&high_fee_psbt.to_string()));
+    for output in &unsigned_tx.output {
+        let address = Address::from_script(&output.script_pubkey, BdkNetwork::Signet)
+            .expect("sweep output address");
+        assert!(!response.body_string.contains(&address.to_string()));
+    }
+
+    // An ordinary sweep signs.
+    let ordinary_psbt = destination_sweep_psbt(&mut setup, 0).await;
+    let response = post_sweep(&setup, &ordinary_psbt).await;
+    assert_eq!(
+        response.status_code,
+        StatusCode::OK,
+        "{}",
+        response.body_string
+    );
+    let body = response.body.expect("response body");
+    assert_eq!(
+        Psbt::from_str(&body.tx)
+            .expect("signed psbt")
+            .unsigned_tx
+            .compute_txid(),
+        ordinary_psbt.unsigned_tx.compute_txid()
+    );
+    check_finalized_psbt(Some(body), &setup.fixture.wallet);
+}
+
+/// Prepare once / sign one, the path a batch caller uses, applies the same
+/// fee limit and returns the same error.
+#[tokio::test]
+async fn sweep_sign_one_refuses_fee_rate_above_limit() {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(
+        overrides,
+        WalletTestProtocol::PrivateCcd,
+        WalletTestProtocol::PrivateCcd,
+    )
+    .await;
+    let high_fee_psbt =
+        destination_sweep_psbt_overstating_inputs(&mut setup, 0, OVERSTATED_INPUT_SATS).await;
+    let ordinary_psbt = destination_sweep_psbt(&mut setup, 0).await;
+
+    let prepared = prepare_ready_sweep(&setup).await;
+
+    let error = prepared
+        .sign_one(high_fee_psbt)
+        .await
+        .err()
+        .expect("a sweep above the fee limit must not be signed");
+    assert!(
+        matches!(error, SigningError::SweepNotExtractable),
+        "{error:?}"
+    );
+    // One refused sweep does not stop the next one.
+    prepared
+        .sign_one(ordinary_psbt)
+        .await
+        .expect("an ordinary sweep signs");
+}
+
+async fn construct_strategy_for(
+    factory: &SigningStrategyFactory,
+    account: &FullAccount,
+    keyset_id: &KeysetId,
+    psbt: &Psbt,
+) -> Result<Box<dyn SigningStrategy>, SigningError> {
+    factory
+        .construct_strategy(
+            account,
+            MobilePayConfig {
+                use_local_currency_exchange: true,
+                wik_pub_key: account.hardware_auth_pubkey,
+                change_commitment_enforcement: Default::default(),
+            },
+            keyset_id,
+            psbt.clone(),
+            None,
+            &default_electrum_rpc_uris(),
+            None,
+        )
+        .await
+}
+
+/// `construct_strategy` builds Mobile Pay strategies for the active keyset only.
+/// A non-active keyset is a sweep and must go through `prepare_sweep`.
+#[rstest]
+#[case::legacy(WalletTestProtocol::Legacy)]
+#[case::private_ccd(WalletTestProtocol::PrivateCcd)]
+#[tokio::test]
+async fn construct_strategy_refuses_a_sweep(#[case] protocol: WalletTestProtocol) {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(overrides, protocol, protocol).await;
+    let psbt = destination_sweep_psbt(&mut setup, 0).await;
+
+    let services = &setup.bootstrap.services;
+    let account = services
+        .account_service
+        .fetch_full_account(FetchAccountInput {
+            account_id: &setup.fixture.account.id,
+        })
+        .await
+        .unwrap();
+    assert_ne!(account.active_keyset_id, setup.source_keyset_id);
+    let factory = SigningStrategyFactory::new(
+        SigningProcessor::new(
+            Arc::new(services.wsm_client.clone()),
+            services.feature_flags_service.clone(),
+            services.broadcaster.clone(),
+        ),
+        services.screener_service.clone(),
+        services.exchange_rate_service.clone(),
+        services.daily_spend_record_service.clone(),
+        services.signed_psbt_cache_service.clone(),
+        services.feature_flags_service.clone(),
+    );
+    let error = construct_strategy_for(&factory, &account, &setup.source_keyset_id, &psbt)
+        .await
+        .err()
+        .expect("a sweep must not build a signing strategy");
+    assert!(
+        matches!(error, SigningError::SweepRequiresPrepareSweep),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("prepare_sweep"));
+    assert_eq!(
+        ApiError::from(error).into_response().status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+
+    // The active keyset does not hit the sweep branch. The strategy can still
+    // fail for other reasons, because this PSBT is a sweep, not a Mobile Pay
+    // spend.
+    let active_result =
+        construct_strategy_for(&factory, &account, &account.active_keyset_id, &psbt).await;
+    assert!(
+        !matches!(active_result, Err(SigningError::SweepRequiresPrepareSweep)),
+        "the active keyset must not be treated as a sweep"
+    );
+}
+
+// -----------------------------------------------------------------------------
+// The active keyset is checked again before a signed sweep is returned.
+// -----------------------------------------------------------------------------
+
+/// The route signs through `sign_sweep_for_account`, the one function that
+/// releases a sweep signature. The account rotates after prepare, so the
+/// prepared sweep still holds the old destination. A request cannot be paused
+/// inside the route, so the test calls the same function the route calls. If
+/// the keyset check were removed from it, this test would fail.
+#[rstest]
+#[case::legacy(WalletTestProtocol::Legacy)]
+#[case::private_ccd(WalletTestProtocol::PrivateCcd)]
+#[tokio::test]
+async fn sweep_is_refused_when_the_active_keyset_changed_while_signing(
+    #[case] protocol: WalletTestProtocol,
+) {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(overrides, protocol, protocol).await;
+    let psbt = destination_sweep_psbt(&mut setup, 0).await;
+    let account_service = &setup.bootstrap.services.account_service;
+    let account_id = &setup.fixture.account.id;
+
+    let prepared = prepare_ready_sweep(&setup).await;
+    assert_eq!(
+        prepared.destination_keyset_id(),
+        Some(&setup.destination_keyset_id)
+    );
+
+    // Nothing has changed yet: the sweep is signed and returned.
+    let signed = sign_sweep_for_account(account_service, account_id, &prepared, psbt.clone())
+        .await
+        .expect("the destination is still active");
+    assert_eq!(
+        signed.unsigned_tx.compute_txid(),
+        psbt.unsigned_tx.compute_txid()
+    );
+
+    // The account rotates after prepare.
+    let new_active_keyset_id = create_and_activate_keyset(&setup, protocol).await;
+    assert_ne!(new_active_keyset_id, setup.destination_keyset_id);
+
+    let error = sign_sweep_for_account(account_service, account_id, &prepared, psbt.clone())
+        .await
+        .expect_err("the destination is no longer active");
+    assert!(
+        matches!(error, SignTransactionError::ActiveKeysetChanged),
+        "{error:?}"
+    );
+
+    // What the route answers instead of the signed PSBT.
+    let response = error.into_response();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert_eq!(
+        body,
+        r#"{"errors":[{"category":"INVALID_REQUEST_ERROR","code":"ACTIVE_KEYSET_CHANGED","detail":"The account's active keyset changed while signing; prepare the sweep again"}]}"#
+    );
+    assert!(!body.contains(&signed.to_string()));
+    assert!(!body.contains("\"tx\""));
+
+    // The check on its own gives the same answer.
+    assert!(matches!(
+        ensure_destination_still_active(account_service, account_id, &prepared).await,
+        Err(SignTransactionError::ActiveKeysetChanged)
+    ));
+}
+
+/// If the account cannot be read, the check fails closed: it returns the
+/// account error, so the route does not return the signature.
+#[tokio::test]
+async fn sweep_destination_check_fails_closed_when_the_account_read_fails() {
+    let overrides = GenServiceOverrides::new().broadcaster(Arc::new(broadcaster_expecting(0)));
+    let mut setup = setup_sweep_test_account(
+        overrides,
+        WalletTestProtocol::Legacy,
+        WalletTestProtocol::Legacy,
+    )
+    .await;
+    let prepared = prepare_ready_sweep(&setup).await;
+    let unknown_account_id = AccountId::gen().unwrap();
+
+    let psbt = destination_sweep_psbt(&mut setup, 0).await;
+    let error = sign_sweep_for_account(
+        &setup.bootstrap.services.account_service,
+        &unknown_account_id,
+        &prepared,
+        psbt,
+    )
+    .await
+    .expect_err("an account that cannot be read must not pass");
+
+    let SignTransactionError::Api(api_error) = error else {
+        panic!("expected the account error, got {error:?}");
+    };
+    assert_eq!(
+        api_error.into_response().status(),
+        StatusCode::NOT_FOUND,
+        "the account error is returned unchanged"
+    );
 }

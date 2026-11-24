@@ -24,6 +24,7 @@ import build.wallet.statemachine.account.create.CreateAccountOptionsModel
 import build.wallet.statemachine.account.create.CreateSoftwareWalletProps
 import build.wallet.statemachine.account.create.CreateSoftwareWalletUiStateMachine
 import build.wallet.statemachine.core.InAppBrowserModel
+import build.wallet.statemachine.core.form.FormMainContentModel
 import build.wallet.statemachine.core.test
 import build.wallet.statemachine.dev.DebugMenuScreen
 import build.wallet.statemachine.settings.full.device.wipedevice.WipingDeviceProps
@@ -36,6 +37,7 @@ import build.wallet.time.DateTimeFormatterMock
 import build.wallet.time.TimeZoneProviderMock
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.should
 import io.kotest.matchers.shouldBe
@@ -154,6 +156,18 @@ class ChooseAccountAccessUiStateMachineImplTests : FunSpec({
     }
   }
 
+  test("customer more options does not offer EEK before recovery fails") {
+    buildStateMachine(AppVariant.Customer).test(props) {
+      awaitBody<ChooseAccountAccessModel> { buttons[1].onClick() }
+      awaitBody<AccountAccessMoreOptionsFormBodyModel> {
+        mainContentList.filterIsInstance<FormMainContentModel.ListGroup>()
+          .flatMap { it.listGroupModel.items }
+          .map { it.title }
+          .shouldNotContain("Leave Bitkey Wallet")
+      }
+    }
+  }
+
   test("terms of service link opens in-app browser") {
     stateMachine.test(props) {
       awaitBody<ChooseAccountAccessModel> {
@@ -167,7 +181,7 @@ class ChooseAccountAccessUiStateMachineImplTests : FunSpec({
       }
 
       inAppBrowserNavigator.onOpenCalls.awaitItem()
-        .shouldBe("https://bitkey.world/en-US/legal/terms-of-service")
+        .shouldBe("https://bitkey.world/legal/terms-of-service")
 
       inAppBrowserNavigator.onCloseCallback.shouldNotBeNull().invoke()
 
@@ -188,7 +202,7 @@ class ChooseAccountAccessUiStateMachineImplTests : FunSpec({
       }
 
       inAppBrowserNavigator.onOpenCalls.awaitItem()
-        .shouldBe("https://bitkey.world/en-US/legal/privacy-notice")
+        .shouldBe("https://bitkey.world/legal/privacy-notice")
 
       inAppBrowserNavigator.onCloseCallback.shouldNotBeNull().invoke()
 

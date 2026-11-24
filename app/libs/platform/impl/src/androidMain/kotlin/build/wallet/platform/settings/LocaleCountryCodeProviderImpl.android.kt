@@ -6,13 +6,7 @@ import build.wallet.di.BitkeyInject
 
 @BitkeyInject(AppScope::class)
 class LocaleCountryCodeProviderImpl(
-  application: Application,
+  private val application: Application,
 ) : LocaleCountryCodeProvider {
-  private val countryCode by lazy {
-    application.resources.configuration.locales.get(0).country
-  }
-
-  override fun countryCode(): String {
-    return countryCode
-  }
+  override fun countryCode(): String = application.resources.configuration.locales.get(0).country
 }

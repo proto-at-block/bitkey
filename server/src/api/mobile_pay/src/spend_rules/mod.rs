@@ -18,19 +18,17 @@ use self::all_psbt_outputs_belong_to_wallet_rule::AllPsbtOutputsBelongToWalletRu
 use self::daily_spend_limit_rule::DailySpendingLimitRule;
 use self::no_psbt_outputs_belong_to_wallet_rule::NoPsbtOutputsBelongToWalletRule;
 use crate::daily_spend_record::entities::SpendingEntry;
-use crate::entities::{Features, TransactionVerificationFeatures};
+use crate::entities::{Features, MobilePayTransaction, TransactionVerificationFeatures};
 use crate::spend_rules::all_psbt_inputs_belong_to_wallet_rule::AllPsbtInputsBelongToWalletRuleV2;
 use crate::spend_rules::all_psbt_outputs_belong_to_wallet_rule::AllPsbtOutputsBelongToWalletRuleV2;
-use crate::spend_rules::daily_change_limit_rule::DailyChangeLimitRuleV2;
-use crate::spend_rules::daily_spend_limit_rule::DailySpendingLimitRuleV2;
+use crate::spend_rules::daily_change_limit_rule::DailyChangeLimitRule;
 use crate::spend_rules::errors::SpendRuleCheckError;
 use crate::spend_rules::no_psbt_outputs_belong_to_wallet_rule::NoPsbtOutputsBelongToWalletRuleV2;
-use crate::spend_rules::transaction_verification_rule::{
-    TransactionVerificationRule, TransactionVerificationRuleV2,
-};
+use crate::spend_rules::transaction_verification_rule::TransactionVerificationRule;
 
 mod address_screening_rule;
 mod all_psbt_inputs_belong_to_wallet_rule;
+pub(crate) mod change_commitment_rule;
 mod daily_change_limit_rule;
 mod daily_spend_limit_rule;
 mod transaction_verification_rule;
@@ -47,6 +45,7 @@ pub trait Rule {
 #[derive(Display)]
 pub enum SpendRuleSet<'a> {
     MobilePay {
+        transaction: MobilePayTransaction<'a>,
         rules: Vec<Box<dyn Rule + 'a>>,
     },
     Sweep {
@@ -61,6 +60,7 @@ pub enum SpendRuleSet<'a> {
 impl<'a> SpendRuleSet<'a> {
     pub fn mobile_pay(
         account: &'a Account,
+        transaction: MobilePayTransaction<'a>,
         source_wallet: &'a Wallet,
         features: &'a Features,
         spending_history: &'a Vec<&'a SpendingEntry>,
@@ -79,23 +79,24 @@ impl<'a> SpendRuleSet<'a> {
                     context_key,
                 )),
                 Box::new(DailySpendingLimitRule::new(
-                    source_wallet,
+                    transaction.clone(),
                     features,
                     spending_history,
                     OffsetDateTime::now_utc(),
                 )),
-                Box::new(AllPsbtInputsBelongToWalletRule::new(source_wallet)),
                 Box::new(NoPsbtOutputsBelongToWalletRule::new(source_wallet)),
                 Box::new(TransactionVerificationRule::new(
-                    source_wallet,
+                    transaction.clone(),
                     transaction_verification_features,
                 )),
             ],
+            transaction,
         }
     }
 
     pub fn mobile_pay_v2(
         account: &'a Account,
+        transaction: MobilePayTransaction<'a>,
         private_keyset: &'a PrivateMultiSigSpendingKeyset,
         features: &'a Features,
         spending_history: &'a Vec<&'a SpendingEntry>,
@@ -113,25 +114,25 @@ impl<'a> SpendRuleSet<'a> {
                     private_keyset.network.into(),
                     context_key,
                 )),
-                Box::new(DailySpendingLimitRuleV2::new(
+                Box::new(DailySpendingLimitRule::new(
+                    transaction.clone(),
                     features,
-                    private_keyset,
                     spending_history,
                     OffsetDateTime::now_utc(),
                 )),
-                Box::new(DailyChangeLimitRuleV2::new(
+                Box::new(DailyChangeLimitRule::new(
+                    transaction.clone(),
                     features,
-                    private_keyset,
                     spending_history,
                     OffsetDateTime::now_utc(),
                 )),
-                Box::new(AllPsbtInputsBelongToWalletRuleV2::new(private_keyset)),
                 Box::new(NoPsbtOutputsBelongToWalletRuleV2::new(private_keyset)),
-                Box::new(TransactionVerificationRuleV2::new(
-                    private_keyset,
+                Box::new(TransactionVerificationRule::new(
+                    transaction.clone(),
                     transaction_verification_features,
                 )),
             ],
+            transaction,
         }
     }
 
@@ -231,7 +232,24 @@ impl<'a> SpendRuleSet<'a> {
     #[instrument(skip(self, psbt))]
     pub fn check_spend_rules(&self, psbt: &Psbt) -> Result<(), Vec<SpendRuleCheckError>> {
         let rules = match self {
-            SpendRuleSet::MobilePay { rules } | SpendRuleSet::Sweep { rules } => rules,
+            SpendRuleSet::MobilePay { transaction, rules } => {
+                // A txid does not bind input values or output ownership metadata. Compare the
+                // complete borrowed PSBT before using its precomputed amounts in any rule.
+                if transaction.psbt() != psbt {
+                    return Err(vec![SpendRuleCheckError::BdkUtils(
+                        "PSBT does not match the transaction used to calculate wallet debit"
+                            .to_owned(),
+                    )]);
+                }
+                if matches!(
+                    transaction.debit(),
+                    Err(SpendRuleCheckError::PsbtInputsDontBelongToOriginWallet)
+                ) {
+                    crate::metrics::MOBILE_PAY_INPUTS_DO_NOT_BELONG_TO_SELF.add(1, &[]);
+                }
+                rules
+            }
+            SpendRuleSet::Sweep { rules } => rules,
             #[cfg(test)]
             SpendRuleSet::Test { rules } => rules,
         };
@@ -254,13 +272,57 @@ pub mod test {
     use std::collections::BTreeMap;
     use std::str::FromStr;
 
+    use bdk_utils::bdk::bitcoin::absolute::LockTime;
+    use bdk_utils::bdk::bitcoin::psbt::raw::ProprietaryKey;
     use bdk_utils::bdk::bitcoin::psbt::Psbt;
+    use bdk_utils::bdk::bitcoin::secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey};
+    use bdk_utils::bdk::bitcoin::transaction::Version;
+    use bdk_utils::bdk::bitcoin::{Amount, ScriptBuf, Transaction, TxIn, TxOut};
+    use bdk_utils::bdk::miniscript::Descriptor;
     use bdk_utils::bdk::KeychainKind;
     use bdk_utils::bdk::{Update, Wallet};
+    use bdk_utils::{
+        AttributableWallet, PsbtWithDerivation, PROPRIETARY_KEY_PREFIX, PROPRIETARY_KEY_SUBTYPE,
+    };
+    use types::account::bitcoin::Network as AccountNetwork;
+    use types::account::spending::PrivateMultiSigSpendingKeyset;
 
     use crate::spend_rules::errors::SpendRuleCheckError;
     use crate::spend_rules::{Rule, SpendRuleSet};
     use rstest::rstest;
+
+    pub(crate) fn private_transaction<'a>(
+        keyset: &PrivateMultiSigSpendingKeyset,
+        psbt: &'a Psbt,
+    ) -> crate::entities::MobilePayTransaction<'a> {
+        crate::entities::MobilePayTransaction::new(
+            &bdk_utils::ChaincodeDelegationCollaboratorWallet::from(keyset.clone()),
+            psbt,
+        )
+    }
+
+    #[rstest]
+    fn precomputed_amounts_require_the_complete_matching_psbt(
+        #[values(false, true)] input_value: bool,
+    ) {
+        let (keyset, psbt) = private_wallet_psbt_without_change(50_000, 1_000);
+        let rules = SpendRuleSet::MobilePay {
+            transaction: private_transaction(&keyset, &psbt),
+            rules: vec![],
+        };
+        assert!(rules.check_spend_rules(&psbt.clone()).is_ok());
+        let mut altered = psbt.clone();
+        if input_value {
+            altered.inputs[0].witness_utxo.as_mut().unwrap().value = Amount::from_sat(50_001);
+        } else {
+            altered.outputs[0].witness_script = Some(ScriptBuf::new());
+        }
+        assert_eq!(
+            psbt.unsigned_tx.compute_txid(),
+            altered.unsigned_tx.compute_txid()
+        );
+        assert!(rules.check_spend_rules(&altered).is_err());
+    }
 
     fn gen_descriptor(idx: u32) -> (String, String) {
         let receive_descriptor = format!("wpkh([c258d2e4/84h/1h/0h]tpubDDYkZojQFQjht8Tm4jsS3iuEmKjTiEGjG6KnuFNKKJb5A6ZUCUZKdvLdSDWofKi4ToRCwb9poe1XdqfUnP4jaJjCB2Zwv11ZLgSbnZSNecE/{idx}/{}/*)", 0);
@@ -293,6 +355,86 @@ pub mod test {
         };
         wallet.apply_update(update).expect("Failed to apply update");
         wallet
+    }
+
+    pub(crate) fn omit_wallet_owned_outputs(wallet: &Wallet, psbt: &mut Psbt) {
+        let mut output_index = 0;
+        while output_index < psbt.outputs.len() {
+            let output = psbt
+                .get_output_spk_and_derivation(output_index)
+                .expect("PSBT output metadata should exist");
+            if wallet
+                .is_my_psbt_address(&output)
+                .expect("PSBT output should be attributable")
+            {
+                psbt.outputs.remove(output_index);
+                psbt.unsigned_tx.output.remove(output_index);
+            } else {
+                output_index += 1;
+            }
+        }
+    }
+
+    pub(crate) fn private_wallet_psbt_without_change(
+        input_value: u64,
+        external_output_value: u64,
+    ) -> (PrivateMultiSigSpendingKeyset, Psbt) {
+        let secp = Secp256k1::new();
+        let app_secret = SecretKey::from_slice(&[1; 32]).expect("valid app secret key");
+        let hardware_secret = SecretKey::from_slice(&[2; 32]).expect("valid hardware secret key");
+        let server_secret = SecretKey::from_slice(&[3; 32]).expect("valid server secret key");
+        let app_pub = PublicKey::from_secret_key(&secp, &app_secret);
+        let hardware_pub = PublicKey::from_secret_key(&secp, &hardware_secret);
+        let server_pub = PublicKey::from_secret_key(&secp, &server_secret);
+        let tweak = Scalar::from_be_bytes({
+            let mut bytes = [0u8; 32];
+            bytes[31] = 1;
+            bytes
+        })
+        .expect("valid tweak");
+
+        let tweaked_keys = [app_pub, hardware_pub, server_pub]
+            .map(|key| key.add_exp_tweak(&secp, &tweak).expect("valid tweaked key"));
+        let descriptor = Descriptor::new_wsh_sortedmulti(2, tweaked_keys.to_vec())
+            .expect("valid private descriptor");
+
+        let mut psbt = Psbt::from_unsigned_tx(Transaction {
+            version: Version::TWO,
+            lock_time: LockTime::ZERO,
+            input: vec![TxIn::default()],
+            output: vec![TxOut {
+                value: Amount::from_sat(external_output_value),
+                script_pubkey: ScriptBuf::new(),
+            }],
+        })
+        .expect("valid unsigned transaction");
+        psbt.inputs[0].witness_utxo = Some(TxOut {
+            value: Amount::from_sat(input_value),
+            script_pubkey: descriptor.script_pubkey(),
+        });
+        psbt.inputs[0].witness_script = Some(descriptor.explicit_script().unwrap());
+        for key in [app_pub, hardware_pub, server_pub] {
+            psbt.inputs[0].proprietary.insert(
+                ProprietaryKey {
+                    prefix: PROPRIETARY_KEY_PREFIX.to_vec(),
+                    subtype: PROPRIETARY_KEY_SUBTYPE,
+                    key: key.serialize().to_vec(),
+                },
+                tweak.to_be_bytes().to_vec(),
+            );
+        }
+
+        (
+            PrivateMultiSigSpendingKeyset::new(
+                AccountNetwork::BitcoinSignet,
+                app_pub,
+                hardware_pub,
+                server_pub,
+                "integrity_sig".to_string(),
+                None,
+            ),
+            psbt,
+        )
     }
 
     pub struct TestRule {

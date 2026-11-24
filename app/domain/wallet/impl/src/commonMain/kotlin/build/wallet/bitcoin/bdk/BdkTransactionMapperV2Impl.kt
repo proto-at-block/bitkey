@@ -98,14 +98,24 @@ class BdkTransactionMapperV2Impl(
     )
   }
 
-  override fun createUtxo(localOutput: LocalOutput): BdkUtxo {
+  override fun createUtxo(
+    localOutput: LocalOutput,
+    isCoinbase: Boolean,
+  ): BdkUtxo {
+    val confirmationHeight = when (val position = localOutput.chainPosition) {
+      is ChainPosition.Confirmed -> position.confirmationBlockTime.blockId.height.toLong()
+      is ChainPosition.Unconfirmed -> null
+    }
+
     return BdkUtxo(
       outPoint = BdkOutPoint(
         txid = localOutput.outpoint.txid.toString(),
         vout = localOutput.outpoint.vout
       ),
       txOut = localOutput.txout.toBdkTxOut(),
-      isSpent = localOutput.isSpent
+      isSpent = localOutput.isSpent,
+      isCoinbase = isCoinbase,
+      confirmationHeight = confirmationHeight
     )
   }
 

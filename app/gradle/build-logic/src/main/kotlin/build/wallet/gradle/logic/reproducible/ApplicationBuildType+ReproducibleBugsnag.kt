@@ -1,10 +1,10 @@
 package build.wallet.gradle.logic.reproducible
 
-import build.wallet.gradle.logic.rust.util.withName
 import com.android.build.api.dsl.ApplicationBuildType
-import com.android.build.gradle.AppExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import org.gradle.api.Project
 import org.gradle.api.tasks.TaskProvider
+import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 
 fun ApplicationBuildType.reproducibleBuildVariables(project: Project) {
@@ -17,11 +17,7 @@ fun ApplicationBuildType.reproducibleBuildVariables(project: Project) {
       buildTypeName
     )
 
-  project.configureResourcesDependency(
-    capitalizedBuildTypeName,
-    generateVariablesTask,
-    buildTypeName
-  )
+  project.addToJavaResources(buildTypeName, generateVariablesTask)
 }
 
 private fun Project.configureGenerateVariablesTask(
@@ -31,34 +27,24 @@ private fun Project.configureGenerateVariablesTask(
   project.tasks.register<GenerateReproducibleBuildVariablesFileTask>(
     "generateReproducibleBuildVariables$capitalizedBuildTypeName"
   ) {
-    val outputFile =
-      project.layout.buildDirectory.map {
-        it.dir("reproducible-build-variables")
-          .dir(buildTypeName)
-          .file("reproducible-build-variables.json")
-      }
-
-    reproducibleBuildVariablesFile.set(outputFile)
+    outputDirectory.set(
+      project.layout.buildDirectory.dir("reproducible-build-variables/$buildTypeName")
+    )
   }
 
-private fun Project.configureResourcesDependency(
-  capitalizedBuildTypeName: String,
-  generateVariablesTask: TaskProvider<GenerateReproducibleBuildVariablesFileTask>,
+/**
+ * Packages the generated `reproducible-build-variables.json` at the root of the build type's
+ * Java resources, where the verification scripts read it (`base/root/` in the AAB).
+ */
+private fun Project.addToJavaResources(
   buildTypeName: String,
+  generateVariablesTask: TaskProvider<GenerateReproducibleBuildVariablesFileTask>,
 ) {
-  project.tasks.withName("generate${capitalizedBuildTypeName}Resources")
-    .configureEach {
-      dependsOn(generateVariablesTask)
-    }
-
-  extensions.configure(AppExtension::class.java) {
-    sourceSets.withName(buildTypeName).configureEach {
-      val buildVariablesDirectory =
-        generateVariablesTask.map {
-          it.reproducibleBuildVariablesFile.get().asFile.parentFile
-        }
-
-      resources.srcDir(buildVariablesDirectory)
-    }
+  val androidComponents = extensions.getByType<ApplicationAndroidComponentsExtension>()
+  androidComponents.onVariants(androidComponents.selector().withBuildType(buildTypeName)) { variant ->
+    variant.sources.resources?.addGeneratedSourceDirectory(
+      generateVariablesTask,
+      GenerateReproducibleBuildVariablesFileTask::outputDirectory
+    )
   }
 }

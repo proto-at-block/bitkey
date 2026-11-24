@@ -11,7 +11,8 @@ import kotlinx.serialization.json.Json
 
 internal object F8eSpendingKeysetColumnAdapter : ColumnAdapter<F8eSpendingKeyset, String> {
   /**
-   * IMPORTANT - Do NOT add a default values for `F8eSpendingKeyset`.
+   * IMPORTANT - Do NOT add non-null defaults for nullable `F8eSpendingKeyset` fields.
+   * New nullable commitment metadata defaults to null so older stored keysets remain readable.
    *
    * From the docs for explicitNulls:
    *

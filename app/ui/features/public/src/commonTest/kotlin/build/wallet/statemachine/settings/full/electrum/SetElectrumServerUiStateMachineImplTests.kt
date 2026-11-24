@@ -45,6 +45,7 @@ class SetElectrumServerUiStateMachineImplTests : FunSpec({
   lateinit var stateMachine: SetElectrumServerUiStateMachineImpl
 
   beforeTest {
+    electrumPreferenceMock.reset()
     stateMachine =
       SetElectrumServerUiStateMachineImpl(
         electrumServerSettingProvider = electrumPreferenceMock,
@@ -152,6 +153,48 @@ class SetElectrumServerUiStateMachineImplTests : FunSpec({
         eventTrackerScreenInfo?.eventTrackerScreenId
           .shouldBe(CustomElectrumServerEventTrackerScreenId.CUSTOM_ELECTRUM_SERVER_UPDATE)
       }
+    }
+  }
+
+  test("reachable server that fails to persist shows error and does not report success") {
+    electrumPreferenceMock.setUserDefinedServerError = Error("db write failed")
+
+    stateMachine.test(props) {
+      awaitBody<FormBodyModel> {
+        mainContentList.first().shouldBeInstanceOf<TextInput>().fieldModel.onValueChange("chicken.info")
+      }
+      awaitBody<FormBodyModel> {
+        mainContentList[1].shouldBeInstanceOf<TextInput>().fieldModel.onValueChange("6789")
+      }
+      awaitBody<FormBodyModel> {
+        clickPrimaryButton()
+      }
+
+      awaitBody<LoadingSuccessBodyModel> {
+        state.shouldBe(LoadingSuccessBodyModel.State.Loading)
+        electrumPreferenceMock.setCalls.awaitItem()
+      }
+
+      awaitBody<FormBodyModel> {
+        header?.headline.shouldBe("Unable to save Electrum server")
+        header?.sublineModel.shouldNotBeNull().string
+          .shouldBe("Your Electrum server setting was not changed. Please try again.")
+        eventTrackerScreenInfo?.eventTrackerScreenId
+          .shouldBe(CustomElectrumServerEventTrackerScreenId.CUSTOM_ELECTRUM_SERVER_UPDATE_ERROR)
+        clickPrimaryButton()
+      }
+
+      // Back to the entry form with the previous input; onSetServer was never called.
+      awaitBody<FormBodyModel> {
+        eventTrackerScreenInfo?.eventTrackerScreenId
+          .shouldBe(CustomElectrumServerEventTrackerScreenId.CUSTOM_ELECTRUM_SERVER_UPDATE)
+        mainContentList.first().shouldBeInstanceOf<TextInput>().fieldModel.value
+          .shouldBe("chicken.info")
+      }
+
+      // Setting was left untouched.
+      electrumPreferenceMock.electrumServerSetting.value
+        .shouldBe(electrumPreferenceMock.initialSetting)
     }
   }
 

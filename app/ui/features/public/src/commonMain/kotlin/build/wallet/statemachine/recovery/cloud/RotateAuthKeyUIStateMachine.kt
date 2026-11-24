@@ -119,7 +119,7 @@ class RotateAuthKeyUIStateMachineImpl(
         InAppBrowserModel(
           open = {
             inAppBrowserNavigator.open(
-              url = "https://support.bitkey.world/hc/en-us",
+              url = "https://support.bitkey.world/hc",
               onClose = { state = State.RotatingAuthKeys(uiState.retryRequest) }
             )
           }

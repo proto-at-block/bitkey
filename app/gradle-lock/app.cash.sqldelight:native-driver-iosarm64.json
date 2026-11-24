@@ -2,16 +2,16 @@
     "module-identifier": "app.cash.sqldelight:native-driver-iosarm64",
     "components": [
         {
-            "version": "2.0.2",
+            "version": "2.3.2",
             "variants": [
                 {
                     "artifacts": {
-                        "native-driver-iosarm64-2.0.2-metadata.jar": "bcac65bd8b3a9c07ef2fba8651adf9f8b9134a6a780610ce82d22b359491998e"
+                        "native-driver-iosArm64Main-2.3.2.klib": "1b79e077d2a7b59318fbd86815eb938651b699405ef21848536372c24717fae5"
                     }
                 },
                 {
                     "artifacts": {
-                        "native-driver.klib": "f23cf0dc6ef1701d3c47c50970c69c3f605ad482d58583e9cc48ef9c22766c4e"
+                        "native-driver-iosarm64-2.3.2-metadata.jar": "64d65186b80c281f9484f3a0e47dad13d99e1790918f23c4c37aa2a5293fae87"
                     }
                 }
             ],

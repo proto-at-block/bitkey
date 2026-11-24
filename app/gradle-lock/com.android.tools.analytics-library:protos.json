@@ -2,16 +2,28 @@
     "module-identifier": "com.android.tools.analytics-library:protos",
     "components": [
         {
-            "version": "31.10.1",
+            "version": "32.0.0",
             "variants": [
                 {
                     "artifacts": {
-                        "protos-31.10.1.jar": "4ed1e3035425bc879b22375677906b987b1c632f40f2a83eaae84effd656cb3e"
+                        "protos-32.0.0.jar": "a108eb689d8dd056e5b218436aafd97234b976a0943a446ac36751c6ab9e1da1"
                     }
                 }
             ],
             "dependency-locking-groups": [
-                "build-classpath",
+                "build-classpath"
+            ]
+        },
+        {
+            "version": "32.5.1",
+            "variants": [
+                {
+                    "artifacts": {
+                        "protos-32.5.1.jar": "14f8d58007454b193ff189f3ac6743373e384db3b32659e9314dd68d92d17876"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
                 "gradle-plugins[bitkey]"
             ]
         }

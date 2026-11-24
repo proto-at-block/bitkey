@@ -31,7 +31,8 @@ class BitcoinWalletServiceFunctionalTests : FunSpec({
 
         val psbts = app.bitcoinWalletService.createPsbtsForSendAmount(
           sendAmount = BitcoinTransactionSendAmount.ExactAmount(sats(2_500)),
-          recipientAddress = app.treasuryWallet.getReturnAddress()
+          recipientAddress = app.treasuryWallet.getReturnAddress(),
+          selectedOutPoints = emptySet()
         ).get()
 
         psbts.shouldNotBeNull()
@@ -47,6 +48,8 @@ class BitcoinWalletServiceFunctionalTests : FunSpec({
         fastestInputs.containsAll(thirtyMinuteInputs).shouldBeTrue()
 
         app.returnFundsToTreasury()
+
+        cancelAndIgnoreRemainingEvents()
       }
     }
   }
@@ -66,7 +69,8 @@ class BitcoinWalletServiceFunctionalTests : FunSpec({
 
         val psbts = app.bitcoinWalletService.createPsbtsForSendAmount(
           sendAmount = BitcoinTransactionSendAmount.SendAll,
-          recipientAddress = app.treasuryWallet.getReturnAddress()
+          recipientAddress = app.treasuryWallet.getReturnAddress(),
+          selectedOutPoints = emptySet()
         ).get()
 
         // All three PSBTs should be created for SendAll
@@ -76,6 +80,8 @@ class BitcoinWalletServiceFunctionalTests : FunSpec({
         psbts.sixtyMinutes.shouldNotBeNull()
 
         app.returnFundsToTreasury()
+
+        cancelAndIgnoreRemainingEvents()
       }
     }
   }

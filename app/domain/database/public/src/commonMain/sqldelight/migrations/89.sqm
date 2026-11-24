@@ -1,0 +1,44 @@
+-- The rounds of sweeps that move one coin per transaction, and where each round stands. Each
+-- round is planned again from the chain, so no plan is saved. A sweep's rounds are all kept until
+-- the sweep completes (nothing left to plan, and every coin a round may have sent is spent by a
+-- confirmed transaction) or its destination keyset changes, then all deleted. Nothing here
+-- refers to a recovery, so other flows that move coins one at a time can use the same tables.
+
+-- One row per round. The w3 columns are null or 0 for rounds no W3 signs.
+CREATE TABLE sweepRoundEntity(
+  sweepId               TEXT NOT NULL,
+  roundNumber           INTEGER NOT NULL,
+  destinationKeysetId   TEXT NOT NULL,
+  feeRateSatsPerVByte   REAL NOT NULL,
+  w3Payload             BLOB,
+  w3UploadStarted       INTEGER NOT NULL,
+  w3ChunksAcknowledged  INTEGER NOT NULL,
+  w3ApprovalRequested   INTEGER NOT NULL,
+  createdAt             TEXT NOT NULL,
+  PRIMARY KEY(sweepId, roundNumber)
+);
+
+CREATE TABLE sweepRoundTransactionEntity(
+  sweepId                 TEXT NOT NULL,
+  roundNumber             INTEGER NOT NULL,
+  txIndex                 INTEGER NOT NULL,
+  inputTxid               TEXT NOT NULL,
+  inputVout               INTEGER NOT NULL,
+  sourceKeysetId          TEXT NOT NULL,
+  txid                    TEXT NOT NULL,
+  unsignedPsbt            TEXT NOT NULL,
+  amountSats              INTEGER NOT NULL,
+  feeSats                 INTEGER NOT NULL,
+  destinationAddress      TEXT NOT NULL,
+  destinationAddressIndex INTEGER NOT NULL,
+  hardwarePubkey          BLOB,
+  hardwareSignature       BLOB,
+  serverSignedPsbt        TEXT,
+  broadcastAt             TEXT,
+  supersededAt            TEXT,
+  PRIMARY KEY(sweepId, roundNumber, txIndex),
+  FOREIGN KEY(sweepId, roundNumber) REFERENCES sweepRoundEntity(sweepId, roundNumber) ON DELETE CASCADE
+);
+
+
+PRAGMA foreign_key_check;

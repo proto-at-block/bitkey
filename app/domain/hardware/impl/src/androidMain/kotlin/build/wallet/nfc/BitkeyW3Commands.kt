@@ -14,6 +14,10 @@ import build.wallet.encrypt.Secp256k1PublicKey
 import build.wallet.encrypt.SignatureUtils
 import build.wallet.money.display.BitcoinDisplayUnit
 import build.wallet.nfc.platform.*
+import build.wallet.nfc.platform.BatchSweepRoundStatus
+import build.wallet.nfc.platform.BatchSweepSignature
+import build.wallet.nfc.platform.BatchSweepStatus
+import build.wallet.nfc.platform.BatchSweepTransferResult
 import build.wallet.nfc.platform.ConfirmationHandles
 import build.wallet.nfc.platform.ConfirmationResult
 import build.wallet.nfc.platform.HardwareInteraction
@@ -25,6 +29,8 @@ import build.wallet.toUByteList
 import okio.ByteString
 import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.encodeUtf8
+import build.wallet.rust.firmware.BatchSweepStatus as FfiBatchSweepStatus
+import build.wallet.rust.firmware.BatchSweepTransferResult as FfiBatchSweepTransferResult
 import build.wallet.rust.firmware.BtcDisplayUnit as FfiBtcDisplayUnit
 import build.wallet.rust.firmware.BtcNetwork as FfiBtcNetwork
 import build.wallet.rust.firmware.InputSignatureTuple as FfiInputSignatureTuple
@@ -191,7 +197,6 @@ class BitkeyW3Commands(
    * One-shot signing for small transactions (≤5 inputs, ≤5 outputs).
    * Uses the existing sign_tx_request_cmd which fits in a single proto message.
    */
-  @Suppress("ThrowsCount")
   private suspend fun signTransactionOneShot(
     session: NfcSession,
     psbt: Psbt,
@@ -241,12 +246,8 @@ class BitkeyW3Commands(
                 }
                 HardwareInteraction.Completed(psbt.copy(base64 = signedBase64))
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "signTransaction expected SignTx result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "signTransaction expected SignTx result"
               )
             }
           }
@@ -313,7 +314,6 @@ class BitkeyW3Commands(
    *
    * Returns [HardwareInteraction.RequiresConfirmation] for the two-tap confirmation flow.
    */
-  @Suppress("ThrowsCount")
   private suspend fun streamPayloadAndFinalize(
     session: NfcSession,
     psbt: Psbt,
@@ -402,12 +402,8 @@ class BitkeyW3Commands(
                   )
                 }
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "signTransaction (streaming) expected SignStreamReady but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "signTransaction (streaming) expected SignStreamReady"
               )
             }
           }
@@ -457,7 +453,6 @@ class BitkeyW3Commands(
     }
   }
 
-  @Suppress("ThrowsCount")
   private suspend fun sweepTransactionOneShot(
     session: NfcSession,
     psbt: Psbt,
@@ -516,12 +511,8 @@ class BitkeyW3Commands(
                 }
                 HardwareInteraction.Completed(psbt.copy(base64 = signedBase64))
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "sweepTransaction expected SignTx result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "sweepTransaction expected SignTx result"
               )
             }
           }
@@ -563,7 +554,6 @@ class BitkeyW3Commands(
     }
   }
 
-  @Suppress("ThrowsCount")
   private suspend fun streamSweepPayloadAndFinalize(
     session: NfcSession,
     psbt: Psbt,
@@ -652,12 +642,8 @@ class BitkeyW3Commands(
                   )
                 }
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "sweepTransaction (streaming) expected SignStreamReady but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "sweepTransaction (streaming) expected SignStreamReady"
               )
             }
           }
@@ -736,6 +722,155 @@ class BitkeyW3Commands(
     return HardwareInteraction.Completed(psbt.copy(base64 = signedBase64))
   }
 
+  override suspend fun batchSweepGetStatus(session: NfcSession): BatchSweepStatus {
+    val result = executeCommand(
+      session = session,
+      generateCommand = { BatchSweepGetStatus() },
+      getNext = { command, data -> command.next(data) },
+      getResponse = { state: BatchSweepStatusState.Data -> state.response },
+      generateResult = { state: BatchSweepStatusState.Result -> state.value }
+    )
+    return when (result) {
+      is FfiBatchSweepStatus.Unsupported -> BatchSweepStatus.Unsupported
+      is FfiBatchSweepStatus.Supported -> BatchSweepStatus.Supported(
+        BatchSweepRoundStatus(
+          protocolVersion = result.status.protocolVersion,
+          maxTransactions = result.status.maxTransactions,
+          batchStored = result.status.batchStored,
+          numTransactions = result.status.numTransactions,
+          nextSequenceId = result.status.nextSequenceId,
+          approved = result.status.approved,
+          approvalMsRemaining = result.status.approvalMsRemaining,
+          numSigned = result.status.numSigned,
+          roundHash = result.status.roundHash.toByteString()
+        )
+      )
+    }
+  }
+
+  override suspend fun batchSweepStart(
+    session: NfcSession,
+    sweepContext: SweepSigningContext,
+    numTransactions: UInt,
+    payloadSize: UInt,
+    displayPreference: HwDisplayPreference?,
+  ) {
+    val result = executeCommand(
+      session = session,
+      generateCommand = {
+        BatchSweepStart(
+          oldAccountIndex = sweepContext.oldAccountIndex,
+          appXpub = sweepContext.oldAppXpub.toFfi(),
+          serverXpub = sweepContext.oldServerXpub.toFfi(),
+          numTransactions = numTransactions,
+          payloadSize = payloadSize,
+          btcDisplayUnit = displayPreference?.bitcoinDisplayUnit.toFfi()
+        )
+      },
+      getNext = { command, data -> command.next(data) },
+      getResponse = { state: BatchSweepStartResultState.Data -> state.response },
+      generateResult = { state: BatchSweepStartResultState.Result -> state.value }
+    )
+    // Exhaustive, so a new result added on the Rust side fails this build.
+    when (result) {
+      BatchSweepStartResult.SUCCESS -> Unit
+    }
+  }
+
+  override suspend fun batchSweepTransfer(
+    session: NfcSession,
+    sequenceId: UInt,
+    chunkData: ByteString,
+  ): BatchSweepTransferResult {
+    val result = executeCommand(
+      session = session,
+      generateCommand = {
+        BatchSweepTransfer(sequenceId = sequenceId, chunkData = chunkData.toUByteList())
+      },
+      getNext = { command, data -> command.next(data) },
+      getResponse = { state: BatchSweepTransferResultState.Data -> state.response },
+      generateResult = { state: BatchSweepTransferResultState.Result -> state.value }
+    )
+    return when (result) {
+      is FfiBatchSweepTransferResult.Success -> BatchSweepTransferResult.Success
+      is FfiBatchSweepTransferResult.TransactionRejected ->
+        BatchSweepTransferResult.TransactionRejected(txIndex = result.txIndex)
+    }
+  }
+
+  override suspend fun batchSweepFinalize(
+    session: NfcSession,
+    commitmentHash: ByteString,
+  ): ConfirmationHandles {
+    val result = executeCommand(
+      session = session,
+      generateCommand = { BatchSweepFinalize(commitmentHash.toUByteList()) },
+      getNext = { command, data -> command.next(data) },
+      getResponse = { state: BatchSweepFinalizeResultState.Data -> state.response },
+      generateResult = { state: BatchSweepFinalizeResultState.Result -> state.value }
+    )
+    return when (result) {
+      is BatchSweepFinalizeResult.ConfirmationPending -> ConfirmationHandles(
+        responseHandle = result.responseHandle,
+        confirmationHandle = result.confirmationHandle
+      )
+    }
+  }
+
+  override suspend fun batchSweepGetSignatures(
+    session: NfcSession,
+    startIndex: UInt,
+    count: UInt,
+  ): List<BatchSweepSignature> =
+    executeCommand(
+      session = session,
+      generateCommand = { BatchSweepGetSignatures(startIndex = startIndex, count = count) },
+      getNext = { command, data -> command.next(data) },
+      getResponse = { state: BatchSweepSignaturesState.Data -> state.response },
+      generateResult = { state: BatchSweepSignaturesState.Result -> state.value }
+    ).map { entry ->
+      BatchSweepSignature(
+        txIndex = entry.txIndex,
+        pubkey = entry.pubkey.toByteString(),
+        signature = entry.signature.toByteString()
+      )
+    }
+
+  /** Derive and approve a device-authored commitment through the dedicated W3 command. */
+  override suspend fun deriveChangeCommitment(
+    session: NfcSession,
+    version: UInt,
+    rangeStart: UInt,
+    rangeCount: UInt,
+    leafVersion: UInt,
+    entityId: String,
+    nonce: String,
+    tokenBinding: String,
+  ): HardwareInteraction<ConfirmationResult.DeriveChangeCommitment> {
+    val result = executeCommand(
+      session = session,
+      generateCommand = {
+        DeriveChangeCommitment(version, rangeStart, rangeCount, leafVersion, entityId, nonce, tokenBinding)
+      },
+      getNext = { command, data -> command.next(data) },
+      getResponse = { state: DeriveChangeCommitmentResultState.Data -> state.response },
+      generateResult = { state: DeriveChangeCommitmentResultState.Result -> state.value }
+    )
+    return when (result) {
+      is DeriveChangeCommitmentResult.ConfirmationPending -> HardwareInteraction.RequiresConfirmation(
+        handles = ConfirmationHandles(result.responseHandle, result.confirmationHandle),
+        mapResult = confirmationResultMapper<ConfirmationResult.DeriveChangeCommitment> { confirmed ->
+          when (confirmed) {
+            is ConfirmationResult.DeriveChangeCommitment -> HardwareInteraction.Completed(confirmed)
+            else -> throw confirmed.unexpectedResultException(
+              "deriveChangeCommitment expected DeriveChangeCommitment result"
+            )
+          }
+        }
+      )
+    }
+  }
+
   /**
    * Sign an action proof on W3 hardware with user confirmation.
    *
@@ -779,12 +914,8 @@ class BitkeyW3Commands(
             when (confirmResult) {
               is ConfirmationResult.SignActionProof ->
                 HardwareInteraction.Completed(confirmResult.signature)
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "signActionProof expected SignActionProof result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "signActionProof expected SignActionProof result"
               )
             }
           }
@@ -844,12 +975,8 @@ class BitkeyW3Commands(
                   )
                 )
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "rotateAppAuthKeys expected RotateAppAuthKeys result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "rotateAppAuthKeys expected RotateAppAuthKeys result"
               )
             }
           }
@@ -899,12 +1026,8 @@ class BitkeyW3Commands(
                   )
                 )
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "upgradeRotateAppAuthKeys expected UpgradeRotateAppAuthKeys result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "upgradeRotateAppAuthKeys expected UpgradeRotateAppAuthKeys result"
               )
             }
           }
@@ -943,12 +1066,8 @@ class BitkeyW3Commands(
             when (confirmResult) {
               is ConfirmationResult.LostAppRecoverySignChallenge ->
                 HardwareInteraction.Completed(confirmResult.signature)
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "lostAppRecoverySignChallenge expected LostAppRecoverySignChallenge result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "lostAppRecoverySignChallenge expected LostAppRecoverySignChallenge result"
               )
             }
           }
@@ -998,12 +1117,8 @@ class BitkeyW3Commands(
                   )
                 }
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "lostAppRecovery expected LostAppRecoverySsek result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "lostAppRecovery expected LostAppRecoverySsek result"
               )
             }
           }
@@ -1046,12 +1161,8 @@ class BitkeyW3Commands(
                 HardwareInteraction.Completed(
                   SymmetricKeyImpl(confirmResult.unsealedKey.toByteString())
                 )
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "eekRestorationUnsealSymmetricKey expected EekRestorationUnsealSymmetricKey result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "eekRestorationUnsealSymmetricKey expected EekRestorationUnsealSymmetricKey result"
               )
             }
           }
@@ -1093,12 +1204,8 @@ class BitkeyW3Commands(
                 HardwareInteraction.Completed(
                   SymmetricKeyImpl(confirmResult.unsealedKey.toByteString())
                 )
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "keysetRepairUnsealSymmetricKey expected KeysetRepairUnsealSymmetricKey result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "keysetRepairUnsealSymmetricKey expected KeysetRepairUnsealSymmetricKey result"
               )
             }
           }
@@ -1155,12 +1262,8 @@ class BitkeyW3Commands(
                     signedAccessToken = confirmResult.accessTokenSignature.toByteString().hex()
                   )
                 )
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "keysetRepairRotateHwKey expected KeysetRepairRotateHwKey result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "keysetRepairRotateHwKey expected KeysetRepairRotateHwKey result"
               )
             }
           }
@@ -1208,12 +1311,8 @@ class BitkeyW3Commands(
                   HardwareInteraction.Completed(onCsekUnsealed(unsealResult))
                 }
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "fullAccountCloudBackupRestoration expected FullAccountCloudBackupRestoration result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "fullAccountCloudBackupRestoration expected FullAccountCloudBackupRestoration result"
               )
             }
           }
@@ -1307,7 +1406,6 @@ class BitkeyW3Commands(
    * Executes the continue phase of lost app recovery: calls the [onSsekUnsealed] callback
    * to decrypt descriptors and build continue params, then sends the continue command.
    */
-  @Suppress("ThrowsCount")
   private suspend fun executeLostAppRecoveryContinue(
     session: NfcSession,
     unsealedSsek: SymmetricKey,
@@ -1386,12 +1484,8 @@ class BitkeyW3Commands(
                   )
                 )
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "signChallengeAndSealSeks expected SignChallengeAndSealSeks result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "signChallengeAndSealSeks expected SignChallengeAndSealSeks result"
               )
             }
           }
@@ -1444,12 +1538,8 @@ class BitkeyW3Commands(
                   )
                 )
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "recoveryAuthorizeLostApp expected RecoveryAuthorizeLostApp result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "recoveryAuthorizeLostApp expected RecoveryAuthorizeLostApp result"
               )
             }
           }
@@ -1499,12 +1589,8 @@ class BitkeyW3Commands(
                   )
                 )
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "recoveryAuthorizeLostHw expected RecoveryAuthorizeLostHw result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "recoveryAuthorizeLostHw expected RecoveryAuthorizeLostHw result"
               )
             }
           }
@@ -1557,12 +1643,8 @@ class BitkeyW3Commands(
                   )
                 )
               }
-              is ConfirmationResult.Pending ->
-                throw NfcException.ConfirmationPending()
-              is ConfirmationResult.Denied ->
-                throw NfcException.UserDenied()
-              else -> throw NfcException.CommandError(
-                message = "upgradeAuthorizeW3 expected UpgradeAuthorizeW3 result but got: ${confirmResult::class.simpleName}"
+              else -> throw confirmResult.unexpectedResultException(
+                "upgradeAuthorizeW3 expected UpgradeAuthorizeW3 result"
               )
             }
           }

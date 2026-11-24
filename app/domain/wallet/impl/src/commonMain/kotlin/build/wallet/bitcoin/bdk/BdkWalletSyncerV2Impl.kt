@@ -23,6 +23,7 @@ import build.wallet.platform.device.DeviceInfoProvider
 import build.wallet.platform.device.DevicePlatform.Android
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
+import com.github.michaelbull.result.flatMap
 import com.github.michaelbull.result.map
 import com.github.michaelbull.result.mapError
 import com.github.michaelbull.result.onFailure
@@ -32,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.asTimeSource
+import uniffi.bdk.ChainPosition
 import uniffi.bdk.ElectrumClient
 import uniffi.bdk.FullScanRequestBuilder
 import uniffi.bdk.Persister
@@ -60,6 +62,7 @@ class BdkWalletSyncerV2Impl(
     persister: Persister,
     networkType: BitcoinNetworkType,
     forceFullScan: Boolean,
+    lookahead: UInt,
   ): Result<Unit, BdkError> =
     coroutineBinding {
       logDebug { "Attempting BDK 2 wallet sync..." }
@@ -111,7 +114,8 @@ class BdkWalletSyncerV2Impl(
               bdkWallet = bdkWallet,
               persister = persister,
               electrumServer = electrumServer,
-              forceFullScan = forceFullScan
+              forceFullScan = forceFullScan,
+              lookahead = lookahead
             )
           }
 
@@ -149,14 +153,31 @@ class BdkWalletSyncerV2Impl(
     persister: Persister,
     electrumServer: ElectrumServer,
     forceFullScan: Boolean,
+    lookahead: UInt,
   ): Result<Unit, BdkError> {
     val electrumUrl = electrumServer.electrumServerDetails.url()
     return catchingResult {
       electrumClientProvider.withClient(electrumUrl) { client ->
-        val update = client.runScan(bdkWallet, forceFullScan)
-        bdkWallet.applyUpdate(update)
-        bdkWallet.persist(persister)
-        Unit
+        val isFullScan = forceFullScan || bdkWallet.latestCheckpoint().height == 0u
+        val update = client.runScan(bdkWallet, isFullScan, lookahead)
+        // The scan reached the Bitcoin network. What's left is local (applying and persisting),
+        // so its failures are kept apart and don't count against reachability.
+        catchingResult {
+          bdkWallet.applyUpdate(update)
+          bdkWallet.persist(persister)
+          if (isFullScan && bdkWallet.hasUnconfirmedTransactions()) {
+            // A full scan never marks transactions as evicted, so an unconfirmed transaction that
+            // dropped out of the mempool would stay in the wallet. A sync of the revealed scripts
+            // checks each one's history for the wallet's unconfirmed transactions and evicts those
+            // Electrum no longer reports. Best effort: the full scan is already saved, and the next
+            // full scan retries the eviction.
+            catchingResult {
+              bdkWallet.applyUpdate(client.syncRevealedSpks(bdkWallet))
+              bdkWallet.persist(persister)
+            }.onFailure { logWarn(throwable = it) { "BDK2 eviction sync after full scan failed" } }
+          }
+          Unit
+        }
       }
     }
       .mapError { it.toBdkError() }
@@ -169,20 +190,22 @@ class BdkWalletSyncerV2Impl(
       .onFailure {
         if (it is BdkError.Electrum) {
           electrumClientProvider.invalidate(electrumUrl)
+          networkReachabilityProvider.updateNetworkReachabilityForConnection(
+            connection = NetworkConnection.ElectrumSyncerNetworkConnection,
+            reachability = NetworkReachability.UNREACHABLE
+          )
         }
-        networkReachabilityProvider.updateNetworkReachabilityForConnection(
-          connection = NetworkConnection.ElectrumSyncerNetworkConnection,
-          reachability = NetworkReachability.UNREACHABLE
-        )
       }
+      .flatMap { localResult -> localResult.mapError { it.toBdkError() } }
   }
 
   private fun ElectrumClient.runScan(
     wallet: Wallet,
-    forceFullScan: Boolean,
+    isFullScan: Boolean,
+    lookahead: UInt,
   ): Update {
-    return if (forceFullScan || wallet.latestCheckpoint().height == 0u) {
-      // No checkpoint yet; full scan to discover any previously used addresses.
+    return if (isFullScan) {
+      // Forced, or no checkpoint yet; full scan to discover any previously used addresses.
       wallet.startFullScan()
         .buildRequest()
         .let { request ->
@@ -194,7 +217,11 @@ class BdkWalletSyncerV2Impl(
           )
         }
     } else {
-      wallet.startSyncWithRevealedSpks()
+      // Revealed scripts plus a lookahead, so payments to addresses this install never revealed
+      // (legacy BDK, the phone this account was restored from, another device on the same keys)
+      // are found. When one is paid, BDK reveals that keychain up to the paid index as part of
+      // applyUpdate, so getNewAddress and the next sync's revealed set move past it.
+      wallet.startSyncWithRevealedSpksAndLookahead(lookahead)
         .buildRequest()
         .let { request ->
           sync(
@@ -206,13 +233,25 @@ class BdkWalletSyncerV2Impl(
     }
   }
 
+  private fun ElectrumClient.syncRevealedSpks(wallet: Wallet): Update =
+    sync(
+      request = wallet.startSyncWithRevealedSpks().buildRequest(),
+      batchSize = DEFAULT_BATCH_SIZE,
+      fetchPrevTxouts = FETCH_PREV_TXOUTS
+    )
+
+  private fun Wallet.hasUnconfirmedTransactions(): Boolean =
+    transactions().any { it.chainPosition is ChainPosition.Unconfirmed }
+
   private fun FullScanRequestBuilder.buildRequest() = build()
 
   private fun SyncRequestBuilder.buildRequest() = build()
 
   private companion object {
     const val DEFAULT_STOP_GAP: ULong = 1000u
-    const val DEFAULT_BATCH_SIZE: ULong = 20u
+    // Scripts per Electrum batch request. A full scan checks at least stop gap + 1 scripts per
+    // keychain, so this sets how many sequential round trips it takes.
+    const val DEFAULT_BATCH_SIZE: ULong = 100u
     const val FETCH_PREV_TXOUTS: Boolean = true
   }
 }

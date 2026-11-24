@@ -1,12 +1,9 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.CodeSmell
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.api.Debt
-import io.gitlab.arturbosch.detekt.api.Entity
-import io.gitlab.arturbosch.detekt.api.Issue
-import io.gitlab.arturbosch.detekt.api.Rule
-import io.gitlab.arturbosch.detekt.api.Severity
+import dev.detekt.api.Config
+import dev.detekt.api.Entity
+import dev.detekt.api.Finding
+import dev.detekt.api.Rule
 import org.jetbrains.kotlin.psi.KtImportDirective
 
 /**
@@ -23,13 +20,10 @@ import org.jetbrains.kotlin.psi.KtImportDirective
  * import com.github.michaelbull.result.Result
  * </compliant>
  */
-class NoKotlinResult(config: Config = Config.empty) : Rule(config) {
-  override val issue = Issue(
-    id = javaClass.simpleName,
-    severity = Severity.Defect,
-    description = "Use com.github.michaelbull.result.Result instead of kotlin.Result.",
-    debt = Debt.TEN_MINS
-  )
+class NoKotlinResult(config: Config = Config.empty) : Rule(
+  config,
+  "Use com.github.michaelbull.result.Result instead of kotlin.Result."
+) {
 
   override fun visitImportDirective(importDirective: KtImportDirective) {
     super.visitImportDirective(importDirective)
@@ -38,8 +32,7 @@ class NoKotlinResult(config: Config = Config.empty) : Rule(config) {
 
     if (importPath == "kotlin.Result") {
       report(
-        CodeSmell(
-          issue = issue,
+        Finding(
           entity = Entity.from(importDirective),
           message = "Use com.github.michaelbull.result.Result instead of kotlin.Result."
         )

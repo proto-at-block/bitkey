@@ -1,0 +1,35 @@
+import build.wallet.bitcoin.transactions.BitcoinTransactionId;
+import kotlinx.datetime.Instant;
+
+-- One row per transaction a recovery broadcast: each coin it moved from an old keyset to the
+-- recovery's keyset. Written when the transaction is broadcast, or rebuilt from the chain after a
+-- reinstall or restore, and kept after the sweep's rounds are deleted so Activity can show the
+-- recovery as one entry. reason is why it was sent, null for a row rebuilt from the chain, which
+-- doesn't say. Never deleted.
+CREATE TABLE recoveryTransactionEntity(
+  txid                TEXT AS BitcoinTransactionId NOT NULL PRIMARY KEY,
+  sourceKeysetId      TEXT NOT NULL,
+  destinationKeysetId TEXT NOT NULL,
+  amountSats          INTEGER NOT NULL,
+  feeSats             INTEGER NOT NULL,
+  broadcastAt         TEXT AS Instant NOT NULL,
+  reason              TEXT
+);
+
+-- A transaction already saved keeps its row, so the time a recovery broadcast it wins over one
+-- rebuilt from the chain.
+insertTransaction:
+INSERT OR IGNORE INTO recoveryTransactionEntity(
+  txid,
+  sourceKeysetId,
+  destinationKeysetId,
+  amountSats,
+  feeSats,
+  broadcastAt,
+  reason
+)
+VALUES(?, ?, ?, ?, ?, ?, ?);
+
+getTransactions:
+SELECT * FROM recoveryTransactionEntity
+ORDER BY broadcastAt, txid;

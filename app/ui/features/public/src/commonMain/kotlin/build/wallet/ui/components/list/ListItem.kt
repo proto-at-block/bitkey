@@ -1,14 +1,22 @@
 package build.wallet.ui.components.list
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -25,6 +33,9 @@ import build.wallet.ui.components.label.LabelTreatment.*
 import build.wallet.ui.components.label.LabelTreatment.Destructive
 import build.wallet.ui.components.label.loadingScrim
 import build.wallet.ui.components.layout.CollapsedMoneyView
+import build.wallet.ui.components.screen.fadeThroughEnter
+import build.wallet.ui.components.screen.fadeThroughExit
+import build.wallet.ui.components.screen.fadeThroughSizeSpec
 import build.wallet.ui.components.layout.CollapsibleLabelContainer
 import build.wallet.ui.compose.listItemTestTag
 import build.wallet.ui.compose.resId
@@ -105,7 +116,9 @@ fun ListItem(
       coachmarkLabel = coachmarkLabel,
       isLoading = isLoading,
       explainer = explainer,
-      titleSingleLine = titleSingleLine
+      titleSingleLine = titleSingleLine,
+      checked = checked,
+      animateTrailingAccessory = animateTrailingAccessory
     )
   }
 }
@@ -209,6 +222,8 @@ private fun ListItem(
   isLoading: Boolean,
   explainer: ListItemExplainer?,
   titleSingleLine: Boolean = false,
+  checked: Boolean? = null,
+  animateTrailingAccessory: Boolean = false,
 ) {
   val testTag = listItemTestTag(title.text)
   val isInfo = listItemTreatment == INFO
@@ -217,11 +232,24 @@ private fun ListItem(
     modifier = modifier
       .fillMaxWidth()
       .resId(testTag)
-      .clickable(
-        interactionSource = MutableInteractionSource(),
-        indication = null,
-        enabled = onClick != null,
-        onClick = { onClick?.invoke() }
+      .then(
+        when (checked) {
+          null -> Modifier.clickable(
+            interactionSource = MutableInteractionSource(),
+            indication = null,
+            enabled = onClick != null,
+            onClick = { onClick?.invoke() }
+          )
+          // Announced as a checkbox with its state, since the check icon has no description.
+          else -> Modifier.toggleable(
+            value = checked,
+            interactionSource = MutableInteractionSource(),
+            indication = null,
+            enabled = onClick != null,
+            role = Role.Checkbox,
+            onValueChange = { onClick?.invoke() }
+          )
+        }
       )
   ) {
     Column {
@@ -341,13 +369,37 @@ private fun ListItem(
             )
           }
         }
-        trailingAccessory?.let {
-          Box {
-            ListItemAccessory(
-              model = it,
-              isLoading = isLoading,
-              parentTestTag = "$testTag-trailing-accessory"
-            )
+        if (animateTrailingAccessory) {
+          // Keeps drawing the last accessory while it animates out.
+          val shownAccessory = remember { mutableStateOf(trailingAccessory) }
+          if (trailingAccessory != null) shownAccessory.value = trailingAccessory
+          AnimatedVisibility(
+            visible = trailingAccessory != null,
+            enter = fadeThroughEnter() +
+              expandHorizontally(fadeThroughSizeSpec(), expandFrom = Alignment.End),
+            exit = fadeThroughExit() +
+              shrinkHorizontally(fadeThroughSizeSpec(), shrinkTowards = Alignment.End),
+            label = "list-item-trailing-accessory"
+          ) {
+            shownAccessory.value?.let {
+              Box {
+                ListItemAccessory(
+                  model = it,
+                  isLoading = isLoading,
+                  parentTestTag = "$testTag-trailing-accessory"
+                )
+              }
+            }
+          }
+        } else {
+          trailingAccessory?.let {
+            Box {
+              ListItemAccessory(
+                model = it,
+                isLoading = isLoading,
+                parentTestTag = "$testTag-trailing-accessory"
+              )
+            }
           }
         }
       }
@@ -360,7 +412,7 @@ private fun ListItem(
         }
       }
       coachmark?.let {
-        CoachmarkPresenter(yOffset = 0f, model = it)
+        CoachmarkPresenter(model = it)
       }
     }
   }
@@ -506,6 +558,7 @@ private fun LabelType.regularizedForListItems(): LabelType =
   }
 
 @Composable
+@ReadOnlyComposable
 private fun ListItemSideTextTint.textColor(enabled: Boolean) =
   when {
     !enabled -> WalletTheme.colors.foreground30

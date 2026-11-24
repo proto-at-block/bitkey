@@ -1,0 +1,18 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:core-jvmcommon",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "core-jvmcommon-0.91.3.jar": "420a8e863b8475389690e7953568e176f17f8c6fc4f3f213b84127dcb0f1f574"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

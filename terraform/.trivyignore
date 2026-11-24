@@ -1,0 +1,2 @@
+# ECR is encrypted by default with the AWS managed key, modifying key requires destroying and re-creating the ECR
+AVD-AWS-0033

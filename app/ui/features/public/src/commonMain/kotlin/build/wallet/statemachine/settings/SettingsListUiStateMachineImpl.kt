@@ -75,10 +75,12 @@ class SettingsListUiStateMachineImpl(
           appFunctionalityStatus = appFunctionalityStatus,
           title = "Advanced",
           rowTypes = immutableListOfNotNull(
+            PartnerCountry::class,
             CustomElectrumServer::class,
             AppKeyWallet::class,
             DebugMenu::class,
             UtxoConsolidation::class,
+            UtxoManagement::class,
             ExportTools::class,
             PrivateWalletMigration::class.takeIf {
               isMigrationAvailable
@@ -132,6 +134,7 @@ class SettingsListUiStateMachineImpl(
       when (this) {
         is MobilePay -> Pair(MobileLimit, "Transfers")
         is AppearancePreference -> Pair(PaintBrush, "Appearance")
+        is PartnerCountry -> Pair(Globe, "Partner country")
         is NotificationPreferences -> Pair(Notification, "Notifications")
         is CustomElectrumServer -> Pair(Electrum, "Custom Electrum Server")
         is AppKeyWallet -> Pair(Wallet, "App Key Wallet")
@@ -141,6 +144,7 @@ class SettingsListUiStateMachineImpl(
         is RotateAuthKey -> Pair(Phone, "Mobile Devices")
         is DebugMenu -> Pair(Information, "Debug Menu")
         is UtxoConsolidation -> Pair(Consolidation, "UTXO Consolidation")
+        is UtxoManagement -> Pair(Consolidation, "UTXO Management")
         is InheritanceManagement -> Pair(Inheritance, "Inheritance")
         is ExportTools -> Pair(Document, "Exports")
         is PrivateWalletMigration -> Pair(Wallet, "Private Wallet Update")
@@ -184,6 +188,7 @@ class SettingsListUiStateMachineImpl(
         appFunctionalityStatus.featureStates.mobilePay == Available
       is AppearancePreference ->
         appFunctionalityStatus.featureStates.fiatExchangeRates == Available
+      is PartnerCountry -> true
       is NotificationPreferences ->
         appFunctionalityStatus.featureStates.notifications == Available
       is CustomElectrumServer ->
@@ -199,6 +204,10 @@ class SettingsListUiStateMachineImpl(
       is DebugMenu -> true
       is ExportTools -> appFunctionalityStatus.featureStates.exportTools == Available
       is UtxoConsolidation -> appFunctionalityStatus.featureStates.utxoConsolidation == Available
+      // Gated on sending rather than consolidation: whenever a send can run, locks keep coins out
+      // of it, so the customer has to be able to undo them. The screen disables consolidation
+      // itself when that's unavailable.
+      is UtxoManagement -> appFunctionalityStatus.featureStates.send == Available
       is InheritanceManagement -> appFunctionalityStatus.featureStates.helpCenter == Available
       is PrivateWalletMigration -> appFunctionalityStatus.featureStates.securityAndRecovery == Available
     }

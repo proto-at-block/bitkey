@@ -624,7 +624,9 @@ class PrivateWalletMigrationUiStateMachineImplTests : FunSpec({
         .shouldBe("https://bitkey.world/hc/enhanced-wallet-privacy")
       inAppBrowserNavigator.onCloseCallback?.invoke()
 
-      awaitBody<PrivateWalletMigrationIntroBodyModel>()
+      // InAppBrowserModel has identity equality, so a recomposition (e.g. from the initial
+      // migrationService.resume completing) can emit a duplicate before the intro returns.
+      awaitUntilBody<PrivateWalletMigrationIntroBodyModel>()
     }
   }
 

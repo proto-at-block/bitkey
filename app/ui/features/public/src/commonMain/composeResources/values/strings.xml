@@ -11,6 +11,11 @@
     <string name="keyset_sync_action_title">Wallet sync</string>
     <string name="delay_notify_period_action_title">Security waiting period</string>
 
+    <string name="security_action_status_secure">No action needed</string>
+    <string name="security_action_status_recommended">Recommended action available</string>
+    <string name="security_action_status_critical">Critical action required</string>
+    <string name="security_action_status_disabled">Unavailable</string>
+
     <string name="backup_mobile_key_recommendation_title">Add cloud backup</string>
     <string name="backup_eak_recommendation_title">Back up Emergency Exit Kit</string>
     <string name="add_fingerprints_recommendation_title">Add a backup fingerprint</string>

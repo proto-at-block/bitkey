@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-klib-commonizer-api",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-klib-commonizer-api-2.2.20.jar": "3982be45b12930e21819b589db3707c8e84ce257bf2ace7fc62fc8df368f5b3e"
+                        "kotlin-klib-commonizer-api-2.3.21.jar": "7c11922f7c6c8a75f21746ef8fca002aee59765f76ef5dfff1bbd846d75a38e0"
                     }
                 }
             ],

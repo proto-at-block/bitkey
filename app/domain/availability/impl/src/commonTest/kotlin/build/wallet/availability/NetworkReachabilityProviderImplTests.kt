@@ -1,6 +1,7 @@
 package build.wallet.availability
 
 import app.cash.turbine.test
+import build.wallet.availability.NetworkConnection.ElectrumSyncerNetworkConnection
 import build.wallet.availability.NetworkConnection.HttpClientNetworkConnection.F8e
 import build.wallet.availability.NetworkConnection.HttpClientNetworkConnection.Memfault
 import build.wallet.availability.NetworkReachability.REACHABLE
@@ -142,6 +143,39 @@ class NetworkReachabilityProviderImplTests : FunSpec({
 
       // Assert: only internet becomes reachable (F8e check failed, so F8e stays unreachable)
       awaitItem().shouldBe(Pair(UNREACHABLE, REACHABLE))
+    }
+  }
+
+  context("Bitcoin network") {
+    suspend fun reportSync(reachability: NetworkReachability) {
+      provider.updateNetworkReachabilityForConnection(
+        reachability = reachability,
+        connection = ElectrumSyncerNetworkConnection
+      )
+      networkReachabilityEventDao.insertReachabilityEventCalls.awaitItem()
+    }
+
+    test("unreachable after two failed syncs in a row, reachable again after one success") {
+      reportSync(UNREACHABLE)
+      provider.bitcoinNetworkReachabilityFlow().value.shouldBe(REACHABLE)
+
+      reportSync(UNREACHABLE)
+      provider.bitcoinNetworkReachabilityFlow().value.shouldBe(UNREACHABLE)
+
+      reportSync(REACHABLE)
+      provider.bitcoinNetworkReachabilityFlow().value.shouldBe(REACHABLE)
+    }
+
+    test("a success or being offline starts the count over") {
+      reportSync(UNREACHABLE)
+      reportSync(REACHABLE)
+      reportSync(UNREACHABLE)
+      internetConnectionChecker.connected = false
+      reportSync(UNREACHABLE)
+      internetConnectionChecker.connected = true
+      reportSync(UNREACHABLE)
+
+      provider.bitcoinNetworkReachabilityFlow().value.shouldBe(REACHABLE)
     }
   }
 

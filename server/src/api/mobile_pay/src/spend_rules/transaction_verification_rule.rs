@@ -1,25 +1,19 @@
-use crate::entities::TransactionVerificationFeatures;
+use crate::entities::{MobilePayTransaction, TransactionVerificationFeatures};
 use crate::spend_rules::{errors::SpendRuleCheckError, Rule};
 
 use bdk_utils::bdk::bitcoin::psbt::Psbt;
 use bdk_utils::bdk::bitcoin::secp256k1::PublicKey;
 use bdk_utils::bdk::bitcoin::secp256k1::Secp256k1;
-use bdk_utils::bdk::Wallet;
-use bdk_utils::{
-    get_total_outflow_for_psbt, ChaincodeDelegationCollaboratorWallet, ChaincodeDelegationPsbt,
-};
-use types::account::spending::PrivateMultiSigSpendingKeyset;
 use types::transaction_verification::router::TransactionVerificationGrantView;
-use wsm_compat::{wsm_inputs_from_bdk_psbt, wsm_pubkey_from_bdk, wsm_signature_from_bdk};
 
 pub struct TransactionVerificationRule<'a> {
-    wallet: &'a Wallet,
+    transaction: MobilePayTransaction<'a>,
     features: Option<TransactionVerificationFeatures>,
 }
 
 impl Rule for TransactionVerificationRule<'_> {
-    fn check_transaction(&self, psbt: &Psbt) -> Result<(), SpendRuleCheckError> {
-        if self.requires_verification(psbt)? {
+    fn check_transaction(&self, _psbt: &Psbt) -> Result<(), SpendRuleCheckError> {
+        if self.requires_verification()? {
             Err(SpendRuleCheckError::TransactionVerificationRequired)
         } else {
             Ok(())
@@ -28,74 +22,25 @@ impl Rule for TransactionVerificationRule<'_> {
 }
 
 impl<'a> TransactionVerificationRule<'a> {
-    pub fn new(wallet: &'a Wallet, features: Option<TransactionVerificationFeatures>) -> Self {
-        TransactionVerificationRule { wallet, features }
-    }
-
-    fn requires_verification(&self, psbt: &Psbt) -> Result<bool, SpendRuleCheckError> {
-        let Some(features) = self.features.as_ref() else {
-            return Ok(false);
-        };
-
-        let spend_amount = get_total_outflow_for_psbt(self.wallet, psbt);
-        features.requires_verification_for(spend_amount, psbt)
-    }
-}
-
-pub(crate) struct TransactionVerificationRuleV2<'a> {
-    private_keyset: &'a PrivateMultiSigSpendingKeyset,
-    features: Option<TransactionVerificationFeatures>,
-}
-
-impl Rule for TransactionVerificationRuleV2<'_> {
-    fn check_transaction(&self, psbt: &Psbt) -> Result<(), SpendRuleCheckError> {
-        if self.requires_verification(psbt)? {
-            Err(SpendRuleCheckError::TransactionVerificationRequired)
-        } else {
-            Ok(())
-        }
-    }
-}
-
-impl<'a> TransactionVerificationRuleV2<'a> {
     pub fn new(
-        private_keyset: &'a PrivateMultiSigSpendingKeyset,
+        transaction: MobilePayTransaction<'a>,
         features: Option<TransactionVerificationFeatures>,
     ) -> Self {
-        TransactionVerificationRuleV2 {
-            private_keyset,
+        TransactionVerificationRule {
+            transaction,
             features,
         }
     }
 
-    fn requires_verification(&self, psbt: &Psbt) -> Result<bool, SpendRuleCheckError> {
+    fn requires_verification(&self) -> Result<bool, SpendRuleCheckError> {
         let Some(features) = self.features.as_ref() else {
             return Ok(false);
         };
 
-        let spend_amount = self.total_spend_for_psbt(psbt)?;
-
-        features.requires_verification_for(spend_amount, psbt)
-    }
-
-    fn total_spend_for_psbt(&self, psbt: &Psbt) -> Result<u64, SpendRuleCheckError> {
-        let chaincode_delegation_psbt = ChaincodeDelegationPsbt::new(
-            psbt,
-            vec![
-                self.private_keyset.server_pub,
-                self.private_keyset.app_pub,
-                self.private_keyset.hardware_pub,
-            ],
+        features.requires_verification_for(
+            self.transaction.debit()?.total_amount,
+            self.transaction.psbt(),
         )
-        .map_err(|err| SpendRuleCheckError::InvalidChaincodeDelegationPsbt(err.to_string()))?;
-
-        ChaincodeDelegationCollaboratorWallet::new(
-            self.private_keyset.server_pub,
-            self.private_keyset.app_pub,
-            self.private_keyset.hardware_pub,
-        )
-        .get_outflow_for_psbt(&chaincode_delegation_psbt)
-        .map_err(|err| SpendRuleCheckError::CouldNotFetchSpendAmount(err.to_string()))
     }
 }
 
@@ -138,19 +83,13 @@ fn verify_grant_signature(
     }
 
     let secp = Secp256k1::verification_only();
-    let hw_auth_public_key_wsm = wsm_pubkey_from_bdk(&grant.hw_auth_public_key)
-        .map_err(|_| SpendRuleCheckError::InvalidTransactionVerificationGrant)?;
     let message = wsm_grant::tx_verification::generate_message(
         grant.hw_auth_public_key,
         grant.commitment.clone(),
     )
     .map_err(|_| SpendRuleCheckError::GenerateTransactionVerificationMessage)?;
 
-    let signature_wsm = wsm_signature_from_bdk(&grant.signature)
-        .map_err(|_| SpendRuleCheckError::InvalidTransactionVerificationGrant)?;
-    let wik_pub_key_wsm = wsm_pubkey_from_bdk(wik_pub_key)
-        .map_err(|_| SpendRuleCheckError::InvalidTransactionVerificationGrant)?;
-    secp.verify_ecdsa(&message, &signature_wsm, &wik_pub_key_wsm)
+    secp.verify_ecdsa(&message, &grant.signature, wik_pub_key)
         .map_err(|_| SpendRuleCheckError::InvalidCommitment)?;
 
     Ok(())
@@ -168,11 +107,8 @@ fn validate_commitment(
         .try_into()
         .map_err(|_| SpendRuleCheckError::InvalidCommitment)?;
 
-    let psbt_inputs_wsm =
-        wsm_inputs_from_bdk_psbt(psbt).map_err(|_| SpendRuleCheckError::InvalidCommitment)?;
-
     let regenerated_commitment =
-        wsm_grant::tx_verification::calculate_chained_sighashes(psbt_inputs_wsm, init)
+        wsm_grant::tx_verification::calculate_chained_sighashes(psbt.inputs.clone(), init)
             .map_err(|_| SpendRuleCheckError::InvalidCommitment)?
             .first()
             .ok_or(SpendRuleCheckError::InvalidCommitment)?
@@ -187,8 +123,71 @@ fn validate_commitment(
 #[cfg(test)]
 mod tests {
     use bdk_utils::bdk::bitcoin::secp256k1::{ecdsa::Signature, SecretKey};
+    use bdk_utils::bdk::bitcoin::Amount;
+    use bdk_utils::bdk::KeychainKind;
+    use types::account::entities::TransactionVerificationPolicy;
+    use types::account::money::Money;
+    use types::currencies::CurrencyCode;
 
     use super::*;
+    use crate::spend_rules::test::{
+        get_funded_wallet, omit_wallet_owned_outputs, private_transaction,
+        private_wallet_psbt_without_change,
+    };
+
+    fn verification_features(threshold: u64) -> TransactionVerificationFeatures {
+        let secp = Secp256k1::new();
+        let key = SecretKey::from_slice(&[4; 32]).unwrap().public_key(&secp);
+        TransactionVerificationFeatures {
+            policy: TransactionVerificationPolicy::Threshold(Money {
+                amount: threshold,
+                currency_code: CurrencyCode::USD,
+            }),
+            verification_sats: threshold,
+            grant: None,
+            wik_pub_key: key,
+            expected_hw_auth_public_key: key,
+        }
+    }
+
+    #[test]
+    fn transaction_verification_counts_omitted_change_as_spend() {
+        let mut wallet = get_funded_wallet(0);
+        let mut recipient = get_funded_wallet(1);
+        let payment_amount = 1_000;
+        let recipient_address = recipient.next_unused_address(KeychainKind::External);
+        let mut builder = wallet.build_tx();
+        builder.add_recipient(
+            recipient_address.address.script_pubkey(),
+            Amount::from_sat(payment_amount),
+        );
+        let mut psbt = builder.finish().unwrap();
+        omit_wallet_owned_outputs(&wallet, &mut psbt);
+        let rule = TransactionVerificationRule::new(
+            MobilePayTransaction::new(&wallet, &psbt),
+            Some(verification_features(payment_amount + 1)),
+        );
+
+        assert_eq!(
+            rule.check_transaction(&psbt),
+            Err(SpendRuleCheckError::TransactionVerificationRequired)
+        );
+    }
+
+    #[test]
+    fn private_transaction_verification_counts_omitted_change_as_spend() {
+        let payment_amount = 1_000;
+        let (keyset, psbt) = private_wallet_psbt_without_change(50_000, payment_amount);
+        let rule = TransactionVerificationRule::new(
+            private_transaction(&keyset, &psbt),
+            Some(verification_features(payment_amount + 1)),
+        );
+
+        assert_eq!(
+            rule.check_transaction(&psbt),
+            Err(SpendRuleCheckError::TransactionVerificationRequired)
+        );
+    }
 
     #[test]
     fn grant_from_another_account_is_rejected() {
@@ -216,11 +215,7 @@ mod tests {
         };
 
         assert!(verify_grant_signature(&grant, &wik_public_key, &grant_hw_auth_key).is_ok());
-        let result = verify_grant_signature(
-            &grant,
-            &wik_public_key,
-            &current_account_hw_auth_key,
-        );
+        let result = verify_grant_signature(&grant, &wik_public_key, &current_account_hw_auth_key);
         assert!(matches!(
             result,
             Err(SpendRuleCheckError::InvalidTransactionVerificationGrant)

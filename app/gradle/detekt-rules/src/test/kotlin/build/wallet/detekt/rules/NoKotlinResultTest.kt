@@ -1,7 +1,7 @@
 package build.wallet.detekt.rules
 
-import io.gitlab.arturbosch.detekt.api.Config
-import io.gitlab.arturbosch.detekt.test.lint
+import dev.detekt.api.Config
+import dev.detekt.test.lint
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -20,7 +20,10 @@ class NoKotlinResultTest {
 
     val findings = rule.lint(code)
     assertEquals(1, findings.size)
-    assertEquals("NoKotlinResult", findings.first().id)
+    assertEquals(
+      "Use com.github.michaelbull.result.Result instead of kotlin.Result.",
+      findings.first().message
+    )
   }
 
   @Test

@@ -11,6 +11,7 @@ import build.wallet.analytics.events.EventTracker
 import build.wallet.analytics.events.EventTrackerContext
 import build.wallet.analytics.events.screen.EventTrackerCountInfo
 import build.wallet.analytics.events.screen.EventTrackerFingerprintScanStatsInfo
+import build.wallet.analytics.events.screen.EventTrackerHardwareBatteryInfo
 import build.wallet.analytics.events.screen.EventTrackerScreenInfo
 import build.wallet.analytics.events.screen.context.NfcEventTrackerScreenIdContext
 import build.wallet.analytics.events.screen.id.WalletMigrationEventTrackerScreenId
@@ -118,6 +119,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeTypeOf
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.datetime.Instant
 import okio.ByteString.Companion.encodeUtf8
 
 @OptIn(PrivateData::class)
@@ -227,6 +229,7 @@ class W3UpgradeUiStateMachineImplTests : FunSpec({
     awaitUntilBodyMock<ProofOfPossessionNfcProps>(id = "proof-of-possession") {
       request.shouldBeTypeOf<Request.HwKeyProof>()
       requiredHardwareType.shouldBe(HardwareType.W1)
+      tapPromptDeviceName.shouldBe(W3_UPGRADE_OLD_BITKEY)
       (request as Request.HwKeyProof).onSuccess(HwFactorProofOfPossession("w1-proof"))
     }
   }
@@ -442,6 +445,7 @@ class W3UpgradeUiStateMachineImplTests : FunSpec({
       }
       // After auth rotation, goes to PreparingUpgradeAuthorization → AuthorizingW3Upgrade (confirmable NFC)
       awaitUntilBodyMock<NfcConfirmableSessionUIStateMachineProps<UpgradeAuthorizeW3Result>>(id = "nfc-confirmable") {
+        config.tapPromptDeviceName.shouldBe(W3_UPGRADE_NEW_BITKEY)
       }
     }
 
@@ -2592,6 +2596,7 @@ private val noopEventTracker = object : EventTracker {
   override fun track(
     action: Action,
     context: EventTrackerContext?,
+    eventTime: Instant?,
   ) {
     // No-op tracker: events are intentionally ignored.
   }
@@ -2607,6 +2612,10 @@ private val noopEventTracker = object : EventTracker {
   override fun track(eventTrackerFingerprintScanStatsInfo: EventTrackerFingerprintScanStatsInfo) {
     // No-op tracker: events are intentionally ignored.
   }
+
+  override fun track(eventTrackerHardwareBatteryInfo: EventTrackerHardwareBatteryInfo) {
+    // No-op tracker: events are intentionally ignored.
+  }
 }
 
 private fun recordingEventTracker(actions: MutableList<Action>) =
@@ -2614,6 +2623,7 @@ private fun recordingEventTracker(actions: MutableList<Action>) =
     override fun track(
       action: Action,
       context: EventTrackerContext?,
+      eventTime: Instant?,
     ) {
       actions += action
     }
@@ -2627,6 +2637,10 @@ private fun recordingEventTracker(actions: MutableList<Action>) =
     }
 
     override fun track(eventTrackerFingerprintScanStatsInfo: EventTrackerFingerprintScanStatsInfo) {
+      // Only Action events are recorded in these tests.
+    }
+
+    override fun track(eventTrackerHardwareBatteryInfo: EventTrackerHardwareBatteryInfo) {
       // Only Action events are recorded in these tests.
     }
   }

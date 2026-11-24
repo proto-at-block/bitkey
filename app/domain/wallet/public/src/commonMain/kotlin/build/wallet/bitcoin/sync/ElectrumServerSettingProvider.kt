@@ -1,5 +1,6 @@
 package build.wallet.bitcoin.sync
 
+import com.github.michaelbull.result.Result
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -16,7 +17,10 @@ interface ElectrumServerSettingProvider {
   fun get(): Flow<ElectrumServerSetting>
 
   /**
-   * Persists user-defined ElectrumServer.
+   * Persists user-defined ElectrumServer and turns the custom Electrum server preference on.
+   *
+   * Returns an error if the preference could not be persisted, in which case the previous
+   * preference remains in effect.
    */
-  suspend fun setUserDefinedServer(server: ElectrumServer)
+  suspend fun setUserDefinedServer(server: ElectrumServer): Result<Unit, Error>
 }

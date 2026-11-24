@@ -42,6 +42,7 @@ import build.wallet.ui.model.status.BannerStyle
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeTypeOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -112,6 +113,20 @@ class LostHardwareRecoveryFunctionalTests : FunSpec({
     }
 
     app.verifyPostRecoveryState()
+  }
+
+  test("lost hardware recovery re-seals the wallet metadata backup under the new SSEK") {
+    val app = launchNewApp()
+    app.enableWalletMetadataSync()
+    app.prepareApp()
+    // Run a pass before the recovery, so the re-seal below comes from the recovery itself and not
+    // from the first pass after launch.
+    val originalSsek = app.verifyWalletMetadataBackupSealedUnderDescriptorSsek()
+
+    app.performLostHardwareRecovery()
+
+    // The new hardware can only unseal the descriptor backups' new SSEK.
+    app.verifyWalletMetadataBackupSealedUnderDescriptorSsek().shouldNotBe(originalSsek)
   }
 
   testForLegacyAndPrivateWallet("cancel initiated recovery") { initialApp ->

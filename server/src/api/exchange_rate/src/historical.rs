@@ -82,7 +82,7 @@ impl HistoricalExchangeRateProvider for CoinmarketcapRateProvider {
             },
             Err(e) => {
                 event!(Level::ERROR, "Unable to reach Coinmarketcap API");
-                Err(ExchangeRateError::ProviderUnreachable(e))
+                Err(e.into())
             }
         }
     }
@@ -147,7 +147,8 @@ impl HistoricalExchangeRateProvider for CoingeckoRateProvider {
                                 "Failed to deserialize Coingecko response for currency {} at {}: {}",
                                 currency_code,
                                 at_time,
-                                e
+                                // The URL carries the API key in its query string.
+                                e.without_url()
                             );
                             None
                         }
@@ -168,7 +169,10 @@ impl HistoricalExchangeRateProvider for CoingeckoRateProvider {
                 Err(e) => {
                     error!(
                         "Failed to get historical rate for currency {} at {}: {}",
-                        currency_code, at_time, e
+                        currency_code,
+                        at_time,
+                        // The URL carries the API key in its query string.
+                        e.without_url()
                     );
                     None
                 }

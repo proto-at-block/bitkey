@@ -2,11 +2,11 @@
     "module-identifier": "com.android.tools.build:aaptcompiler",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "aaptcompiler-8.10.1.jar": "9d620e2f2c5432a290c2389f8ab3c3f846519a5c1cb37dd90ea21c3096adae75"
+                        "aaptcompiler-9.5.1.jar": "03996df36082f10f1c71ee57fd753d45935bc9352e6295294b472adeffeb35c8"
                     }
                 }
             ],

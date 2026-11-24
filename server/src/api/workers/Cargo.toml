@@ -28,6 +28,7 @@ trait-variant = { workspace = true }
 
 # path dependencies
 account = { workspace = true }
+analytics = { workspace = true }
 bdk_utils = { workspace = true }
 chain_indexer = { workspace = true }
 clients_common = { workspace = true }
@@ -40,11 +41,13 @@ notification = { workspace = true }
 notification_validation = { workspace = true }
 queue = { workspace = true }
 recovery = { workspace = true }
-repository = { workspace = true, features = ["account", "privileged_action"] }
-types = { workspace = true, features = ["account", "notification"] }
+repository = { workspace = true, features = ["account", "consent", "privileged_action"] }
+types = { workspace = true, features = ["account", "consent", "notification"] }
+ulid = { workspace = true }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+external_identifier = { workspace = true }
 rstest = { workspace = true }

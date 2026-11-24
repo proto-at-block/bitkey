@@ -136,6 +136,7 @@ internal fun HeroAmountContainer(
   centerContent: Boolean,
   onSwapClick: (() -> Unit)?,
   isLoading: Boolean,
+  onContextLineInfoClick: (() -> Unit)? = null,
   topContent: @Composable () -> Unit,
 ) {
   val shouldUseStartAlignment = !centerContent
@@ -155,7 +156,8 @@ internal fun HeroAmountContainer(
           disabled = disabled,
           centerContent = centerContent,
           onSwapClick = onSwapClick,
-          isLoading = isLoading
+          isLoading = isLoading,
+          onInfoClick = onContextLineInfoClick
         )
       } else {
         Spacer(
@@ -190,6 +192,7 @@ internal fun HeroAmountBottom(
   centerContent: Boolean = false,
   onSwapClick: (() -> Unit)? = null,
   isLoading: Boolean = false,
+  onInfoClick: (() -> Unit)? = null,
 ) {
   val shouldUseStartAlignment = !centerContent
   val columnAlignment = if (shouldUseStartAlignment) Alignment.Start else Alignment.CenterHorizontally
@@ -202,6 +205,11 @@ internal fun HeroAmountBottom(
         .thenIf(onSwapClick != null) {
           Modifier.clickable {
             onSwapClick?.invoke()
+          }
+        }
+        .thenIf(onInfoClick != null) {
+          Modifier.clickable(onClickLabel = "Learn more") {
+            onInfoClick?.invoke()
           }
         },
       verticalAlignment = Alignment.CenterVertically,
@@ -242,6 +250,17 @@ internal fun HeroAmountBottom(
             iconSize = IconSize.Custom(20)
           ),
           color = iconColor
+        )
+      }
+      if (onInfoClick != null) {
+        Spacer(Modifier.width(4.dp))
+        val treatment = if (disabled) LabelTreatment.Disabled else contextLineTreatment
+        IconImage(
+          model = IconModel(
+            icon = Icon.Information,
+            iconSize = IconSize.Custom(16)
+          ),
+          color = WalletTheme.labelStyle(type = LabelType.Body1Medium, treatment = treatment).color
         )
       }
     }

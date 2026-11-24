@@ -2,11 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-build-statistics",
     "components": [
         {
-            "version": "2.2.20",
+            "version": "2.3.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-build-statistics-2.2.20.jar": "fb654a4f5bc56368759173129df49107ad09dc5b4172b01775afb3fa72579dd5"
+                        "kotlin-build-statistics-2.3.21.jar": "132d6c802e45deba4c5eda1af9601c6695daf1347d5dcb38847f187e17ac3378"
                     }
                 }
             ],

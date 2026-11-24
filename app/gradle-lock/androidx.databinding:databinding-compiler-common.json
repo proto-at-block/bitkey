@@ -2,11 +2,11 @@
     "module-identifier": "androidx.databinding:databinding-compiler-common",
     "components": [
         {
-            "version": "8.10.1",
+            "version": "9.5.1",
             "variants": [
                 {
                     "artifacts": {
-                        "databinding-compiler-common-8.10.1.jar": "8b567ded2b488b6f98423fd74cdd676b6a30aa0e35118629f59f0ac0043d30d2"
+                        "databinding-compiler-common-9.5.1.jar": "da9b5a0297d7d0d38fa2822b01d0fd227e41e96883cbdf79ccddd4e5af572fc9"
                     }
                 }
             ],

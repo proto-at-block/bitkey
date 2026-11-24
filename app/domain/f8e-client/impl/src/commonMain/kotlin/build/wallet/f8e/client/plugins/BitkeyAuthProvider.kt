@@ -25,7 +25,7 @@ import kotlin.time.Duration.Companion.seconds
  * that integrates with our auth token storage and refresh flow.
  */
 internal class BitkeyAuthProvider(
-  private val authTokensService: AuthTokensService,
+  authTokensService: AuthTokensService,
   private val accountService: AccountService,
   private val clock: Clock,
 ) : AuthProvider {

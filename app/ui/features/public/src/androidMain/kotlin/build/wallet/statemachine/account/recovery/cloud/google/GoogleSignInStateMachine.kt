@@ -22,19 +22,19 @@ data class GoogleSignInProps(
  * of the app's reach, because of that [GoogleSignInModel] should be treated as a result-type model,
  * not a UI screen/component model.
  */
-sealed class GoogleSignInModel {
+sealed interface GoogleSignInModel {
   /**
    * Google Sign In UI is shown - sign in in progress.
    */
-  data object SigningIn : GoogleSignInModel()
+  data object SigningIn : GoogleSignInModel
 
   /**
    * Google Sign In UI is no longer shown - customer successfully signed in.
    */
-  data class SuccessfullySignedIn(val account: CloudStoreAccount) : GoogleSignInModel()
+  data class SuccessfullySignedIn(val account: CloudStoreAccount) : GoogleSignInModel
 
   /**
    * Google Sign In UI is no longer shown - failed or canceled by customer.
    */
-  data class SignInFailure(val cause: Error) : GoogleSignInModel()
+  data class SignInFailure(val cause: Error) : GoogleSignInModel
 }

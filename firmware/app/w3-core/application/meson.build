@@ -138,9 +138,9 @@ foreach hardware : w3_core_hardware_configs.keys()
       elif build_env == 'mfgtest-prod'
         deps = mfgtest_variant_deps + [opt_deps['prod']]
       elif build_env == 'mfgtest-dev'
-        deps = mfgtest_variant_deps + [opt_deps['dev']]
+        deps = mfgtest_variant_deps + [opt_deps['dev'], wallet_change_benchmark_cmd_dep]
       else
-        deps = dev_variant_deps + [opt_deps['dev']]
+        deps = dev_variant_deps + [opt_deps['dev'], wallet_change_benchmark_cmd_dep]
       endif
 
       ldscript = custom_target(ldscript_name,

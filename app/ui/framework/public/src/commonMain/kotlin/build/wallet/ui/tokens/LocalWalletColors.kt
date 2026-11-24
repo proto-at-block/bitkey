@@ -15,6 +15,12 @@ fun Theme.backgroundColor(): Color =
   colors().background
 
 /**
+ * Returns the subtle background color for [Theme], used by amount entry screens.
+ */
+fun Theme.subtleBackgroundColor(): Color =
+  colors().subtleBackground
+
+/**
  * Maps [Theme] to corresponding set of colors.
  */
 internal fun Theme.colors(): StyleDictionaryColors =

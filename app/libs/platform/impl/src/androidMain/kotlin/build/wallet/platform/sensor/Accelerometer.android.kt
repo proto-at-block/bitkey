@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.*
 
 @BitkeyInject(AppScope::class)
 actual class AccelerometerImpl(
-  private val sensorManager: SensorManager,
+  sensorManager: SensorManager,
   private val appScope: CoroutineScope,
 ) : Accelerometer {
   actual override val sensorEvents: Flow<SensorData> =

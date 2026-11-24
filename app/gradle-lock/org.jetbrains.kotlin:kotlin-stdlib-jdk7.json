@@ -2,24 +2,11 @@
     "module-identifier": "org.jetbrains.kotlin:kotlin-stdlib-jdk7",
     "components": [
         {
-            "version": "1.8.0",
+            "version": "2.3.0",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-stdlib-jdk7-1.8.0.jar": "4c889d1d9803f5f2eb6c1592a6b7e62369ac7660c9eee15aba16fec059163666"
-                    }
-                }
-            ],
-            "dependency-locking-groups": [
-                "gradle-plugins[app]"
-            ]
-        },
-        {
-            "version": "2.1.21",
-            "variants": [
-                {
-                    "artifacts": {
-                        "kotlin-stdlib-jdk7-2.1.21.jar": "966846172e1052cb5b34d7b34647a64799b33f6da816509f7825c56f55895234"
+                        "kotlin-stdlib-jdk7-2.3.0.jar": "5886a23865e68668a235c25645f4e367e8b4b19b9b12098633fb0f74f1a554b1"
                     }
                 }
             ],
@@ -28,11 +15,11 @@
             ]
         },
         {
-            "version": "2.2.20",
+            "version": "2.4.21",
             "variants": [
                 {
                     "artifacts": {
-                        "kotlin-stdlib-jdk7-2.2.20.jar": "3bd26ecb6d12978c5c4e0b41f76c9ff551fac2a5e6268427a9d2a0cdf8a5ad91"
+                        "kotlin-stdlib-jdk7-2.4.21.jar": "6fce867d4c24c92a8b64c966317d3ac1d4b787a00e1aa6d2b76b1cedd3a0c082"
                     }
                 }
             ],

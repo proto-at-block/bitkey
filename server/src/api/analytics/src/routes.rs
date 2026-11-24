@@ -99,6 +99,7 @@ mod local_analytics_test {
             counter_id: String::from("counter_id"),
             counter_count: 0,
             fingerprint_scan_stats: None,
+            hardware_battery_info: None,
         }];
         let event_bundle = EventBundle {
             events,

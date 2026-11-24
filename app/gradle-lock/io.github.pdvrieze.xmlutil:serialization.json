@@ -1,0 +1,18 @@
+{
+    "module-identifier": "io.github.pdvrieze.xmlutil:serialization",
+    "components": [
+        {
+            "version": "0.91.3",
+            "variants": [
+                {
+                    "artifacts": {
+                        "serialization-metadata-0.91.3.jar": "544796b590d79e63b4b466b0bdf5ff65c7883318afe25ca6e9d2178bcdb0ca3b"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

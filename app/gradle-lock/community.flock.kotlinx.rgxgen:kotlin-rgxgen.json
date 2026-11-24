@@ -1,0 +1,18 @@
+{
+    "module-identifier": "community.flock.kotlinx.rgxgen:kotlin-rgxgen",
+    "components": [
+        {
+            "version": "0.0.6",
+            "variants": [
+                {
+                    "artifacts": {
+                        "kotlin-rgxgen-metadata-0.0.6.jar": "f54f7bab46f40ec221de80efb09117b158e45c8d9756d879d21241d9da26754e"
+                    }
+                }
+            ],
+            "dependency-locking-groups": [
+                "build-classpath"
+            ]
+        }
+    ]
+}

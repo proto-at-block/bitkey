@@ -21,3 +21,6 @@ messages:
       fields:
         - uint32_t action      # fwpb_display_action_display_action_type
         - uint32_t data        # Optional data for EXIT/DELETE_FINGERPRINT actions
+    - name: ui_commitment_approval_t
+      fields:
+        - uint8_t token[16]    # Trusted UXC confirmation instance

@@ -2,7 +2,7 @@ package build.wallet.worker
 
 import build.wallet.platform.app.AppSessionManagerFake
 import build.wallet.platform.app.AppSessionState
-import io.kotest.core.coroutines.backgroundScope
+import io.kotest.engine.coroutines.backgroundScope
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.core.test.TestScope
 import io.kotest.core.test.testCoroutineScheduler

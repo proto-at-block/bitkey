@@ -1,4 +1,5 @@
 import build.wallet.gradle.logic.extensions.allTargets
+import org.gradle.language.jvm.tasks.ProcessResources
 
 plugins {
   id("build.wallet.kmp")
@@ -41,4 +42,9 @@ kotlin {
       }
     }
   }
+}
+
+// Read the canonical limit used by W3; never maintain a copied test fixture.
+tasks.named<ProcessResources>("jvmTestProcessResources") {
+  from(rootProject.file("../core/crypto/change_commitment_limits.json"))
 }

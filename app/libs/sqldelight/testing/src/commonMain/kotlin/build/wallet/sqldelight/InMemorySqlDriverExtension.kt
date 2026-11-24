@@ -4,7 +4,7 @@ import io.kotest.core.TestConfiguration
 import io.kotest.core.extensions.Extension
 import io.kotest.core.listeners.AfterTestListener
 import io.kotest.core.test.TestCase
-import io.kotest.core.test.TestResult
+import io.kotest.engine.test.TestResult
 
 /**
  * Kotest extension that prints to console contents of a database tables created by

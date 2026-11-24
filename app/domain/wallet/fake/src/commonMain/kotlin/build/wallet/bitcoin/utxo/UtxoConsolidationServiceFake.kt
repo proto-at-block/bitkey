@@ -27,7 +27,12 @@ class UtxoConsolidationServiceFake : UtxoConsolidationService {
   var prepareUtxoConsolidationResult: Result<List<UtxoConsolidationParams>, Throwable> =
     Ok(listOf(defaultConsolidationParams))
 
-  override suspend fun prepareUtxoConsolidation(): Result<List<UtxoConsolidationParams>, Throwable> {
+  var lastPrepareContext: UtxoConsolidationContext? = null
+
+  override suspend fun prepareUtxoConsolidation(
+    context: UtxoConsolidationContext,
+  ): Result<List<UtxoConsolidationParams>, Throwable> {
+    lastPrepareContext = context
     return prepareUtxoConsolidationResult
   }
 
@@ -47,5 +52,6 @@ class UtxoConsolidationServiceFake : UtxoConsolidationService {
 
   fun reset() {
     prepareUtxoConsolidationResult = Ok(listOf(defaultConsolidationParams))
+    lastPrepareContext = null
   }
 }

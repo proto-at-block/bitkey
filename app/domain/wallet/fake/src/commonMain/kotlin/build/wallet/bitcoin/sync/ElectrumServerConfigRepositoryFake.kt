@@ -1,5 +1,6 @@
 package build.wallet.bitcoin.sync
 
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import kotlinx.coroutines.flow.Flow
@@ -16,9 +17,15 @@ class ElectrumServerConfigRepositoryFake : ElectrumServerConfigRepository {
     return Ok(Unit)
   }
 
+  /**
+   * When set, [storeUserPreference] returns this error and leaves the preference unchanged.
+   */
+  var storeUserPreferenceError: Error? = null
+
   override suspend fun storeUserPreference(
     preference: ElectrumServerPreferenceValue,
   ): Result<Unit, Error> {
+    storeUserPreferenceError?.let { return Err(it) }
     userElectrumServerPreferenceValue.value = preference
     return Ok(Unit)
   }
@@ -31,5 +38,6 @@ class ElectrumServerConfigRepositoryFake : ElectrumServerConfigRepository {
   fun reset() {
     f8eDefinedElectrumConfig.value = null
     userElectrumServerPreferenceValue.value = null
+    storeUserPreferenceError = null
   }
 }

@@ -122,10 +122,13 @@ class InitiatingLostAppRecoveryUiStateMachineImplTests : FunSpec({
     appInstallationDao = appInstallationDao
   )
 
+  val onImportEmergencyExitKitCalls = turbines.create<Unit>("on import EEK calls")
+
   fun props(cloudBackups: List<CloudBackup> = emptyList()) =
     InitiatingLostAppRecoveryUiProps(
       cloudBackups = cloudBackups,
       onRollback = {},
+      onImportEmergencyExitKit = { onImportEmergencyExitKitCalls.add(Unit) },
       goToLiteAccountCreation = {}
     )
 
@@ -213,6 +216,15 @@ class InitiatingLostAppRecoveryUiStateMachineImplTests : FunSpec({
       (this as NfcSessionUIStateMachineProps<Any>).onSuccess(result)
     }
     nfcCommandsMock.getNextSpendingKeyCalls.awaitItem()
+  }
+
+  test("cloud-backup failure can request EEK import") {
+    stateMachine.test(props(cloudBackups = listOf(AllFullAccountBackupMocks.first()))) {
+      awaitBodyMock<FullAccountCloudBackupRestorationUiProps> {
+        onImportEmergencyExitKit.shouldNotBeNull().invoke()
+      }
+      onImportEmergencyExitKitCalls.awaitItem()
+    }
   }
 
   test("cloud-backup journey: shows backup restoration screen, recover-app-key reaches instructions") {
