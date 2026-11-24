@@ -17,7 +17,7 @@ buildLogic {
       yyyy = 2026,
       version = 19,
       patch = 0,
-      build = 4
+      build = 5
     )
   }
   compose {

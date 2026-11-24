@@ -49,6 +49,10 @@ locals {
     sanctions_screener_bucket_name          = "bitkey-${module.this.id_dot}-sanctions-screener-${var.environment}"
     sanctions_updates_bucket_name           = "bitkey-${module.this.id_dot}-sanctions-updates-${var.environment}"
     user_balance_histogram_data_bucket_name = "bitkey-${module.this.id_dot}-user-balance-histogram-data-${var.environment}"
+    # Hyphens rather than dots: f8e reads and writes this bucket over TLS, and dotted bucket names
+    # don't match S3's wildcard certificate for virtual-hosted requests.
+    # Kept short so named-stack namespaces (default $USER) of up to 17 characters fit in 63.
+    wallet_metadata_backup_bucket_name = "bitkey-${module.this.id_hyphen}-metadata-backup-${var.environment}"
   }
 
   ################################################
@@ -82,6 +86,7 @@ locals {
     SERVER_ENABLE_FUND_SIGNET_WALLET       = "true"
     ROCKET_PROFILE                         = var.config_profile
     SERVER_ENCRYPTED_ATTACHMENT_KMS_KEY_ID = module.encrypted_attachment.kms_key_id
+    SERVER_WALLET_METADATA_BACKUP_BUCKET   = module.wallet_metadata_backup.bucket_name
 
     ACCOUNT_TABLE                  = local.tables.account_table_name
     ADDRESS_WATCHLIST_TABLE        = local.tables.address_watchlist_table_name
@@ -254,6 +259,15 @@ module "encrypted_attachment" {
   fromagerie_iam_role_arn        = module.ecs_api.task_role_arn
   fromagerie_iam_role_name       = module.ecs_api.task_role_name
   encrypted_attachment_table_arn = module.dynamodb_tables.encrypted_attachment_table_arn
+}
+
+module "wallet_metadata_backup" {
+  source = "./wallet-metadata-backup"
+
+  namespace                = var.namespace
+  bucket_name              = local.buckets.wallet_metadata_backup_bucket_name
+  fromagerie_iam_role_arn  = module.ecs_api.task_role_arn
+  fromagerie_iam_role_name = module.ecs_api.task_role_name
 }
 
 module "ecs_api" {

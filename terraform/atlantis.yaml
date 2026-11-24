@@ -133,6 +133,7 @@ projects:
         - ../../../../../../modules/apps/fromagerie/service/*.tf*
         - ../../../../../../modules/apps/fromagerie/service/db/*.tf*
         - ../../../../../../modules/apps/fromagerie/service/encrypted-attachment/*.tf*
+        - ../../../../../../modules/apps/fromagerie/service/wallet-metadata-backup/*.tf*
         - ../../../../../../modules/models/ecs-service/*.tf*
         - ../../../../../../modules/models/sanctions-screener/*.tf*
         - ../../../../../../modules/pieces/cloudflare-cidrs/*.tf*
@@ -558,6 +559,7 @@ projects:
         - ../../../../../../modules/apps/fromagerie/service/*.tf*
         - ../../../../../../modules/apps/fromagerie/service/db/*.tf*
         - ../../../../../../modules/apps/fromagerie/service/encrypted-attachment/*.tf*
+        - ../../../../../../modules/apps/fromagerie/service/wallet-metadata-backup/*.tf*
         - ../../../../../../modules/models/ecs-service/*.tf*
         - ../../../../../../modules/models/sanctions-screener/*.tf*
         - ../../../../../../modules/pieces/cloudflare-cidrs/*.tf*

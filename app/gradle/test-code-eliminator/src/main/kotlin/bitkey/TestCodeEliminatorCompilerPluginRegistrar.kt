@@ -7,6 +7,7 @@ import org.jetbrains.kotlin.config.CompilerConfiguration
 
 @OptIn(ExperimentalCompilerApi::class)
 class TestCodeEliminatorCompilerPluginRegistrar : CompilerPluginRegistrar() {
+  override val pluginId: String = "bitkey.test-code-eliminator"
   override val supportsK2: Boolean = true
 
   override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
